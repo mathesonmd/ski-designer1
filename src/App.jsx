@@ -649,6 +649,9 @@ const DEFAULT_SKI={
   stanceWidth:560,   // mm, center-to-center of the two binding insert packs (rider reference stance).
   setback:0,         // mm the stance center sits BEHIND the effective-edge center (0 = true twin).
   insertPattern:"2x4", // "2x4" (40mm across × 20mm along, modern standard), "4x4" (40×40), "channel".
+  insertRows:4,        // rows per foot centered on the stance point (2x4 and 4x4 only)
+  insertExtraTail:0,   // extra rows per foot added on the tail side
+  insertExtraNose:0,   // extra rows per foot added on the nose side
   splitboard:false,  // splits down the centerline into two touring skis: adds two inner edges + split hardware.
   // ── Core tip/tail V-cut fill (skis + boards) ──
   // A symmetric V notch where the wood core ENDS: base runs edge-to-edge across the core at the
@@ -699,15 +702,17 @@ const BCSKI_FORMAT = "bcs.ski-design";
 const BCSKI_FORMAT_VERSION = 1;
 const APP_VERSION = "1.0";
 // Build stamp shown in the side panel footer, so you can tell which upload the live site is running.
-const APP_BUILD = "2026-11-09";
+const APP_BUILD = "2026-12-24";
 // ── What's new ──
 // Shown once to returning users when `id` changes. Each item can take them to the spot: `go` is what to open
 // ("dimensions" = the Dimensions panel, "plan" = the plan view, "cam" = the CAM workspace on Core with inserts),
 // `target` is the data-wn attribute of the element to highlight. Change `id` and the items for each release.
 const WHATS_NEW = {
-  id: "2026-11-09",
+  id: "2026-12-24",
   title: "What's new",
   items: [
+    { title: "Snowboards: choose how many insert rows",
+      body: "Under Stance & Inserts, a 2x4 or 4x4 pattern now lets you set the rows for each foot (as few as one 40 mm square of four holes) and add extra rows toward the tail or the nose, for example to set the stance back for powder. A drawing of one foot's pack shows the spacing, center to center. Suggested by Christopher Chabot." },
     { title: "Keep the blank on the table", go: "cam",
       body: "For a blank screwed or clamped down: the core stays in the blank until the last file cuts it out, the top face is shaped before that, and the alignment holes go in the blank past the tip and tail. It works with no sidewalls (an all-ash core, say) or with strips glued or poured into a channel. Anything on the bottom face (insert holes, a CNC edge rabbet) goes in a single turn of the blank, and the steps say how many times it gets turned over. Suggested by Fred Ivar Klemetsen." },
     { title: "Glued-in strips in the sidewall channel", go: "cam",
@@ -1736,8 +1741,25 @@ function computeDerived(ski){
 // 0), Y = along the board (tail end = 0, tip end = length). Two packs are placed symmetrically about
 // the stance center, which sits at the effective-edge center shifted back by `setback` (toward tail).
 // Standard spacings: 2x4 = 40mm across (heel↔toe) × 20mm along (nose↔tail); 4x4 = 40×40. Each foot's
-// pack is 2 columns (±20mm) × 4 rows so there are multiple mountable stance positions, matching a real
-// board. Channel mode returns one centered lengthwise slot per foot instead of discrete holes.
+// pack is 2 columns (±20mm) × a set number of rows (4 by default) so there are several mountable stance
+// positions, matching a real board. Channel mode returns one centered lengthwise slot per foot instead of discrete holes.
+// Rows of inserts per foot: insertRows rows centered on the stance point
+// (4 unless set), plus insertExtraTail / insertExtraNose rows added on the tail or nose side, the same for
+// both feet. The fewest centered rows is the smallest set with four holes on a 40 mm square: 2 rows for a
+// 4x4 grid (40 mm apart), 3 for a 2x4 grid (20 mm apart). offsets: each row's distance from the stance point
+// along the board (+ toward the tip), tail side first.
+const INSERT_MIN_ROWS = { "2x4": 3, "4x4": 2 };
+function insertRowLayout(ski) {
+  const pat = ski.insertPattern === "4x4" ? "4x4" : "2x4", p = pat === "4x4" ? 40 : 20;
+  const min = INSERT_MIN_ROWS[pat];
+  const n = Math.max(min, Math.round(ski.insertRows > 0 ? ski.insertRows : 4));
+  const et = Math.max(0, Math.round(ski.insertExtraTail || 0)), en = Math.max(0, Math.round(ski.insertExtraNose || 0));
+  const offsets = [];
+  for (let j = et; j >= 1; j--) offsets.push((-(n - 1) / 2 - j) * p);
+  for (let i = 0; i < n; i++) offsets.push((i - (n - 1) / 2) * p);
+  for (let j = 1; j <= en; j++) offsets.push(((n - 1) / 2 + j) * p);
+  return { pattern: pat, pitch: p, min, rows: n, extraTail: et, extraNose: en, offsets };
+}
 function computeInserts(ski){
   if (ski.mode !== "snowboard") return { holes: [], slots: [], packs: [] };
   if (ski.insertPattern === "none") return { holes: [], slots: [], packs: [] };   // skwal / direct-mount: no insert grid
@@ -1763,16 +1785,15 @@ function computeInserts(ski){
 
   const alongPitch = ski.insertPattern === "4x4" ? 40 : 20;  // Y spacing
   const acrossHalf = 20;    // 40mm apart across width → ±20mm columns
-  const rows = 4;           // 4 rows → several stance positions
+  const L = insertRowLayout(ski);
   const holes = [];
   packCenters.forEach(p => {
-    for (let r = 0; r < rows; r++) {
-      const dy = (r - (rows - 1) / 2) * alongPitch;   // center the rows on the pack
+    L.offsets.forEach(dy => {
       holes.push({ foot: p.foot, x: -acrossHalf, y: p.y + dy });
       holes.push({ foot: p.foot, x:  acrossHalf, y: p.y + dy });
-    }
+    });
   });
-  return { holes, slots: [], packs: packCenters };
+  return { holes, slots: [], packs: packCenters, pitch: alongPitch, rowOffsets: L.offsets };
 }
 // Inverse of the sidecut-radius formula: given a target radius (meters), return the WAIST WIDTH (mm)
 // that produces it, holding length / tip-length / tail-length / tip-width / tail-width fixed. Setting
@@ -2777,6 +2798,10 @@ function measurementRows(ski, extra = {}) {
     rows.push(["Stance width", `${ski.stanceWidth} (${(ski.stanceWidth/10).toFixed(1)}cm)`]);
     rows.push(["Setback", `${ski.setback}`]);
     rows.push(["Insert pattern", `${ski.insertPattern || "2x4"}`]);
+    if ((ski.insertPattern || "2x4") === "2x4" || ski.insertPattern === "4x4") {
+      const L = insertRowLayout(ski);
+      rows.push(["Insert rows per foot", `${L.rows}${L.extraTail ? ` +${L.extraTail} tail` : ""}${L.extraNose ? ` +${L.extraNose} nose` : ""} (${L.pitch} c-c along, 40 c-c across)`]);
+    }
   }
   return rows;
 }
@@ -10579,7 +10604,7 @@ export default function App() {
   // with the file (durable, re-editable). Image layers carry a data-URL `src`; the designer decodes `img`.
   const [tsLayers, setTsLayers] = useState(DEFAULT_TS_LAYERS);
   const topsheetFileRef = useRef(null);
-  // Base graphics (Christopher Chabot's request): an image for the base, laid out as you see the base from
+  // Base graphics : an image for the base, laid out as you see the base from
   // underneath (tail at the left). Shown on the underside in the 3D view, with its own print template.
   const [baseArt, setBaseArt] = useState(BASE_ART_BLANK);
   const baseFileRef = useRef(null);
@@ -10612,7 +10637,7 @@ export default function App() {
   const [planView, setPlanViewRaw] = useState(() => { try { const v = JSON.parse(localStorage.getItem("bcs_plan_view") || "{}"); return { orient: v.orient === "horizontal" || v.orient === "vertical" ? v.orient : "auto", flip: !!v.flip }; } catch (e) { return { orient: "auto", flip: false }; } });
   const setPlanView = f => setPlanViewRaw(v => { const n = f(v); try { localStorage.setItem("bcs_plan_view", JSON.stringify(n)); } catch (e) {} return n; });
   const planOrient = planView.orient, planFlip = planView.flip;
-  // Hide the art on the ski without removing it (Christopher Chabot's request): the plan view and 3D view get no
+  // Hide the art on the ski without removing it : the plan view and 3D view get no
   // image while it's hidden; the image, its placement and the exports stay as they are.
   const tsShown = useMemo(() => topsheet.src && topsheet.hidden ? { ...topsheet, src: null } : topsheet, [topsheet]);
   const handleTopsheetFile = useCallback((file) => {
@@ -12642,6 +12667,60 @@ export default function App() {
                 {ski.insertPattern !== "none" && <>{" "}Stance {(ski.stanceWidth/10).toFixed(1)}cm · setback from effective-edge center.</>}
               </div>
             </div>
+            {(ski.insertPattern === "2x4" || ski.insertPattern === "4x4" || !ski.insertPattern) && (() => {
+              // Rows per foot, extra rows toward the tail or nose, and a measured drawing of one foot's pack.
+              const L = insertRowLayout(ski), ins = computeInserts(ski);
+              const lb = { color: C.label, fontSize: 10.5, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" };
+              const fld = { width: "100%", boxSizing: "border-box", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "5px 7px", color: C.value, fontSize: 12.5, fontFamily: "'JetBrains Mono', monospace", outline: "none" };
+              const perFoot = L.offsets.length * 2, span = L.offsets[L.offsets.length - 1] - L.offsets[0];
+              // Checks: the two feet's rows mustn't run into each other or past the contact points.
+              const back = ins.holes.filter(h => h.foot === "back").map(h => h.y), front = ins.holes.filter(h => h.foot === "front").map(h => h.y);
+              const overlap = back.length && front.length && Math.max(...back) >= Math.min(...front) - L.pitch / 2;
+              const tailC = ski.tailLength, tipC = ski.length - ski.tipLength;
+              const past = ins.holes.some(h => h.y < tailC || h.y > tipC);
+              // Drawing: one pack, nose at the top. Scale fits the tallest pack in the box.
+              const W = 300, sc = Math.min(2.2, 190 / Math.max(1, span)), H = 70 + span * sc, cx = 132;
+              const yOf = dy => H - 24 - (dy - L.offsets[0]) * sc, xL = cx - 20 * sc, xR = cx + 20 * sc;
+              const ink = C.labelDim, mono = "'JetBrains Mono', monospace";
+              const dimV = (x, y1, y2, txt, side) => (<g>
+                <line x1={x} y1={y1} x2={x} y2={y2} stroke={ink} strokeWidth="0.8" />
+                <line x1={x - 3} y1={y1} x2={x + 3} y2={y1} stroke={ink} strokeWidth="0.8" /><line x1={x - 3} y1={y2} x2={x + 3} y2={y2} stroke={ink} strokeWidth="0.8" />
+                <text x={x + (side > 0 ? 6 : -6)} y={(y1 + y2) / 2 + 3} textAnchor={side > 0 ? "start" : "end"} fontSize="9.5" fill={C.label} fontFamily={mono}>{txt}</text>
+              </g>);
+              const y0 = yOf(L.offsets[0]), y1 = yOf(L.offsets[1] != null ? L.offsets[1] : L.offsets[0]), yS = yOf(0);
+              return (<div style={{ marginBottom: 8, paddingTop: 8, borderTop: `1px solid ${C.panelBorder}` }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+                  <div><div style={lb}>Rows</div><NumberInput value={L.rows} step={1} min={L.min} onCommit={v => { if (v >= L.min) setSki(sk => ({ ...sk, insertRows: Math.round(v) })); }} style={fld} /></div>
+                  <div><div style={lb}>More at tail</div><NumberInput value={L.extraTail} step={1} min={0} onCommit={v => { if (v >= 0) setSki(sk => ({ ...sk, insertExtraTail: Math.round(v) })); }} style={fld} /></div>
+                  <div><div style={lb}>More at nose</div><NumberInput value={L.extraNose} step={1} min={0} onCommit={v => { if (v >= 0) setSki(sk => ({ ...sk, insertExtraNose: Math.round(v) })); }} style={fld} /></div>
+                </div>
+                <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 5, lineHeight: 1.45, fontFamily: mono }}>
+                  Rows of inserts for each foot, centered on its stance point, plus any extra rows toward the tail or nose{L.extraTail || L.extraNose ? "" : " (more at the tail lets the stance go back for powder)"}. Now: {perFoot} inserts per foot, {perFoot * 2} in all. The fewest centered rows is {L.min}, one 40 mm square of four holes. Both feet get the same rows.
+                </div>
+                <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", display: "block", marginTop: 6 }} role="img" aria-label="One foot's insert pack with center-to-center dimensions">
+                  <text x={cx} y={10} textAnchor="middle" fontSize="9" fill={ink} fontFamily={mono}>NOSE</text>
+                  <text x={cx} y={H - 4} textAnchor="middle" fontSize="9" fill={ink} fontFamily={mono}>TAIL</text>
+                  {/* stance point */}
+                  <line x1={xL - 10} y1={yS} x2={xR + 10} y2={yS} stroke={C.heading} strokeWidth="0.9" strokeDasharray="3 2" />
+                  <line x1={4} y1={7} x2={22} y2={7} stroke={C.heading} strokeWidth="0.9" strokeDasharray="3 2" />
+                  <text x={26} y={10} fontSize="9" fill={C.heading} fontFamily={mono}>stance point</text>
+                  {L.offsets.map((dy, i) => [xL, xR].map((x, k) => <circle key={i + "-" + k} cx={x} cy={yOf(dy)} r={Math.max(2.5, 3.2 * sc)} fill="rgba(232,85,42,0.2)" stroke={C.control} strokeWidth="1.2" />))}
+                  {/* across: column centers */}
+                  {(() => { const yt = yOf(L.offsets[L.offsets.length - 1]) - 14; return (<g><line x1={xL} y1={yt} x2={xR} y2={yt} stroke={ink} strokeWidth="0.8" />
+                    <line x1={xL} y1={yt - 4} x2={xL} y2={yt + 4} stroke={ink} strokeWidth="0.8" /><line x1={xR} y1={yt - 4} x2={xR} y2={yt + 4} stroke={ink} strokeWidth="0.8" />
+                    <text x={cx} y={yt - 5} textAnchor="middle" fontSize="9.5" fill={C.label} fontFamily={mono}>40 c-c</text></g>); })()}
+                  {L.offsets.length > 1 && dimV(xR + 14, y1, y0, `${L.pitch} c-c`, 1)}
+                  {L.offsets.length > 2 && dimV(xR + 64, yOf(L.offsets[L.offsets.length - 1]), y0, `${span} c-c`, 1)}
+                  {(L.extraTail || L.extraNose) ? <>
+                    {L.extraTail ? dimV(xL - 14, yS, y0, `${-L.offsets[0]} c-c`, -1) : null}
+                    {L.extraNose ? dimV(xL - 14, yOf(L.offsets[L.offsets.length - 1]), yS, `${L.offsets[L.offsets.length - 1]} c-c`, -1) : null}
+                  </> : null}
+                </svg>
+                <div style={{ color: C.labelDim, fontSize: 10, marginTop: 3, lineHeight: 1.45, fontFamily: mono }}>All sizes in mm, center to center of the insert holes. The stance width ({ski.stanceWidth} mm) is measured center to center between the two feet's stance points, the crosses in the plan view.</div>
+                {overlap && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 4, fontFamily: mono }}>The two feet's rows run into each other. Use fewer rows or a wider stance.</div>}
+                {past && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 4, fontFamily: mono }}>Some inserts sit past a contact point, out toward the {ins.holes.some(h => h.y < tailC) ? "tail" : "tip"}. Check that's where you want them.</div>}
+              </div>);
+            })()}
           </AccordionSection>
         )}
 
