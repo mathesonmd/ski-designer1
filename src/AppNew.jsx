@@ -9523,7 +9523,218 @@ function setJpegDpi(buf, dpi) {
   }
   return b;
 }
+// ══════════════ TOPSHEET DESIGNER ══════════════
+// A small drawing program for the topsheet. Layers are plain objects in millimeters on the printed sheet, stored
+// with the design. The fields the previous layout knows (type, x, y, rot, w, h, pts, wmm, size, color, ...) keep
+// their meaning, so designs open in both; newer fields (grad, gen, flipX, hidden, group, ...) are additions.
+const tdRot = (x, y, deg) => { const a = (deg || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return { x: x * c - y * s, y: x * s + y * c }; };
+const tdPt = (x, y, ix = 0, iy = 0, ox = 0, oy = 0) => ({ x, y, ix, iy, ox, oy });
+let _tdSeq = 0;
+const tdId = p => p + Date.now() + "_" + (++_tdSeq);
+
+// Points of a rectangle (with corner radius r), polygon or star that fills a w by h box around 0,0.
+function tdGenPts(g) {
+  const hw = g.w / 2, hh = g.h / 2;
+  if (g.k === "rect") {
+    const r = Math.max(0, Math.min(g.r || 0, hw, hh)), k = r * 0.5523;
+    if (r < 0.01) return [tdPt(-hw, -hh), tdPt(hw, -hh), tdPt(hw, hh), tdPt(-hw, hh)];
+    return [tdPt(-hw + r, -hh, -k, 0), tdPt(hw - r, -hh, 0, 0, k, 0), tdPt(hw, -hh + r, 0, -k), tdPt(hw, hh - r, 0, 0, 0, k),
+      tdPt(hw - r, hh, k, 0), tdPt(-hw + r, hh, 0, 0, -k, 0), tdPt(-hw, hh - r, 0, k), tdPt(-hw, -hh + r, 0, 0, 0, -k)];
+  }
+  const m = g.inner ? g.n * 2 : g.n, raw = [];
+  for (let i = 0; i < m; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / m, q = g.inner && i % 2 ? g.inner : 1; raw.push([Math.cos(a) * q, Math.sin(a) * q]); }
+  const xs = raw.map(p => p[0]), ys = raw.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  return raw.map(([x, y]) => tdPt(((x - x0) / (x1 - x0) - 0.5) * g.w, ((y - y0) / (y1 - y0) - 0.5) * g.h));
+}
+// The recipe behind a shape, if its points still follow it (they stop doing so once someone edits a point).
+function tdGen(l) {
+  if (l.type !== "shape" || l.shape !== "path") return null;
+  if (l.gen) { const p = tdGenPts(l.gen); return p.length === l.pts.length && p.every((q, i) => Math.abs(q.x - l.pts[i].x) < 0.01 && Math.abs(q.y - l.pts[i].y) < 0.01) ? l.gen : null; }
+  const P = l.pts;   // a rectangle drawn before recipes existed
+  if (l.closed && P.length === 4 && P.every(p => !p.ix && !p.iy && !p.ox && !p.oy)) {
+    const w = 2 * Math.abs(P[0].x), h = 2 * Math.abs(P[0].y), g = { k: "rect", w, h, r: 0 };
+    if (tdGenPts(g).every((q, i) => Math.abs(q.x - P[i].x) < 0.01 && Math.abs(q.y - P[i].y) < 0.01)) return g;
+  }
+  return null;
+}
+const _tdMeasure = (() => { let ctx = null; return () => ctx || (ctx = document.createElement("canvas").getContext("2d")); })();
+const tdFont = l => `${l.italic ? "italic " : ""}${l.bold ? "600 " : ""}${l.size}px ${l.font}`;
+function tdTextSize(l) {
+  const ctx = _tdMeasure(), lines = String(l.text).split("\n");
+  ctx.font = tdFont(l); if ("letterSpacing" in ctx) ctx.letterSpacing = (l.track || 0) + "px";
+  return { w: Math.max(4, ...lines.map(t => ctx.measureText(t).width)), h: lines.length * l.size * 1.2 };
+}
+// A layer's box in its own frame: around its x, y and before its rotation. Null for boot marks, the background, and
+// images still loading.
+function tdBox(l) {
+  const c = (w, h) => ({ x: -w / 2, y: -h / 2, w, h });
+  if (l.type === "img") return l.img ? c(l.wmm, l.wmm * (l.img.height / l.img.width)) : null;
+  if (l.type === "text") { const m = tdTextSize(l); return c(m.w, m.h); }
+  if (l.type !== "shape") return null;
+  if (l.shape === "line") return c(l.w, l.thick || 6);
+  if (l.shape !== "path") return c(l.w, l.h);
+  let a = 1e9, b = -1e9, e = 1e9, d = -1e9;
+  const add = (x, y) => { a = Math.min(a, x); b = Math.max(b, x); e = Math.min(e, y); d = Math.max(d, y); };
+  const P = l.pts, n = l.closed ? P.length : P.length - 1;
+  P.forEach(p => add(p.x, p.y));
+  for (let i = 0; i < n; i++) {
+    const p = P[i], q = P[(i + 1) % P.length];
+    if (!(p.ox || p.oy || q.ix || q.iy)) continue;
+    for (let j = 1; j < 16; j++) { const v = tdBezier(p, q, j / 16); add(v.x, v.y); }
+  }
+  return { x: a, y: e, w: b - a, h: d - e };
+}
+function tdBezier(p, q, t) {
+  const u = 1 - t, A = u * u * u, B = 3 * u * u * t, D = 3 * u * t * t, E = t * t * t;
+  return { x: A * p.x + B * (p.x + p.ox) + D * (q.x + q.ix) + E * q.x, y: A * p.y + B * (p.y + p.oy) + D * (q.y + q.iy) + E * q.y };
+}
+// The upright box around some layers on the sheet.
+function tdBounds(ls) {
+  let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
+  ls.forEach(l => { const q = tdBox(l); if (!q) return; [[q.x, q.y], [q.x + q.w, q.y], [q.x + q.w, q.y + q.h], [q.x, q.y + q.h]].forEach(([x, y]) => { const p = tdRot(x, y, l.rot); a = Math.min(a, l.x + p.x); b = Math.max(b, l.x + p.x); c = Math.min(c, l.y + p.y); d = Math.max(d, l.y + p.y); }); });
+  return b < a ? null : { x: a, y: c, w: b - a, h: d - c };
+}
+// Scale a layer in its own frame. Images, text and lines keep their proportions.
+function tdScale(l, sx, sy) {
+  const s = Math.abs(sx - 1) > Math.abs(sy - 1) ? sx : sy;
+  if (l.type === "img") return { ...l, wmm: Math.max(4, l.wmm * s) };
+  if (l.type === "text") return { ...l, size: Math.max(3, l.size * s), track: l.track ? l.track * s : l.track };
+  if (l.type !== "shape") return l;
+  if (l.shape === "line") return { ...l, w: Math.max(4, l.w * sx) };
+  if (l.shape !== "path") return { ...l, w: Math.max(2, l.w * sx), h: Math.max(2, l.h * sy) };
+  const g = tdGen(l);
+  if (g) { const gen = { ...g, w: Math.max(2, g.w * sx), h: Math.max(2, g.h * sy) }; return { ...l, gen, pts: tdGenPts(gen) }; }
+  return { ...l, pts: l.pts.map(p => ({ x: p.x * sx, y: p.y * sy, ix: p.ix * sx, iy: p.iy * sy, ox: p.ox * sx, oy: p.oy * sy })) };
+}
+// Mirror a layer left to right ("x") or across the ski ("y") about a line on the sheet.
+function tdFlip(l, axis, at) {
+  const y = axis === "y", o = { ...l, rot: l.rot ? -l.rot : 0 };
+  if (y) o.y = 2 * at - l.y; else o.x = 2 * at - l.x;
+  if (l.type === "img" || l.type === "text") { const k = y ? "flipY" : "flipX"; o[k] = !l[k]; }
+  if (l.pts) o.pts = l.pts.map(p => (y ? { x: p.x, y: -p.y, ix: p.ix, iy: -p.iy, ox: p.ox, oy: -p.oy } : { x: -p.x, y: p.y, ix: -p.ix, iy: p.iy, ox: -p.ox, oy: p.oy }));
+  if (l.grad) o.grad = { ...l.grad, angle: y ? -(l.grad.angle || 0) : 180 - (l.grad.angle || 0) };
+  return o;
+}
+// Turn an ellipse or old-style rectangle into points, so each one can be moved.
+function tdToPath(l) {
+  if (l.type !== "shape" || l.shape === "line" || l.shape === "path") return l;
+  const a = l.w / 2, b = l.h / 2, k = 0.5523;
+  const pts = l.shape === "ellipse" ? [tdPt(0, -b, -a * k, 0, a * k, 0), tdPt(a, 0, 0, -b * k, 0, b * k), tdPt(0, b, a * k, 0, -a * k, 0), tdPt(-a, 0, 0, b * k, 0, -b * k)] : tdGenPts({ k: "rect", w: l.w, h: l.h });
+  return { ...l, shape: "path", closed: true, pts };
+}
+// A freehand stroke to a smooth path: drop the points that add nothing, then curve through the rest.
+function tdSmooth(raw, tol) {
+  const keep = new Set([0, raw.length - 1]), todo = [[0, raw.length - 1]];
+  while (todo.length) {
+    const [i, j] = todo.pop(), a = raw[i], b = raw[j], L = Math.hypot(b.x - a.x, b.y - a.y); let far = 0, at = -1;
+    for (let k = i + 1; k < j; k++) { const p = raw[k], d = L < 1e-6 ? Math.hypot(p.x - a.x, p.y - a.y) : Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / L; if (d > far) { far = d; at = k; } }
+    if (far > tol) { keep.add(at); todo.push([i, at], [at, j]); }
+  }
+  const P = [...keep].sort((a, b) => a - b).map(i => raw[i]);
+  return P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], end = i === 0 || i === P.length - 1, x = end ? 0 : (b.x - a.x) / 6, y = end ? 0 : (b.y - a.y) / 6; return tdPt(p.x, p.y, -x, -y, x, y); });
+}
+
+// ── Color ──
+// The wheel is the painter's one (red across from green, blue across from orange), which is what people expect
+// "complementary" to mean. TD_RYB holds the screen hue at every 15 degrees around it.
+const TD_RYB = [0, 8, 17, 26, 34, 41, 48, 54, 60, 81, 103, 123, 138, 155, 171, 187, 204, 219, 234, 251, 267, 282, 298, 329, 360];
+const tdWheelToHue = a => { a = ((a % 360) + 360) % 360; const i = Math.floor(a / 15), f = a / 15 - i; return (TD_RYB[i] + (TD_RYB[i + 1] - TD_RYB[i]) * f) % 360; };
+const tdHueToWheel = h => { h = ((h % 360) + 360) % 360; let i = 0; while (i < 23 && TD_RYB[i + 1] <= h) i++; return (i + (h - TD_RYB[i]) / (TD_RYB[i + 1] - TD_RYB[i])) * 15; };
+function tdHsvRgb(h, s, v) { const f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))); }; return [f(5), f(3), f(1)]; }
+const tdHex = rgb => "#" + rgb.map(x => x.toString(16).padStart(2, "0")).join("");
+const tdParseHex = t => { let h = String(t || "").trim().replace(/^#/, "").toLowerCase(); if (/^[0-9a-f]{3}$/.test(h)) h = h.replace(/./g, "$&$&"); return /^[0-9a-f]{6}$/.test(h) ? "#" + h : null; };
+// a = angle on the painter's wheel, s and v from 0 to 1
+const tdToWheel = hex => { const n = parseInt((tdParseHex(hex) || "#000000").slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), d = mx - Math.min(r, g, b); const h = !d ? 0 : mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return { a: tdHueToWheel(h * 60), s: mx ? d / mx : 0, v: mx }; };
+const tdFromWheel = c => tdHex(tdHsvRgb(tdWheelToHue(c.a), Math.max(0, Math.min(1, c.s)), Math.max(0, Math.min(1, c.v))));
+const TD_HARMONY = [
+  ["comp", "Complementary", [0, 180], "Opposites on the wheel. The strongest contrast."],
+  ["split", "Split complementary", [0, 150, 210], "The two neighbors of the opposite color. Strong, a little softer."],
+  ["ana", "Neighbors", [0, 30, 60, -30, -60], "Colors side by side. Calm and close."],
+  ["tri", "Three-way", [0, 120, 240], "Evenly spaced. Lively and balanced."],
+  ["quad", "Four-way", [0, 90, 180, 270], "Two pairs of opposites. Let one color lead."],
+];
+
+function TdColor({ value, onChange, used, C }) {
+  const [c, setC] = useState(() => tdToWheel(value));
+  const [base, setBase] = useState(c);        // the color the suggestions are for; picking a suggestion doesn't move it
+  const [rule, setRule] = useState("comp");
+  const [txt, setTxt] = useState(value);
+  const cv = useRef(null), mine = useRef(value), drag = useRef(false), typing = useRef(false);
+  const R = 74, size = 2 * R + 12;
+  useEffect(() => {                            // changed from outside: another object, undo, the color picker tool
+    if (!typing.current) setTxt(value);
+    if (value === mine.current) return;
+    mine.current = value; const n = tdToWheel(value); setC(n); setBase(n);
+  }, [value]);
+  const set = (n, keepBase) => { const hex = tdFromWheel(n); mine.current = hex; setC(n); if (!keepBase) setBase(n); setTxt(hex); onChange(hex); };
+  const angles = TD_HARMONY.find(r => r[0] === rule)[2];
+  useEffect(() => {
+    const el = cv.current; if (!el) return;
+    const d = Math.min(3, window.devicePixelRatio || 1), n = Math.round(size * d); el.width = el.height = n;
+    const ctx = el.getContext("2d"), im = ctx.createImageData(n, n), m = n / 2, r = R * d, lit = Math.max(0.35, base.v);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const dx = x + 0.5 - m, dy = y + 0.5 - m, q = Math.hypot(dx, dy); if (q > r + 1) continue;
+      const rgb = tdHsvRgb(tdWheelToHue(Math.atan2(dy, dx) * 180 / Math.PI + 90), Math.min(1, q / r), lit), i = (y * n + x) * 4;
+      im.data[i] = rgb[0]; im.data[i + 1] = rgb[1]; im.data[i + 2] = rgb[2]; im.data[i + 3] = 255 * Math.max(0, Math.min(1, r + 0.5 - q));
+    }
+    ctx.putImageData(im, 0, 0); ctx.scale(d, d);
+    const at = (a, s) => { const t = (a - 90) * Math.PI / 180; return [size / 2 + Math.cos(t) * s * R, size / 2 + Math.sin(t) * s * R]; };
+    const dot = (a, s, rad, fill) => { const [x, y] = at(a, s); ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke(); };
+    if (base.s > 0.06) angles.forEach(o => { if (!o) return; const [x, y] = at(base.a + o, base.s); ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(size / 2, size / 2); ctx.lineTo(x, y); ctx.stroke(); dot(base.a + o, base.s, 4.5, tdFromWheel({ ...base, a: base.a + o })); });
+    dot(c.a, c.s, 7, tdFromWheel(c));
+  }, [c, base, angles, size]);
+  const pick = e => { const r = cv.current.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; set({ a: Math.atan2(y, x) * 180 / Math.PI + 90, s: Math.min(1, Math.hypot(x, y) / R), v: c.v < 0.12 ? 0.8 : c.v }); };
+  const chip = (hex, i, big) => <button key={i} type="button" className={"chip" + (big ? " big" : "") + (hex === value ? " on" : "")} style={{ background: hex }} title={hex} aria-label={"Use " + hex} onClick={() => set(tdToWheel(hex), true)} />;
+  return (<>
+    <div className="wheelrow">
+      <canvas ref={cv} style={{ width: size, height: size }} aria-label="Color wheel"
+        onPointerDown={e => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); pick(e); }} onPointerMove={e => drag.current && pick(e)} onPointerUp={() => { drag.current = false; }} onPointerCancel={() => { drag.current = false; }} />
+      <div className="wheelside">
+        <span className="now" style={{ background: value }} />
+        <input className="hex" value={txt} aria-label="Color code" spellCheck={false} onFocus={() => { typing.current = true; }} onBlur={() => { typing.current = false; setTxt(value); }} onKeyDown={e => e.key === "Enter" && e.target.blur()}
+          onChange={e => { setTxt(e.target.value); const h = tdParseHex(e.target.value); if (h) { mine.current = h; const n = tdToWheel(h); setC(n); setBase(n); onChange(h); } }} />
+        <label>Brightness<input type="range" min="0" max="100" value={Math.round(c.v * 100)} onChange={e => set({ ...c, v: e.target.value / 100 })} /></label>
+        <label>Strength<input type="range" min="0" max="100" value={Math.round(c.s * 100)} onChange={e => set({ ...c, s: e.target.value / 100 })} /></label>
+      </div>
+    </div>
+    <div className="matchhead"><span>Matches</span><InfoBubble about="matching colors">{TD_HARMONY.map(r => <span className="tip" key={r[0]}><b>{r[1]}.</b> {r[3]}</span>)}</InfoBubble>
+      <select value={rule} aria-label="How to match" onChange={e => setRule(e.target.value)}>{TD_HARMONY.map(r => <option key={r[0]} value={r[0]}>{r[1]}</option>)}</select></div>
+    {base.s <= 0.06 || base.v <= 0.06 ? <p className="note">Black, white and gray go with anything. Pick a color on the wheel to see its matches.</p> : (
+      <div className="matches">{angles.map(o => { const b = { ...base, a: base.a + o }; return <div key={o}>{chip(tdFromWheel(b), "b", true)}{chip(tdFromWheel({ ...b, s: b.s * 0.42, v: 1 - (1 - b.v) * 0.35 }), "l")}{chip(tdFromWheel({ ...b, s: Math.min(1, b.s * 1.08), v: b.v * 0.5 }), "d")}</div>; })}</div>)}
+    <div className="matchhead"><span>In this design</span></div>
+    <div className="usedrow">{used.map((h, i) => chip(h, i))}</div>
+  </>);
+}
+
+const TD_ICONS = {
+  select: "M6 3.5v15l4-3.8 2.6 5.6 2.5-1.2-2.6-5.4h5.6Z",
+  points: "M4.5 17.5C6 9 12 6 19 5.5M2.8 15.8h3.4v3.4H2.8ZM17.3 3.8h3.4v3.4h-3.4ZM9.3 8h3.4v3.4H9.3Z",
+  hand: "M8 12V6.2a1.4 1.4 0 0 1 2.8 0V11 4.9a1.4 1.4 0 0 1 2.8 0V11 6.2a1.4 1.4 0 0 1 2.8 0V12.500 9a1.4 1.4 0 0 1 2.8 0v5.500c0 3.6-2.4 6-5.700 6-2.900 0-4.400-1.200-5.900-3.800L4.400 13.200c-.9-1.500 1-2.700 2-1.500Z",
+  pen: "M12 3 7 12.500l2.500 6h5l2.500-6ZM12 3v8.500M12 11.500a1.600 1.600 0 1 0 0 3.200 1.600 1.600 0 0 0 0-3.200ZM9 21.500h6",
+  pencil: "M4 20l1.200-4.800L16.500 3.900a1.700 1.700 0 0 1 2.400 0l1.200 1.200a1.700 1.700 0 0 1 0 2.400L8.800 18.800ZM14.500 6l3.500 3.500",
+  line: "M5 19 19 5", rect: "M4 6h16v12H4Z", ellipse: "M12 5.500c5 0 8.500 2.900 8.500 6.500s-3.500 6.500-8.500 6.500S3.500 15.600 3.500 12 7 5.500 12 5.500Z",
+  poly: "M8 4h8l4.500 8L16 20H8L3.500 12Z", star: "M12 3.500l2.600 5.600 6.100.7-4.500 4.200 1.200 6L12 17l-5.400 3 1.200-6L3.300 9.800l6.100-.7Z",
+  text: "M5 7V4.500h14V7M12 4.500v15M9 19.500h6", img: "M4 5h16v14H4ZM4 15.500l4.500-4.500 4 4 2.500-2.500 5 5M15.500 8.800h.01",
+  dropper: "M4 20l1-4 8.500-8.500 3 3L8 19ZM12 6l6 6M14 7.500l2.700-2.700a1.800 1.800 0 0 1 2.600 2.600L16.500 10",
+  boot: "M4 8.500C8 7 16 7 20 8.500v7C16 17 8 17 4 15.500ZM12 5v14M8.500 9.500v5M15.500 9.500v5", specs: "M3 8h18v8H3ZM7 8v3M11 8v4M15 8v3M18.500 8v3",
+  undo: "M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-3", redo: "m16 5 4 4-4 4M20 9H10a5.500 5.500 0 0 0 0 11h3",
+  alL: "M4 4v16M8 7h11v3.500H8ZM8 14h7v3.500H8Z", alC: "M12 3v18M5.500 7h13v3.500h-13ZM8 14h8v3.500H8Z", alR: "M20 4v16M5 7h11v3.500H5ZM9 14h7v3.500H9Z",
+  alT: "M4 4h16M7 8v11h3.500V8ZM14 8v7h3.500V8Z", alM: "M3 12h18M7 5.500v13h3.500v-13ZM14 8v8h3.500V8Z", alB: "M4 20h16M7 5v11h3.500V5ZM14 9v7h3.500V9Z",
+  diH: "M4 4v16M20 4v16M10 7.500h4v9h-4Z", diV: "M4 4h16M4 20h16M7.500 10v4h9v-4Z",
+  fwd: "M9 9h11v11H9ZM15 5V4H4v11h1", back: "M4 4h11v11H4ZM19 9h1v11H9v-1",
+  flipH: "M12 3v18M9 7v10H3.500ZM15 7v10h5.500Z", flipV: "M3 12h18M7 9h10V3.500ZM7 15h10v5.500Z",
+  other: "M3 7.500c4-2 14-2 18 0-4 2-14 2-18 0ZM3 16.500c4-2 14-2 18 0-4 2-14 2-18 0ZM12 9.500v5M10.500 13l1.500 1.500 1.500-1.500",
+  dup: "M8 8h12v12H8ZM16 8V4H4v12h4", del: "M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13M10.500 10.500v6M13.500 10.500v6",
+  group: "M3.500 3.500h3v3h-3ZM17.500 3.500h3v3h-3ZM3.500 17.500h3v3h-3ZM17.500 17.500h3v3h-3ZM6.500 5h11M6.500 19h11M5 6.500v11M19 6.500v11",
+  eye: "M2.500 12C5 7.500 8.500 5.500 12 5.500s7 2 9.500 6.500c-2.500 4.500-6 6.500-9.500 6.500S5 16.500 2.500 12ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", eyeoff: "M4 4l16 16M9.500 6c4.500-1.500 9 .5 12 6-1 1.800-2 3.200-3.300 4.200M6 8c-1.300 1-2.500 2.300-3.500 4 3 5.300 7.300 7.300 11.700 6.200",
+  lock: "M6 11h12v9H6ZM8.500 11V8a3.500 3.500 0 0 1 7 0v3", unlock: "M6 11h12v9H6ZM8.500 11V8a3.500 3.500 0 0 1 6.800-1.200",
+  bg: "M4 4h16v16H4ZM4 14 14 4M4 20 20 4M10 20 20 10",
+};
+const TdIcon = ({ n }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={TD_ICONS[n]} /></svg>;
+const TdBtn = ({ n, label, on, ...rest }) => <button type="button" className={"tb" + (on ? " on" : "")} title={label} aria-label={label} aria-pressed={on === undefined ? undefined : !!on} {...rest}><TdIcon n={n} /></button>;
+const TdNum = ({ label, title, unit, ...rest }) => <label className="tn" title={title}><span>{label}</span><NumberInput {...rest} label={title || label} />{unit && <i>{unit}</i>}</label>;
 function TopsheetDesigner({ ski, C, onClose, onApply, layers, setLayers }) {
+  // ── The sheet ──
   const bleed = 10, gap = 12.7;   // print bleed (sheet edge to trim box) and the gap between the two skis
   const L = ski.length;
   const outline = useMemo(() => { try { return getFullOutlinePoints(ski); } catch (e) { return []; } }, [ski]);
@@ -9538,7 +9749,36 @@ function TopsheetDesigner({ ski, C, onClose, onApply, layers, setLayers }) {
   const W = 2 * latMax, tL = L + 2 * (bleed + margin);
   const tW = isBoard ? (W + 2 * (bleed + margin)) : (2 * W + gap + 2 * (bleed + margin));
   const skiYc = isBoard ? [bleed + margin + W / 2] : [bleed + margin + W / 2, bleed + margin + W + gap + W / 2];
-  const [sel, setSel] = useState("bg");
+  const x0 = bleed + margin;      // the tail end of the skis on the sheet
+  const nearYc = y => skiYc.reduce((a, b) => (Math.abs(b - y) < Math.abs(a - y) ? b : a));
+
+  // ── State ──
+  const [sel, setSel] = useState([]);                // ids of the selected layers; none = the background
+  const [tool, setTool] = useState("select");
+  const [style, setStyle] = useState({ color: "#e8552a", fill: true, stroke: 0, strokeColor: "#000000" });   // for the next shape
+  const [target, setTarget] = useState("fill");      // what the color panel changes: fill | stroke | c2
+  const [dpi, setDpi] = useState(150);
+  const [guides, setGuides] = useState(true);
+  const [crop, setCrop] = useState(true);
+  const [snapOn, setSnapOn] = useState(true);
+  const [cutLines, setCutLines] = useState(true);    // print the ski cut line (and alignment ticks) on exports
+  const [busy, setBusy] = useState("");
+  const [printHelp, setPrintHelp] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [cur, setCur] = useState("default");
+  const [draw, setDraw] = useState(null);            // the shape, stroke or selection box being dragged out
+  const [pen, setPen] = useState([]);                // points of the pen path so far
+  const [penCur, setPenCur] = useState(null);
+  const [node, setNode] = useState(null);            // the picked point in the Edit points tool
+  const [snaps, setSnaps] = useState([]);            // alignment lines to show while dragging
+  const [space, setSpace] = useState(false);         // Space held: drag pans, as in other drawing programs
+  const [naming, setNaming] = useState(null);
+  const [dropAt, setDropAt] = useState(null);
+  const [fonts, setFonts] = useState(["Oswald, Impact, sans-serif", "Impact", "Georgia", "Times New Roman", "Arial", "Helvetica", "Verdana", "Courier New", "Trebuchet MS", "Palatino", "Bebas Neue", "Futura"]);
+  const [box, setBox] = useState({ w: 880, h: 460 });
+  const cvRef = useRef(null), wrapRef = useRef(null), drag = useRef(null), fileRef = useRef(null), textRef = useRef(null), clip = useRef([]), opened = useRef(layers);
+
   // Image layers persist as data-URL `src`; decode a real <img> for any that don't have one yet (e.g. just
   // loaded from a file). Guarded so it doesn't re-decode in a loop.
   useEffect(() => {
@@ -9550,48 +9790,60 @@ function TopsheetDesigner({ ski, C, onClose, onApply, layers, setLayers }) {
       }
     });
   }, [layers, setLayers]);
-  const [dpi, setDpi] = useState(150);
-  const [guides, setGuides] = useState(true);
-  const [crop, setCrop] = useState(true);
-  const [cutLines, setCutLines] = useState(true);   // print the ski cut line (and alignment ticks) on exports
-  const [busy, setBusy] = useState("");
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [mode, setMode] = useState("select");         // select | rect | ellipse | line | pen
-  const [cur, setCur] = useState("grab");              // dynamic cursor: move over a layer, grab over empty
-  const [draw, setDraw] = useState(null);             // in-progress drag-create
-  const [penAnchors, setPenAnchors] = useState([]);    // in-progress bezier pen anchors {x,y,ix,iy,ox,oy}
-  const [penCur, setPenCur] = useState(null);          // pen cursor (for preview + snap)
-  const [fonts, setFonts] = useState(["Oswald, Impact, sans-serif", "Impact", "Georgia", "Times New Roman", "Arial", "Helvetica", "Verdana", "Courier New", "Trebuchet MS", "Palatino", "Bebas Neue", "Futura"]);
-  const [box, setBox] = useState({ w: 880, h: 460 });
-  const cvRef = useRef(null), wrapRef = useRef(null), dragRef = useRef(null);
-  useEffect(() => { const el = wrapRef.current; if (!el) return; const set = () => setBox({ w: Math.max(360, el.clientWidth - 4), h: Math.max(260, el.clientHeight - 4) }); const ro = new ResizeObserver(set); ro.observe(el); set(); return () => ro.disconnect(); }, []);
-  useEffect(() => { const h = e => { const t = (document.activeElement || {}).tagName; if (t === "INPUT" || t === "TEXTAREA" || t === "SELECT") return; if ((e.metaKey || e.ctrlKey) && (e.key === "d" || e.key === "D")) { e.preventDefault(); dup(); } else if ((e.key === "Delete" || e.key === "Backspace") && sel !== "bg" && mode === "select") { e.preventDefault(); del(sel); } }; window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); });
-  const fit = Math.min((box.w - 24) / tL, (box.h - 24) / tW);
-  const eff = fit * zoom;
+  useEffect(() => { const el = wrapRef.current; if (!el) return; const set = () => setBox({ w: Math.max(200, el.clientWidth), h: Math.max(200, el.clientHeight) }); const ro = new ResizeObserver(set); ro.observe(el); set(); return () => ro.disconnect(); }, []);
+
+  // ── Undo ── one step per gesture or burst of typing. Decoding an image is not a step.
+  const hist = useRef({ past: [], future: [], now: layers });
+  const [, bump] = useState(0);
+  const sameArt = (a, b) => a.length === b.length && a.every((l, i) => l === b[i] || (l.type === "img" && b[i].type === "img" && Object.keys({ ...l, ...b[i] }).every(k => k === "img" || l[k] === b[i][k])));
+  const commit = () => { const h = hist.current; if (h.now === layers) return; if (!sameArt(h.now, layers)) { h.past.push(h.now); if (h.past.length > 100) h.past.shift(); h.future = []; bump(v => v + 1); } h.now = layers; };
+  useEffect(() => { if (hist.current.now === layers) return undefined; const t = setTimeout(() => { if (!drag.current) commit(); }, 350); return () => clearTimeout(t); });
+  const step = back => { commit(); const h = hist.current, from = back ? h.past : h.future, to = back ? h.future : h.past; if (!from.length) return; to.push(h.now); h.now = from.pop(); setLayers(h.now); setNode(null); setSel(s => s.filter(id => h.now.some(l => l.id === id))); bump(v => v + 1); };
+  const canUndo = hist.current.past.length > 0 || !sameArt(hist.current.now, layers), canRedo = hist.current.future.length > 0;
+
+  // ── View ──
+  const fit = Math.min((box.w - 40) / tL, (box.h - 60) / tW), eff = fit * zoom;
   const ox = (box.w - tL * eff) / 2 + pan.x, oy = (box.h - tW * eff) / 2 + pan.y;
   const toMM = (sx, sy) => ({ x: (sx - ox) / eff, y: (sy - oy) / eff });
   const toSC = (mx, my) => ({ x: ox + mx * eff, y: oy + my * eff });
+  const zoomTo = (nz, p = { x: box.w / 2, y: box.h / 2 }) => { nz = Math.max(0.5, Math.min(40, nz)); const m = toMM(p.x, p.y), e = fit * nz; setZoom(nz); setPan({ x: p.x - m.x * e - (box.w - tL * e) / 2, y: p.y - m.y * e - (box.h - tW * e) / 2 }); };
+  const zoomFit = b => { if (!b) { setZoom(1); setPan({ x: 0, y: 0 }); return; } const e = Math.min((box.w - 80) / Math.max(20, b.w), (box.h - 80) / Math.max(20, b.h), fit * 40); setZoom(e / fit); setPan({ x: (tL / 2 - b.x - b.w / 2) * e, y: (tW / 2 - b.y - b.h / 2) * e }); };
 
-  const loadSystemFonts = async () => { try { if (window.queryLocalFonts) { const f = await window.queryLocalFonts(); const fams = [...new Set(f.map(x => x.family))].sort(); if (fams.length) setFonts(fams); } else alert("System-font access isn't supported by this browser. Type any installed font name in the Font box."); } catch (e) { alert("Font access blocked. Type any installed font name in the Font box."); } };
-
+  // ── Drawing the layers ── used for the screen, the ski preview and the print files
   const shapePath = (ctx, l) => {
     if (l.shape === "rect") { ctx.beginPath(); ctx.rect(-l.w / 2, -l.h / 2, l.w, l.h); }
     else if (l.shape === "ellipse") { ctx.beginPath(); ctx.ellipse(0, 0, l.w / 2, l.h / 2, 0, 0, Math.PI * 2); }
     else if (l.shape === "line") { ctx.beginPath(); ctx.moveTo(-l.w / 2, 0); ctx.lineTo(l.w / 2, 0); }
     else if (l.shape === "path") { const P = l.pts; ctx.beginPath(); ctx.moveTo(P[0].x, P[0].y); for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i]; ctx.bezierCurveTo(a.x + a.ox, a.y + a.oy, b.x + b.ix, b.y + b.iy, b.x, b.y); } if (l.closed && P.length > 1) { const a = P[P.length - 1], b = P[0]; ctx.bezierCurveTo(a.x + a.ox, a.y + a.oy, b.x + b.ix, b.y + b.iy, b.x, b.y); ctx.closePath(); } }
   };
+  const fillOf = (ctx, l) => {
+    if (!l.grad) return l.color;
+    const b = tdBox(l), a = (l.grad.angle || 0) * Math.PI / 180, cx = b.x + b.w / 2, cy = b.y + b.h / 2, r = l.grad.radial ? Math.max(b.w, b.h) / 2 : (Math.abs(Math.cos(a)) * b.w + Math.abs(Math.sin(a)) * b.h) / 2;
+    const g = l.grad.radial ? ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(0.1, r)) : ctx.createLinearGradient(cx - Math.cos(a) * r, cy - Math.sin(a) * r, cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    g.addColorStop(0, l.color); g.addColorStop(1, l.grad.c2); return g;
+  };
   const paint = (ctx, guidesOn, cropOn) => {
     const bg = layers.find(l => l.type === "bg");
-    if (bg) { if (bg.kind === "gradient") { const a = (bg.angle || 0) * Math.PI / 180, cx = (bg.gx != null ? bg.gx : 0.5) * tL, cy = (bg.gy != null ? bg.gy : 0.5) * tW, sp = Math.hypot(tL, tW) / 2; const g = ctx.createLinearGradient(cx - Math.cos(a) * sp, cy - Math.sin(a) * sp, cx + Math.cos(a) * sp, cy + Math.sin(a) * sp); g.addColorStop(0, bg.color); g.addColorStop(1, bg.c2); ctx.fillStyle = g; } else ctx.fillStyle = bg.color; ctx.fillRect(0, 0, tL, tW); }
+    if (bg) {
+      if (bg.kind === "gradient") { const a = (bg.angle || 0) * Math.PI / 180, cx = (bg.gx != null ? bg.gx : 0.5) * tL, cy = (bg.gy != null ? bg.gy : 0.5) * tW, sp = Math.hypot(tL, tW) / 2; const g = bg.radial ? ctx.createRadialGradient(cx, cy, 0, cx, cy, sp) : ctx.createLinearGradient(cx - Math.cos(a) * sp, cy - Math.sin(a) * sp, cx + Math.cos(a) * sp, cy + Math.sin(a) * sp); g.addColorStop(0, bg.color); g.addColorStop(1, bg.c2); ctx.fillStyle = g; } else ctx.fillStyle = bg.color;
+      ctx.fillRect(0, 0, tL, tW);
+    }
     for (const l of layers) {
+      if (l.hidden) continue;
       ctx.save(); ctx.globalAlpha = l.opacity != null ? l.opacity : 1;
-      if (l.type === "img" && l.img) { const w = l.wmm, h = w * (l.img.height / l.img.width); ctx.translate(l.x, l.y); ctx.rotate((l.rot || 0) * Math.PI / 180); ctx.drawImage(l.img, -w / 2, -h / 2, w, h); }
-      else if (l.type === "text") { ctx.fillStyle = l.color; ctx.font = `${l.bold ? "600 " : ""}${l.size}px ${l.font}`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.translate(l.x, l.y); ctx.rotate((l.rot || 0) * Math.PI / 180); const _ln = String(l.text).split("\n"), _lh = l.size * 1.2, _y0 = -(_ln.length - 1) * _lh / 2; _ln.forEach((tx, i) => ctx.fillText(tx, 0, _y0 + i * _lh)); }
+      const place = () => { ctx.translate(l.x, l.y); ctx.rotate((l.rot || 0) * Math.PI / 180); if (l.flipX || l.flipY) ctx.scale(l.flipX ? -1 : 1, l.flipY ? -1 : 1); };
+      if (l.type === "img" && l.img) { const w = l.wmm, h = w * (l.img.height / l.img.width); place(); ctx.drawImage(l.img, -w / 2, -h / 2, w, h); }
+      else if (l.type === "text") {
+        ctx.fillStyle = fillOf(ctx, l); ctx.font = tdFont(l); ctx.textAlign = "center"; ctx.textBaseline = "middle"; place();
+        if (l.track && "letterSpacing" in ctx) ctx.letterSpacing = l.track + "px";
+        const lines = String(l.text).split("\n"), lh = l.size * 1.2, y0 = -(lines.length - 1) * lh / 2; let x = 0;
+        if (l.align === "left" || l.align === "right") { ctx.textAlign = l.align; x = tdTextSize(l).w / 2 * (l.align === "left" ? -1 : 1); }
+        lines.forEach((tx, i) => { if (l.stroke > 0) { ctx.strokeStyle = l.strokeColor || "#000"; ctx.lineWidth = l.stroke * 2; ctx.lineJoin = "round"; ctx.strokeText(tx, x, y0 + i * lh); } ctx.fillText(tx, x, y0 + i * lh); });
+      }
       else if (l.type === "shape") {
-        ctx.translate(l.x, l.y); ctx.rotate((l.rot || 0) * Math.PI / 180);
+        place(); if (l.round) ctx.lineCap = ctx.lineJoin = "round";
         if (l.shape === "line") { ctx.strokeStyle = l.color; ctx.lineWidth = Math.max(0.5, l.thick || 6); ctx.lineCap = "round"; shapePath(ctx, l); ctx.stroke(); }
-        else { shapePath(ctx, l); if (l.fill !== false) { ctx.fillStyle = l.color; ctx.fill(); } if (l.stroke > 0) { ctx.strokeStyle = l.strokeColor || "#000"; ctx.lineWidth = l.stroke; ctx.stroke(); } }
+        else { shapePath(ctx, l); if (l.fill !== false) { ctx.fillStyle = fillOf(ctx, l); ctx.fill(); } if (l.stroke > 0) { ctx.strokeStyle = l.strokeColor || "#000"; ctx.lineWidth = l.stroke; ctx.stroke(); } }
       }
       else if (l.type === "bootline") {
         ctx.strokeStyle = l.color || "#ffffff"; ctx.lineWidth = Math.max(0.3, l.weight || 1.5); ctx.lineCap = "round";
@@ -9602,126 +9854,317 @@ function TopsheetDesigner({ ski, C, onClose, onApply, layers, setLayers }) {
       }
       ctx.restore();
     }
-    if (guidesOn) { ctx.save(); ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 1.2 / eff; ctx.setLineDash([6 / eff, 5 / eff]); skiYc.forEach((yc, si) => { const sgn = si === 0 ? 1 : -1; ctx.beginPath(); outline.forEach((p, i) => { const x = bleed + margin + p.y, y = yc + sgn * p.x; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.stroke(); }); ctx.setLineDash([]); ctx.strokeStyle = "rgba(232,85,42,0.9)"; ctx.lineWidth = 1 / eff; ctx.strokeRect(bleed, bleed, tL - 2 * bleed, tW - 2 * bleed); ctx.restore(); }
-    if (cropOn) { ctx.save(); ctx.strokeStyle = "#000"; ctx.lineWidth = Math.max(0.3, 1.2 / eff); const gapMM = 2, len = Math.max(1, bleed - gapMM - 1), x0 = bleed, y0 = bleed, x1 = tL - bleed, y1 = tW - bleed; [[x0, y0, -1, -1], [x1, y0, 1, -1], [x0, y1, -1, 1], [x1, y1, 1, 1]].forEach(([x, y, sx, sy]) => { ctx.beginPath(); ctx.moveTo(x + sx * gapMM, y); ctx.lineTo(x + sx * (gapMM + len), y); ctx.moveTo(x, y + sy * gapMM); ctx.lineTo(x, y + sy * (gapMM + len)); ctx.stroke(); }); ctx.restore(); }   // crop marks at the trim-box corners, just outside the trim edge
-  };
-
-  const layerBox = l => {
-    if (l.type === "img" && l.img) { const w = l.wmm, h = w * (l.img.height / l.img.width); return { x: l.x - w / 2, y: l.y - h / 2, w, h }; }
-    if (l.type === "shape") { if (l.shape === "path") { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; l.pts.forEach(p => { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.y); d = Math.max(d, p.y); }); return { x: l.x + a, y: l.y + c, w: b - a, h: d - c }; } return { x: l.x - l.w / 2, y: l.y - (l.shape === "line" ? (l.thick || 6) / 2 : l.h / 2), w: l.w, h: l.shape === "line" ? (l.thick || 6) : l.h }; }
-    if (l.type === "text") { const lines = String(l.text).split("\n"); const w = Math.max(1, ...lines.map(s => s.length)) * l.size * 0.6, h = lines.length * l.size * 1.2; return { x: l.x - w / 2, y: l.y - h / 2, w, h }; }
-    return null;
-  };
-  // Hit-test a layer at a mm point, accounting for its rotation: un-rotate the point around the layer
-  // center, then test against its (unrotated) box. Otherwise a rotated shape's clickable area doesn't match
-  // what's drawn, so you miss it and pan instead.
-  const hitLayer = (l, mm) => {
-    const b = layerBox(l); if (!b) return false;
-    let px = mm.x, py = mm.y;
-    if (l.rot) { const a = -l.rot * Math.PI / 180, dx = mm.x - l.x, dy = mm.y - l.y; px = l.x + dx * Math.cos(a) - dy * Math.sin(a); py = l.y + dx * Math.sin(a) + dy * Math.cos(a); }
-    return px >= b.x - 2 && px <= b.x + b.w + 2 && py >= b.y - 2 && py <= b.y + b.h + 2;
-  };
-  useEffect(() => {
-    const cv = cvRef.current; if (!cv) return; cv.width = box.w; cv.height = box.h;
-    const ctx = cv.getContext("2d"); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = C.bgDeep; ctx.fillRect(0, 0, box.w, box.h);
-    ctx.setTransform(eff, 0, 0, eff, ox, oy); paint(ctx, guides, crop);
-    // draw preview
-    if (draw) { ctx.strokeStyle = C.heading; ctx.lineWidth = 1.5 / eff; ctx.setLineDash([5 / eff, 4 / eff]); let x1 = draw.x1, y1 = draw.y1; if (draw.sq && mode !== "line") { const q = Math.max(Math.abs(x1 - draw.x0), Math.abs(y1 - draw.y0)); x1 = draw.x0 + (x1 < draw.x0 ? -1 : 1) * q; y1 = draw.y0 + (y1 < draw.y0 ? -1 : 1) * q; } const x = Math.min(draw.x0, x1), y = Math.min(draw.y0, y1), w = Math.abs(x1 - draw.x0), h = Math.abs(y1 - draw.y0); if (mode === "line") { ctx.beginPath(); ctx.moveTo(draw.x0, draw.y0); ctx.lineTo(draw.x1, draw.y1); ctx.stroke(); } else if (mode === "ellipse") { ctx.beginPath(); ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.stroke(); } else { ctx.strokeRect(x, y, w, h); } ctx.setLineDash([]); }
-    // pen draft
-    if (penAnchors.length) {
-      ctx.strokeStyle = C.heading; ctx.lineWidth = 1.5 / eff;
-      if (penAnchors.length > 1) { ctx.beginPath(); ctx.moveTo(penAnchors[0].x, penAnchors[0].y); for (let i = 1; i < penAnchors.length; i++) { const a = penAnchors[i - 1], b = penAnchors[i]; ctx.bezierCurveTo(a.x + a.ox, a.y + a.oy, b.x + b.ix, b.y + b.iy, b.x, b.y); } ctx.stroke(); }
-      if (penCur) { const a = penAnchors[penAnchors.length - 1]; ctx.setLineDash([5 / eff, 4 / eff]); ctx.beginPath(); ctx.moveTo(a.x, a.y); if (a.ox || a.oy) ctx.bezierCurveTo(a.x + a.ox, a.y + a.oy, penCur.x, penCur.y, penCur.x, penCur.y); else ctx.lineTo(penCur.x, penCur.y); ctx.stroke(); ctx.setLineDash([]); }
-      penAnchors.forEach(an => { ctx.fillStyle = C.heading; ctx.beginPath(); ctx.arc(an.x, an.y, 4 / eff, 0, Math.PI * 2); ctx.fill(); if (an.ox || an.oy || an.ix || an.iy) { ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = 1 / eff; ctx.beginPath(); ctx.moveTo(an.x + an.ix, an.y + an.iy); ctx.lineTo(an.x + an.ox, an.y + an.oy); ctx.stroke(); } });
-      if (penAnchors.length >= 2 && penCur) { const f = penAnchors[0]; if (Math.hypot(penCur.x - f.x, penCur.y - f.y) * eff < 12) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 / eff; ctx.beginPath(); ctx.arc(f.x, f.y, 7 / eff, 0, Math.PI * 2); ctx.stroke(); } }
+    if (guidesOn) {   // white over a dark line, so the outline shows on any color
+      ctx.save(); const ring = () => skiYc.forEach((yc, si) => { const sgn = si === 0 ? 1 : -1; ctx.beginPath(); outline.forEach((p, i) => { const x = bleed + margin + p.y, y = yc + sgn * p.x; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.stroke(); });
+      ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = 2.6 / eff; ring();
+      ctx.strokeStyle = "rgba(255,255,255,0.95)"; ctx.lineWidth = 1.2 / eff; ctx.setLineDash([6 / eff, 5 / eff]); ring(); ctx.setLineDash([]);
+      ctx.strokeStyle = "rgba(232,85,42,0.9)"; ctx.lineWidth = 1 / eff; ctx.strokeRect(bleed, bleed, tL - 2 * bleed, tW - 2 * bleed); ctx.restore();
     }
-    // selection + rotate handle (screen space)
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const s = layers.find(l => l.id === sel);
-    if (s && s.type !== "bg" && mode === "select") { const b = layerBox(s); if (b) { const cS = toSC(b.x, b.y), c2 = toSC(b.x + b.w, b.y + b.h); ctx.save(); if (s.rot) { const cen = toSC(s.x, s.y); ctx.translate(cen.x, cen.y); ctx.rotate((s.rot) * Math.PI / 180); ctx.translate(-cen.x, -cen.y); } ctx.strokeStyle = C.heading; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.strokeRect(cS.x, cS.y, c2.x - cS.x, c2.y - cS.y); ctx.setLineDash([]); const hx = (cS.x + c2.x) / 2, hy = cS.y - 22; ctx.beginPath(); ctx.moveTo(hx, cS.y); ctx.lineTo(hx, hy); ctx.stroke(); ctx.fillStyle = C.heading; ctx.strokeStyle = "#fff"; ctx.beginPath(); ctx.arc(hx, hy, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); [[cS.x, cS.y], [c2.x, cS.y], [c2.x, c2.y], [cS.x, c2.y]].forEach(([qx, qy]) => { ctx.fillStyle = "#fff"; ctx.strokeStyle = C.heading; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.rect(qx - 4, qy - 4, 8, 8); ctx.fill(); ctx.stroke(); }); ctx.restore(); } }
-    if (s && s.type === "bg" && s.kind === "gradient") { const h = toSC(s.gx * tL, s.gy * tW); ctx.fillStyle = C.heading; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(h.x, h.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-    if (s && s.type === "shape" && s.shape === "path" && !isRectShape(s) && mode === "select") { const a = (s.rot || 0) * Math.PI / 180, cx = ox + s.x * eff, cy = oy + s.y * eff; const tf = (px, py) => ({ x: cx + (px * Math.cos(a) - py * Math.sin(a)) * eff, y: cy + (px * Math.sin(a) + py * Math.cos(a)) * eff }); s.pts.forEach(pt => { const A = tf(pt.x, pt.y); [[pt.ox, pt.oy], [pt.ix, pt.iy]].forEach(([hx, hy]) => { if (hx || hy) { const H = tf(pt.x + hx, pt.y + hy); ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(H.x, H.y); ctx.stroke(); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(H.x, H.y, 4, 0, Math.PI * 2); ctx.fill(); } }); ctx.fillStyle = C.heading; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(A.x, A.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }); }
-  }, [layers, sel, guides, crop, eff, ox, oy, box, outline, draw, penAnchors, penCur, mode]);
+    if (cropOn) { ctx.save(); ctx.strokeStyle = "#000"; ctx.lineWidth = Math.max(0.3, 1.2 / eff); cropMarks(ctx); ctx.restore(); }
+  };
+  // Crop marks at the trim-box corners, set 2 mm outside the trim edge so trimming never cuts into them.
+  const cropMarks = ctx => { const gapMM = 2, len = Math.max(1, bleed - gapMM - 1), xa = bleed, ya = bleed, xb = tL - bleed, yb = tW - bleed; [[xa, ya, -1, -1], [xb, ya, 1, -1], [xa, yb, -1, 1], [xb, yb, 1, 1]].forEach(([x, y, sx, sy]) => { ctx.beginPath(); ctx.moveTo(x + sx * gapMM, y); ctx.lineTo(x + sx * (gapMM + len), y); ctx.moveTo(x, y + sy * gapMM); ctx.lineTo(x, y + sy * (gapMM + len)); ctx.stroke(); }); };
 
-  const ptr = e => { const r = cvRef.current.getBoundingClientRect(); return { x: (e.clientX - r.left) * (cvRef.current.width / r.width), y: (e.clientY - r.top) * (cvRef.current.height / r.height) }; };
-  const rotHandleAt = (s, p) => { const b = layerBox(s); if (!b) return false; let hx = ox + (b.x + b.w / 2) * eff, hy = oy + b.y * eff - 22; if (s.rot) { const cx = ox + s.x * eff, cy = oy + s.y * eff, a = s.rot * Math.PI / 180, dx = hx - cx, dy = hy - cy; hx = cx + dx * Math.cos(a) - dy * Math.sin(a); hy = cy + dx * Math.sin(a) + dy * Math.cos(a); } return Math.hypot(p.x - hx, p.y - hy) < 12; };
-  // Screen positions of the four framing-rectangle corners (rotated with the layer), for resize handles.
-  const cornerHandles = (s) => { const b = layerBox(s); if (!b) return []; const a = (s.rot || 0) * Math.PI / 180, cen = toSC(s.x, s.y); return [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([mx, my]) => { const sx = ox + mx * eff, sy = oy + my * eff, dx = sx - cen.x, dy = sy - cen.y; return { x: cen.x + dx * Math.cos(a) - dy * Math.sin(a), y: cen.y + dx * Math.sin(a) + dy * Math.cos(a) }; }); };
-  // A drawn rectangle is stored as a closed 4-point path with no bezier handles. Treat it as a box (corner =
-  // resize) rather than an editable polygon (corner = move one point), which is what a rectangle should do.
-  const isRectShape = l => l && l.type === "shape" && l.shape === "path" && l.pts && l.pts.length === 4 && l.closed && l.pts.every(pt => !pt.ix && !pt.iy && !pt.ox && !pt.oy);
-  // Which corner (0-3) a screen point is on — tested in the shape's OWN un-rotated frame (same transform the
-  // body hit-test uses), so it works at any rotation. Returns -1 if none.
-  const cornerAt = (s, mm) => {
-    const b = layerBox(s); if (!b) return -1;
-    const local = isRectShape(s) ? s.pts.map(pt => [pt.x, pt.y]) : [[b.x - s.x, b.y - s.y], [b.x + b.w - s.x, b.y - s.y], [b.x + b.w - s.x, b.y + b.h - s.y], [b.x - s.x, b.y + b.h - s.y]];
-    const a = -(s.rot || 0) * Math.PI / 180, dx = mm.x - s.x, dy = mm.y - s.y, lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a), thr = 13 / eff;
-    for (let i = 0; i < local.length; i++) if (Math.hypot(lx - local[i][0], ly - local[i][1]) < thr) return i;
-    return -1;
-  };
-  const onDown = e => {
-    const p = ptr(e), mm = toMM(p.x, p.y);
-    if (mode === "pen") { if (penAnchors.length >= 2) { const f = toSC(penAnchors[0].x, penAnchors[0].y); if (Math.hypot(p.x - f.x, p.y - f.y) < 12) { finishPen(true); return; } } const idx = penAnchors.length; setPenAnchors(a => [...a, { x: mm.x, y: mm.y, ix: 0, iy: 0, ox: 0, oy: 0 }]); dragRef.current = { pen: idx }; return; }
-    if (mode !== "select") { setDraw({ x0: mm.x, y0: mm.y, x1: mm.x, y1: mm.y }); return; }
-    const s0 = layers.find(l => l.id === sel);
-    if (s0 && s0.type !== "bg" && rotHandleAt(s0, p)) { dragRef.current = { rot: s0.id, cx: ox + s0.x * eff, cy: oy + s0.y * eff }; return; }
-    if (s0 && s0.type !== "bg" && s0.type !== "bootline") { const ci = cornerAt(s0, mm); if (ci >= 0) { const b = layerBox(s0); if (isRectShape(s0)) { const opp = s0.pts[(ci + 2) % 4], a = (s0.rot || 0) * Math.PI / 180, A = { x: s0.x + opp.x * Math.cos(a) - opp.y * Math.sin(a), y: s0.y + opp.x * Math.sin(a) + opp.y * Math.cos(a) }; dragRef.current = { resize: s0.id, rectBox: true, anchor: A, srot: (s0.rot || 0) }; } else { dragRef.current = { resize: s0.id, startDiag: Math.max(1, Math.hypot(b.w / 2, b.h / 2)), base: { ...s0, pts: s0.pts ? s0.pts.map(pt => ({ ...pt })) : undefined } }; } return; } }
-    if (s0 && s0.type === "shape" && s0.shape === "path" && !isRectShape(s0)) { const a = (s0.rot || 0) * Math.PI / 180, cx = ox + s0.x * eff, cy = oy + s0.y * eff; const tf = (px, py) => ({ x: cx + (px * Math.cos(a) - py * Math.sin(a)) * eff, y: cy + (px * Math.sin(a) + py * Math.cos(a)) * eff }); for (let i = 0; i < s0.pts.length; i++) { const pt = s0.pts[i]; if (pt.ox || pt.oy) { const H = tf(pt.x + pt.ox, pt.y + pt.oy); if (Math.hypot(p.x - H.x, p.y - H.y) < 8) { dragRef.current = { pathH: s0.id, idx: i, which: "o" }; return; } } if (pt.ix || pt.iy) { const H = tf(pt.x + pt.ix, pt.y + pt.iy); if (Math.hypot(p.x - H.x, p.y - H.y) < 8) { dragRef.current = { pathH: s0.id, idx: i, which: "i" }; return; } } const A = tf(pt.x, pt.y); if (Math.hypot(p.x - A.x, p.y - A.y) < 9) { dragRef.current = { pathA: s0.id, idx: i }; return; } } }
-    if (s0 && s0.type === "bg" && s0.kind === "gradient") { const h = toSC(s0.gx * tL, s0.gy * tW); if (Math.hypot(p.x - h.x, p.y - h.y) < 14) { dragRef.current = { grad: true }; return; } }
-    for (let i = layers.length - 1; i >= 0; i--) { const l = layers[i]; if (l.type === "bg") continue; if (hitLayer(l, mm)) { setSel(l.id); dragRef.current = { id: l.id, ox: mm.x - l.x, oy: mm.y - l.y }; return; } }
-    dragRef.current = { pan: true, sx: p.x - pan.x, sy: p.y - pan.y };
-  };
-  const onMove = e => {
-    const p = ptr(e);
-    if (mode === "pen" && !dragRef.current) { setPenCur(toMM(p.x, p.y)); return; }
-    if (draw) { const mm = toMM(p.x, p.y); setDraw(d => ({ ...d, x1: mm.x, y1: mm.y, sq: e.shiftKey })); return; }
-    const d = dragRef.current;
-    if (!d) {
-      // Not dragging — set the cursor by what's under the pointer: resize on a corner handle, move on a
-      // layer body, grab on empty space (which pans). This tells you whether you'll move the rectangle or
-      // drag the whole image.
-      if (mode !== "select") { setCur("crosshair"); return; }
-      const mmc = toMM(p.x, p.y); let c = "grab"; const s0 = layers.find(l => l.id === sel);
-      if (s0 && s0.type !== "bg") { if (rotHandleAt(s0, p)) c = "grab"; else if (cornerAt(s0, mmc) >= 0) c = "nwse-resize"; }
-      if (c === "grab") { for (let i = layers.length - 1; i >= 0; i--) { const l = layers[i]; if (l.type === "bg") continue; if (hitLayer(l, mmc)) { c = "move"; break; } } }
-      setCur(c); return;
-    }
-    if (d.pen != null) { const mm = toMM(p.x, p.y); setPenAnchors(a => a.map((an, i) => i === d.pen ? { ...an, ox: mm.x - an.x, oy: mm.y - an.y, ix: an.x - mm.x, iy: an.y - mm.y } : an)); setPenCur(mm); return; }
-    if (d.pan) setPan({ x: p.x - d.sx, y: p.y - d.sy });
-    else if (d.grad) { const mm = toMM(p.x, p.y); upd("bg", { gx: Math.max(0, Math.min(1, mm.x / tL)), gy: Math.max(0, Math.min(1, mm.y / tW)) }); }
-    else if (d.rot) { const ang = Math.atan2(p.y - d.cy, p.x - d.cx) * 180 / Math.PI + 90; upd(d.rot, { rot: Math.round(ang) }); }
-    else if (d.resize && d.rectBox) { const mm = toMM(p.x, p.y), A = d.anchor, cx = (A.x + mm.x) / 2, cy = (A.y + mm.y) / 2, ar = d.srot * Math.PI / 180, dx = mm.x - A.x, dy = mm.y - A.y, lw = Math.max(4, Math.abs(dx * Math.cos(ar) + dy * Math.sin(ar))), lh = Math.max(4, Math.abs(-dx * Math.sin(ar) + dy * Math.cos(ar))), hw = lw / 2, hh = lh / 2, pts = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([px, py]) => ({ x: px, y: py, ix: 0, iy: 0, ox: 0, oy: 0 })); setLayers(ls => ls.map(l => l.id === d.resize ? { ...l, x: cx, y: cy, pts } : l)); }
-    else if (d.resize) { const mm = toMM(p.x, p.y), base = d.base, factor = Math.max(0.05, Math.hypot(mm.x - base.x, mm.y - base.y) / d.startDiag); setLayers(ls => ls.map(l => { if (l.id !== d.resize) return l; if (l.type === "img") return { ...l, wmm: Math.max(4, base.wmm * factor) }; if (l.type === "text") return { ...l, size: Math.max(6, base.size * factor) }; if (l.type === "shape") { if (l.shape === "path") return { ...l, pts: base.pts.map(pt => ({ x: pt.x * factor, y: pt.y * factor, ix: pt.ix * factor, iy: pt.iy * factor, ox: pt.ox * factor, oy: pt.oy * factor })) }; if (l.shape === "line") return { ...l, w: Math.max(4, base.w * factor) }; return { ...l, w: Math.max(4, base.w * factor), h: Math.max(4, base.h * factor) }; } return l; })); }
-    else if (d.pathA != null) { const mm = toMM(p.x, p.y); setLayers(ls => ls.map(l => { if (l.id !== d.pathA) return l; const a = -(l.rot || 0) * Math.PI / 180, dx = mm.x - l.x, dy = mm.y - l.y, lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a); const pts = l.pts.slice(); pts[d.idx] = { ...pts[d.idx], x: lx, y: ly }; return { ...l, pts }; })); }
-    else if (d.pathH) { const mm = toMM(p.x, p.y); setLayers(ls => ls.map(l => { if (l.id !== d.pathH) return l; const a = -(l.rot || 0) * Math.PI / 180, dx = mm.x - l.x, dy = mm.y - l.y, lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a); const an = l.pts[d.idx], hx = lx - an.x, hy = ly - an.y; const pts = l.pts.slice(); pts[d.idx] = d.which === "o" ? { ...an, ox: hx, oy: hy, ix: -hx, iy: -hy } : { ...an, ix: hx, iy: hy, ox: -hx, oy: -hy }; return { ...l, pts }; })); }
-    else { const mm = toMM(p.x, p.y); setLayers(ls => ls.map(l => l.id === d.id ? { ...l, x: mm.x - d.ox, y: mm.y - d.oy } : l)); }
-  };
-  const onUp = () => {
-    if (draw) {
-      let x0 = draw.x0, y0 = draw.y0, x1 = draw.x1, y1 = draw.y1; const id = "s" + Date.now();
-      if (mode === "line") { const len = Math.hypot(x1 - x0, y1 - y0); if (len > 4) { setLayers(ls => [...ls, { id, type: "shape", shape: "line", x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: len, thick: 8, color: "#e8552a", rot: Math.round(Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI), opacity: 1 }]); setSel(id); } }
-      else { if (draw.sq) { const q = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)); x1 = x0 + (x1 < x0 ? -1 : 1) * q; y1 = y0 + (y1 < y0 ? -1 : 1) * q; } const w = Math.abs(x1 - x0), h = Math.abs(y1 - y0); if (w > 4 && h > 4) { const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2; if (mode === "rect") { const hw = w / 2, hh = h / 2, pts = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([px, py]) => ({ x: px, y: py, ix: 0, iy: 0, ox: 0, oy: 0 })); setLayers(ls => [...ls, { id, type: "shape", shape: "path", pts, closed: true, x: cx, y: cy, color: "#e8552a", fill: true, stroke: 0, strokeColor: "#000", rot: 0, opacity: 1 }]); } else { setLayers(ls => [...ls, { id, type: "shape", shape: mode, x: cx, y: cy, w, h, color: "#e8552a", fill: true, stroke: 0, strokeColor: "#000", rot: 0, opacity: 1 }]); } setSel(id); } }
-      setDraw(null); setMode("select");
-    }
-    dragRef.current = null;
-  };
-  const onWheel = e => { e.preventDefault(); const p = ptr(e), before = toMM(p.x, p.y); const nz = Math.max(1, Math.min(12, zoom * (1 - e.deltaY * 0.0015))); const neff = fit * nz; setZoom(nz); setPan({ x: (p.x - before.x * neff) - (box.w - tL * neff) / 2, y: (p.y - before.y * neff) - (box.h - tW * neff) / 2 }); };
-  const finishPen = closed => { if (penAnchors.length >= 2) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; penAnchors.forEach(p => { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.y); d = Math.max(d, p.y); }); const cx = (a + b) / 2, cy = (c + d) / 2, id = "p" + Date.now(); setLayers(ls => [...ls, { id, type: "shape", shape: "path", pts: penAnchors.map(p => ({ x: p.x - cx, y: p.y - cy, ix: p.ix, iy: p.iy, ox: p.ox, oy: p.oy })), closed: !!closed, x: cx, y: cy, color: "#e8552a", fill: !!closed, stroke: closed ? 0 : 4, strokeColor: "#000", rot: 0, opacity: 1 }]); setSel(id); } setPenAnchors([]); setPenCur(null); setMode("select"); };
-
-  const addImage = file => { const id = "img" + Date.now(); const reader = new FileReader(); reader.onload = () => { const src = reader.result; const img = new Image(); img.onload = () => { img.__bcsrc = src; setLayers(ls => [...ls, { id, type: "img", src, img, x: tL / 2, y: tW / 2, wmm: Math.min(tL, tW * 1.5) * 0.4, rot: 0, opacity: 1 }]); setSel(id); }; img.src = src; }; reader.readAsDataURL(file); };
-  const addText = () => { const id = "t" + Date.now(); setLayers(ls => [...ls, { id, type: "text", text: "BLACK CHAPEL", x: tL / 2, y: tW / 2, size: 60, color: "#F0EDE4", font: fonts[0], bold: true, rot: 0, opacity: 1 }]); setSel(id); };
-  const addBootLine = () => { const id = "boot" + Date.now(); setLayers(ls => [...ls, { id, type: "bootline", pos: bootPos, color: "#ffffff", weight: 1.5, tickSpacing: 20, showTicks: true, opacity: 1 }]); setSel(id); };
-  const dimLine = () => `${Math.round(L)} \u00b7 ${Math.round(ski.tipWidth)}-${Math.round(ski.waistWidth)}-${Math.round(ski.tailWidth)} mm`;
-  const dimStack = () => `LENGTH ${Math.round(L)}\nTIP ${Math.round(ski.tipWidth)}\nWAIST ${Math.round(ski.waistWidth)}\nTAIL ${Math.round(ski.tailWidth)}`;
-  const addDims = (stack) => { const id = "dim" + Date.now(); setLayers(ls => [...ls, { id, type: "text", text: stack ? dimStack() : dimLine(), x: tL / 2, y: tW / 2, size: stack ? 30 : 40, color: "#F0EDE4", font: fonts[0], bold: false, rot: 0, opacity: 1 }]); setSel(id); };
+  // ── The selection ──
+  const bg = layers.find(l => l.type === "bg") || {};
+  const picked = layers.filter(l => sel.includes(l.id)), s = picked.length === 1 ? picked[0] : null, many = picked.length > 1;
+  const live = picked.filter(l => !l.locked && !l.hidden && tdBox(l));     // the ones the pointer and the arrows may move
+  const withGroup = id => { const l = layers.find(x => x.id === id); return l && l.group ? layers.filter(x => x.group === l.group).map(x => x.id) : [id]; };
   const upd = (id, patch) => setLayers(ls => ls.map(l => l.id === id ? { ...l, ...patch } : l));
-  const del = id => { setLayers(ls => ls.filter(l => l.id !== id)); setSel("bg"); };
-  const moveL = (id, dir) => setLayers(ls => { const i = ls.findIndex(l => l.id === id); const j = i + dir; if (j < 1 || j >= ls.length) return ls; const a = ls.slice(); [a[i], a[j]] = [a[j], a[i]]; return a; });
-  const dup = () => { const l = layers.find(x => x.id === sel); if (!l || l.type === "bg") return; const id = "d" + Date.now(); const clone = { ...l, id, x: l.x + 25, y: l.y + 25 }; if (l.pts) clone.pts = l.pts.map(pt => ({ ...pt })); setLayers(ls => [...ls, clone]); setSel(id); };
+  const updAll = fn => { const ids = new Set(live.map(l => l.id)); setLayers(ls => ls.map(l => (ids.has(l.id) ? fn(l) : l))); };
+  const add = (...ls) => { setLayers(a => [...a, ...ls]); setSel(ls.map(l => l.id)); };
+  const editPath = tool === "points" && s && s.type === "shape" && s.shape === "path" && !s.locked ? s : null;
+  const inLayer = (l, m) => tdRot(m.x - l.x, m.y - l.y, -(l.rot || 0));
+  const hit = (l, m) => {
+    if (l.hidden || l.locked) return false;
+    const b = tdBox(l); if (!b) return false;
+    const p = inLayer(l, m), t = 4 / eff;
+    if (l.type === "shape" && l.shape !== "line") {   // a shape is hit where it is painted, not anywhere in its box
+      const ctx = _tdMeasure(); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); shapePath(ctx, l); ctx.lineWidth = Math.max(l.stroke || 0, 2 * t);
+      const yes = (l.fill !== false && ctx.isPointInPath(p.x, p.y)) || ctx.isPointInStroke(p.x, p.y); ctx.restore(); return yes;
+    }
+    return p.x >= b.x - t && p.x <= b.x + b.w + t && p.y >= b.y - t && p.y <= b.y + b.h + t;
+  };
+  const topAt = m => { for (let i = layers.length - 1; i >= 0; i--) if (layers[i].type !== "bg" && hit(layers[i], m)) return layers[i]; return null; };
+  // Handles, in screen pixels: [name, x, y]. One object: corners and sides in its own frame. Several: the corners of
+  // the box around them. A line: its two ends.
+  const frame = () => {
+    if (!live.length || live.length !== picked.length || tool !== "select") return null;
+    if (live.length === 1) { const l = live[0], b = tdBox(l); return { l, b, rot: l.rot || 0, at: (x, y) => { const p = tdRot(x, y, l.rot); return toSC(l.x + p.x, l.y + p.y); } }; }
+    const b = tdBounds(live); return b && { b, rot: 0, at: (x, y) => toSC(x, y) };
+  };
+  const handles = f => {
+    const { b, l, at } = f, H = [], put = (n, u, v) => { const p = at(b.x + b.w * u, b.y + b.h * v); H.push([n, p.x, p.y]); };
+    if (l && l.type === "shape" && l.shape === "line") { put("w", 0, 0.5); put("e", 1, 0.5); return H; }
+    put("nw", 0, 0); put("ne", 1, 0); put("se", 1, 1); put("sw", 0, 1);
+    if (l && l.type === "shape") { if (b.w * eff > 34) { put("n", 0.5, 0); put("s", 0.5, 1); } if (b.h * eff > 34) { put("w", 0, 0.5); put("e", 1, 0.5); } }
+    const t = at(b.x + b.w / 2, b.y), d = tdRot(0, -24, f.rot); H.push(["rot", t.x + d.x, t.y + d.y]);
+    return H;
+  };
+  const bgEnd = () => { const c = toSC((bg.gx != null ? bg.gx : 0.5) * tL, (bg.gy != null ? bg.gy : 0.5) * tW), d = tdRot(64, 0, bg.angle || 0); return [c, { x: c.x + d.x, y: c.y + d.y }]; };
+  const bgHandles = !sel.length && tool === "select" && bg.kind === "gradient";
+  // Pen-style handles of the path in Edit points: anchors, then the curve handles of the picked one.
+  const nodeSpots = l => { const at = (x, y) => { const p = tdRot(x, y, l.rot); return toSC(l.x + p.x, l.y + p.y); }; const out = []; l.pts.forEach((p, i) => { if (i === node) { if (p.ix || p.iy) out.push({ i, k: "i", ...at(p.x + p.ix, p.y + p.iy) }); if (p.ox || p.oy) out.push({ i, k: "o", ...at(p.x + p.ox, p.y + p.oy) }); } out.push({ i, k: "a", ...at(p.x, p.y) }); }); return out; };
+
+  useEffect(() => {
+    const cv = cvRef.current; if (!cv) return;
+    const d = Math.min(2, window.devicePixelRatio || 1); cv.width = Math.round(box.w * d); cv.height = Math.round(box.h * d);
+    const ctx = cv.getContext("2d"), base = () => ctx.setTransform(d, 0, 0, d, 0, 0);
+    base(); ctx.fillStyle = C.bgLight; ctx.fillRect(0, 0, box.w, box.h);
+    ctx.setTransform(eff * d, 0, 0, eff * d, ox * d, oy * d); paint(ctx, guides, crop);
+    base(); ctx.lineJoin = "round";
+    const line = (a, b) => { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); };
+    const knob = (x, y, round, fill = "#fff") => { ctx.beginPath(); if (round) ctx.arc(x, y, 4.5, 0, 7); else ctx.rect(x - 4, y - 4, 8, 8); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5; ctx.stroke(); };
+    ctx.strokeStyle = "#e11d8f"; ctx.lineWidth = 1; snaps.forEach(g => (g.x != null ? line(toSC(g.x, 0), toSC(g.x, tW)) : line(toSC(0, g.y), toSC(tL, g.y))));
+    ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5;
+    if (draw) {
+      if (draw.k === "pencil") { ctx.beginPath(); draw.pts.forEach((p, i) => { const q = toSC(p.x, p.y); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.stroke(); }
+      else if (draw.k === "line") line(toSC(draw.a.x, draw.a.y), toSC(draw.b.x, draw.b.y));
+      else { const a = toSC(Math.min(draw.a.x, draw.b.x), Math.min(draw.a.y, draw.b.y)), w = Math.abs(draw.b.x - draw.a.x) * eff, h = Math.abs(draw.b.y - draw.a.y) * eff; if (draw.k === "box") { ctx.fillStyle = `rgba(${C.accentRGB},.12)`; ctx.fillRect(a.x, a.y, w, h); ctx.lineWidth = 1; ctx.strokeRect(a.x, a.y, w, h); } else { ctx.save(); ctx.translate(a.x + w / 2, a.y + h / 2); if (w > 1 && h > 1) { shapePath(ctx, draw.k === "ellipse" ? { shape: "ellipse", w, h } : { shape: "path", closed: true, pts: tdGenPts({ ...genFor(draw.k), w, h }) }); ctx.stroke(); } ctx.restore(); } }
+    }
+    if (pen.length) {
+      const P = pen.map(p => ({ ...toSC(p.x, p.y), ix: p.ix * eff, iy: p.iy * eff, ox: p.ox * eff, oy: p.oy * eff })), z = P[P.length - 1];
+      shapePath(ctx, { shape: "path", pts: P }); ctx.stroke();
+      if (penCur) { const q = toSC(penCur.x, penCur.y); ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(z.x, z.y); ctx.bezierCurveTo(z.x + z.ox, z.y + z.oy, q.x, q.y, q.x, q.y); ctx.stroke(); ctx.setLineDash([]); if (P.length > 1 && Math.hypot(q.x - P[0].x, q.y - P[0].y) < 12) { ctx.beginPath(); ctx.arc(P[0].x, P[0].y, 9, 0, 7); ctx.stroke(); } }
+      if (z.ox || z.oy) { ctx.lineWidth = 1; line({ x: z.x + z.ix, y: z.y + z.iy }, { x: z.x + z.ox, y: z.y + z.oy }); knob(z.x + z.ox, z.y + z.oy, true); knob(z.x + z.ix, z.y + z.iy, true); }
+      P.forEach(p => knob(p.x, p.y));
+    }
+    picked.forEach(l => { const b = tdBox(l); if (!b || (editPath && l === editPath) || (picked.length === 1 && tool === "select" && live.length)) return; const c = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => { const p = tdRot(b.x + b.w * u, b.y + b.h * v, l.rot); return toSC(l.x + p.x, l.y + p.y); }); ctx.strokeStyle = C.accent; ctx.lineWidth = 1; ctx.beginPath(); c.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); ctx.stroke(); });
+    const f = frame();
+    if (f) { const { b, at } = f, c = [at(b.x, b.y), at(b.x + b.w, b.y), at(b.x + b.w, b.y + b.h), at(b.x, b.y + b.h)], H = handles(f); ctx.strokeStyle = C.accent; ctx.lineWidth = 1.2; ctx.beginPath(); c.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); ctx.stroke(); const r = H.find(h => h[0] === "rot"); if (r) line(at(b.x + b.w / 2, b.y), { x: r[1], y: r[2] }); H.forEach(h => knob(h[1], h[2], h[0] === "rot")); }
+    if (editPath) { ctx.save(); const c = toSC(editPath.x, editPath.y); ctx.translate(c.x, c.y); ctx.rotate((editPath.rot || 0) * Math.PI / 180); shapePath(ctx, { shape: "path", closed: editPath.closed, pts: editPath.pts.map(p => ({ x: p.x * eff, y: p.y * eff, ix: p.ix * eff, iy: p.iy * eff, ox: p.ox * eff, oy: p.oy * eff })) }); ctx.strokeStyle = C.accent; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore(); const S = nodeSpots(editPath), a = S.find(q => q.i === node && q.k === "a"); if (a) S.filter(q => q.k !== "a").forEach(q => line(a, q)); S.forEach(q => knob(q.x, q.y, q.k !== "a", q.k === "a" && q.i === node ? C.accent : "#fff")); }
+    if (bgHandles) { const [a, b] = bgEnd(); ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(255,255,255,.9)"; line(a, b); ctx.lineWidth = 1.5; ctx.strokeStyle = C.accent; line(a, b); knob(a.x, a.y, true, bg.color); if (!bg.radial) knob(b.x, b.y, true, bg.c2); }
+  });
+
+  // ── Snapping ── to the sheet, the skis and the other objects
+  const snapMove = (b, dx, dy, skip) => {
+    if (!snapOn) return { dx, dy, g: [] };
+    const X = [tL / 2, x0, x0 + L, x0 + L / 2, x0 + bootPos * L], Y = [tW / 2, ...skiYc], T = 6 / eff, g = [];
+    layers.forEach(l => { if (skip.has(l.id) || l.hidden || !tdBox(l)) return; const q = tdBounds([l]); X.push(q.x, q.x + q.w / 2, q.x + q.w); Y.push(q.y, q.y + q.h / 2, q.y + q.h); });
+    const best = (at, list) => { let r = null; at.forEach(a => list.forEach(v => { if (Math.abs(v - a) < T && (!r || Math.abs(v - a) < Math.abs(r.d))) r = { d: v - a, v }; })); return r; };
+    const rx = best([b.x + dx, b.x + dx + b.w / 2, b.x + dx + b.w], X), ry = best([b.y + dy, b.y + dy + b.h / 2, b.y + dy + b.h], Y);
+    if (rx) { dx += rx.d; g.push({ x: rx.v }); } if (ry) { dy += ry.d; g.push({ y: ry.v }); }
+    return { dx, dy, g };
+  };
+
+  // ── Pointer ──
+  const ptr = e => { const r = cvRef.current.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const genFor = k => (k === "rect" ? { k: "rect", r: 0 } : k === "poly" ? { k: "poly", n: 6 } : { k: "poly", n: 5, inner: 0.45 });
+  const colorAt = p => { const d = cvRef.current.width / box.w, ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); ctx.canvas.width = ctx.canvas.height = 1; const m = toMM(p.x, p.y); ctx.setTransform(eff * d, 0, 0, eff * d, -m.x * eff * d + 0.5, -m.y * eff * d + 0.5); paint(ctx, false, false); return tdHex([...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3)); };
+  const onDown = e => {
+    const p = ptr(e), m = toMM(p.x, p.y);
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* a pointer that has already gone */ }
+    if (e.button === 1 || space || tool === "hand") { drag.current = { k: "pan", p, pan }; setCur("grabbing"); return; }
+    if (e.button !== 0) return;
+    if (tool === "dropper") { setColor(colorAt(p)); setTool("select"); return; }
+    if (tool === "pen") { if (pen.length > 1) { const f = toSC(pen[0].x, pen[0].y); if (Math.hypot(p.x - f.x, p.y - f.y) < 12) { finishPen(true); return; } } drag.current = { k: "pen", i: pen.length }; setPen(a => [...a, tdPt(m.x, m.y)]); return; }
+    if (tool === "text") { addText(m); return; }
+    if (tool === "pencil") { drag.current = { k: "draw" }; setDraw({ k: "pencil", pts: [m] }); return; }
+    if (["line", "rect", "ellipse", "poly", "star"].includes(tool)) { drag.current = { k: "draw", a: m }; setDraw({ k: tool, a: m, b: m }); return; }
+    if (editPath) {
+      const q = nodeSpots(editPath).reverse().find(n => Math.hypot(n.x - p.x, n.y - p.y) < 9);
+      if (q) { setNode(q.i); drag.current = { k: "node", id: editPath.id, i: q.i, which: q.k }; return; }
+      setNode(null);
+    }
+    if (bgHandles) { const [a, b] = bgEnd(); if (!bg.radial && Math.hypot(p.x - b.x, p.y - b.y) < 12) { drag.current = { k: "bgturn", c: a }; return; } if (Math.hypot(p.x - a.x, p.y - a.y) < 12) { drag.current = { k: "bgmove" }; return; } }
+    const f = frame();
+    if (f) { const h = handles(f).find(q => Math.hypot(q[1] - p.x, q[2] - p.y) < 10); if (h) { const b = tdBounds(live), c = { x: b.x + b.w / 2, y: b.y + b.h / 2 }; drag.current = h[0] === "rot" ? { k: "rot", c: f.l ? { x: f.l.x, y: f.l.y } : c, from: null, was: live } : { k: "size", h: h[0], b: f.b, one: !!f.l, was: live }; return; } }
+    const l = topAt(m);
+    if (l) {
+      const ids = withGroup(l.id);
+      if (e.shiftKey) { setSel(a => (a.includes(l.id) ? a.filter(i => !ids.includes(i)) : [...a, ...ids])); return; }
+      const now = sel.includes(l.id) ? sel : ids; if (now !== sel) { setSel(now); setNode(null); }
+      const was = layers.filter(x => now.includes(x.id) && !x.locked && tdBox(x));
+      drag.current = { k: "move", m, p, was, b: tdBounds(was), copy: e.altKey, only: ids };
+      return;
+    }
+    if (e.pointerType === "touch") { drag.current = { k: "pan", p, pan, tap: true }; return; }
+    drag.current = { k: "box", a: m, add: e.shiftKey ? sel : [] }; if (!e.shiftKey) setSel([]);
+    setDraw({ k: "box", a: m, b: m });
+  };
+  const CURSOR = { nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", rot: "grab" };
+  const onMove = e => {
+    const p = ptr(e), m = toMM(p.x, p.y), d = drag.current;
+    if (!d) {
+      if (tool === "pen") { setPenCur(m); return; }
+      if (space || tool === "hand") { setCur("grab"); return; }
+      if (tool !== "select" && tool !== "points") { setCur("crosshair"); return; }
+      const f = frame(), h = f && handles(f).find(q => Math.hypot(q[1] - p.x, q[2] - p.y) < 10);
+      setCur(h ? (f.rot ? (h[0] === "rot" ? "grab" : "pointer") : CURSOR[h[0]]) : topAt(m) ? (tool === "select" ? "move" : "pointer") : "default"); return;
+    }
+    if (d.k === "pan") { setPan({ x: d.pan.x + p.x - d.p.x, y: d.pan.y + p.y - d.p.y }); return; }
+    if (d.k === "pen") { setPen(a => a.map((q, i) => (i === d.i ? tdPt(q.x, q.y, q.x - m.x, q.y - m.y, m.x - q.x, m.y - q.y) : q))); setPenCur(null); return; }
+    if (d.k === "draw") {
+      setDraw(w => { if (!w) return w; if (w.k === "pencil") { const z = w.pts[w.pts.length - 1]; return Math.hypot(m.x - z.x, m.y - z.y) * eff < 2 ? w : { ...w, pts: [...w.pts, m] }; }
+        let b = m; if (e.shiftKey) { const dx = m.x - w.a.x, dy = m.y - w.a.y; if (w.k === "line") { const r = Math.hypot(dx, dy), t = Math.round(Math.atan2(dy, dx) / (Math.PI / 12)) * Math.PI / 12; b = { x: w.a.x + Math.cos(t) * r, y: w.a.y + Math.sin(t) * r }; } else { const q = Math.max(Math.abs(dx), Math.abs(dy)); b = { x: w.a.x + (dx < 0 ? -q : q), y: w.a.y + (dy < 0 ? -q : q) }; } } return { ...w, b }; });
+      return;
+    }
+    if (d.k === "box") { setDraw({ k: "box", a: d.a, b: m }); const r = { x: Math.min(d.a.x, m.x), y: Math.min(d.a.y, m.y), X: Math.max(d.a.x, m.x), Y: Math.max(d.a.y, m.y) }; const ids = new Set(d.add); layers.forEach(l => { if (l.type === "bg" || l.hidden || l.locked) return; const b = tdBounds([l]); if (b && b.x < r.X && b.x + b.w > r.x && b.y < r.Y && b.y + b.h > r.y) withGroup(l.id).forEach(i => ids.add(i)); }); setSel([...ids]); return; }
+    if (d.k === "bgmove") { upd(bg.id, { gx: Math.max(0, Math.min(1, m.x / tL)), gy: Math.max(0, Math.min(1, m.y / tW)) }); return; }
+    if (d.k === "bgturn") { let a = Math.atan2(p.y - d.c.y, p.x - d.c.x) * 180 / Math.PI; if (e.shiftKey) a = Math.round(a / 15) * 15; upd(bg.id, { angle: Math.round((a + 360) % 360) }); return; }
+    if (d.k === "node") {
+      setLayers(ls => ls.map(l => { if (l.id !== d.id) return l; const q = inLayer(l, m), pts = l.pts.slice(), a = pts[d.i]; if (d.which === "a") pts[d.i] = { ...a, x: q.x, y: q.y }; else { const hx = q.x - a.x, hy = q.y - a.y, o = d.which === "o"; pts[d.i] = e.altKey ? { ...a, ...(o ? { ox: hx, oy: hy } : { ix: hx, iy: hy }) } : { ...a, ox: o ? hx : -hx, oy: o ? hy : -hy, ix: o ? -hx : hx, iy: o ? -hy : hy }; } return { ...l, pts, gen: undefined }; }));
+      return;
+    }
+    const put = ls2 => { const by = new Map(ls2.map(l => [l.id, l])); setLayers(ls => ls.map(l => by.get(l.id) || l)); };
+    if (d.k === "move") {
+      if (!d.on) { if (Math.hypot(p.x - d.p.x, p.y - d.p.y) < 3) return; d.on = true; if (d.copy) { const g = {}; d.was = d.was.map(l => ({ ...l, id: tdId("d"), group: l.group && (g[l.group] = g[l.group] || tdId("g")) })); add(...d.was); } }
+      let dx = m.x - d.m.x, dy = m.y - d.m.y; if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+      const r = snapMove(d.b, dx, dy, new Set(d.was.map(l => l.id))); if (e.shiftKey) { if (!dy) r.dy = 0; else if (!dx) r.dx = 0; } setSnaps(r.g);
+      put(d.was.map(l => ({ ...l, x: l.x + r.dx, y: l.y + r.dy }))); return;
+    }
+    if (d.k === "rot") {
+      const a = Math.atan2(m.y - d.c.y, m.x - d.c.x) * 180 / Math.PI; if (d.from == null) { d.from = d.was.length === 1 ? (d.was[0].rot || 0) - 90 : -90; }
+      let t = a - d.from; if (d.was.length === 1) { let r = (d.was[0].rot || 0) + t; r = e.shiftKey ? Math.round(r / 15) * 15 : Math.round(r); t = r - (d.was[0].rot || 0); } else t = e.shiftKey ? Math.round(t / 15) * 15 : Math.round(t);
+      put(d.was.map(l => { const q = tdRot(l.x - d.c.x, l.y - d.c.y, t), r = ((l.rot || 0) + t) % 360; return { ...l, x: d.c.x + q.x, y: d.c.y + q.y, rot: r > 180 ? r - 360 : r <= -180 ? r + 360 : r }; })); return;
+    }
+    if (d.k === "size") {
+      const b = d.b, l = d.was[0], q = d.one ? inLayer(l, m) : m, R = d.h.includes("e"), Lf = d.h.includes("w"), B = d.h.includes("s"), T = d.h.includes("n");
+      if (d.one && l.type === "shape" && l.shape === "line") {   // move one end, keep the other
+        const k = tdRot(R ? -l.w / 2 : l.w / 2, 0, l.rot), far = { x: l.x + k.x, y: l.y + k.y }; let dx = m.x - far.x, dy = m.y - far.y; const len = Math.max(4, Math.hypot(dx, dy)); let t = Math.atan2(dy, dx); if (e.shiftKey) t = Math.round(t / (Math.PI / 12)) * Math.PI / 12; dx = Math.cos(t) * len; dy = Math.sin(t) * len;
+        put([{ ...l, w: len, x: far.x + dx / 2, y: far.y + dy / 2, rot: Math.round((t * 180 / Math.PI + (R ? 0 : 180)) * 10) / 10 }]); return;
+      }
+      const fx = R ? b.x : Lf ? b.x + b.w : b.x + b.w / 2, fy = B ? b.y : T ? b.y + b.h : b.y + b.h / 2;
+      let sx = (R || Lf) && b.w > 0.01 ? Math.max(0.02, (q.x - fx) / ((R ? b.x + b.w : b.x) - fx)) : 1, sy = (B || T) && b.h > 0.01 ? Math.max(0.02, (q.y - fy) / ((B ? b.y + b.h : b.y) - fy)) : 1;
+      if ((!d.one || l.type !== "shape" || e.shiftKey) && (R || Lf) && (B || T)) { const u = (R ? b.x + b.w : b.x) - fx, v = (B ? b.y + b.h : b.y) - fy; sx = sy = Math.max(0.02, ((q.x - fx) * u + (q.y - fy) * v) / (u * u + v * v)); }   // follow the diagonal, in proportion
+      if (d.one) { const n = tdScale(l, sx, sy), k = tdRot(fx - fx * sx, fy - fy * sy, l.rot); put([{ ...n, x: l.x + k.x, y: l.y + k.y }]); }
+      else put(d.was.map(o => ({ ...tdScale(o, sx, sx), x: fx + (o.x - fx) * sx, y: fy + (o.y - fy) * sx, ...(o.shape === "line" ? { thick: (o.thick || 6) * sx } : null) })));
+    }
+  };
+  const shapeStyle = open => (open || !style.fill ? { fill: false, stroke: style.stroke || 4, strokeColor: open && !style.stroke ? style.color : style.strokeColor, color: style.color } : { fill: true, stroke: style.stroke, strokeColor: style.strokeColor, color: style.color });
+  const onUp = () => {
+    const d = drag.current; drag.current = null; setSnaps([]);
+    if (d && d.k === "move" && !d.on && !d.copy && sel.length > d.only.length) setSel(d.only);   // a click on one of several picks just that one
+    if (d && d.k === "pan") { setCur("default"); if (d.tap && Math.hypot(pan.x - d.pan.x, pan.y - d.pan.y) < 4) setSel([]); }
+    if (d) setTimeout(() => bump(v => v + 1), 0);
+    if (!draw) return;
+    setDraw(null); if (draw.k === "box") return;
+    const id = tdId("s"), one = { id, type: "shape", rot: 0, opacity: 1 };
+    if (draw.k === "pencil") {
+      if (draw.pts.length < 3) return; const P = tdSmooth(draw.pts, 1.6 / eff), b = tdBox({ type: "shape", shape: "path", pts: P }), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      add({ ...one, shape: "path", closed: false, round: true, x: cx, y: cy, pts: P.map(p => ({ ...p, x: p.x - cx, y: p.y - cy })), ...shapeStyle(true) }); return;
+    }
+    let { a, b } = draw; if (Math.hypot(b.x - a.x, b.y - a.y) * eff < 4) { if (draw.k === "line") return; const q = W * 0.35; b = { x: a.x + q, y: a.y + q }; a = { x: a.x - q, y: a.y - q }; }   // a plain click places a ready-made size
+    const w = Math.max(2, Math.abs(b.x - a.x)), h = Math.max(2, Math.abs(b.y - a.y)), at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (draw.k === "line") add({ ...one, shape: "line", ...at, w: Math.hypot(b.x - a.x, b.y - a.y), thick: style.stroke || 6, color: style.color, rot: Math.round(Math.atan2(b.y - a.y, b.x - a.x) * 1800 / Math.PI) / 10 });
+    else if (draw.k === "ellipse") add({ ...one, shape: "ellipse", ...at, w, h, ...shapeStyle() });
+    else { const gen = { ...genFor(draw.k), w, h }; add({ ...one, shape: "path", closed: true, ...at, gen, pts: tdGenPts(gen), ...shapeStyle() }); }
+    setTool("select");
+  };
+  const wheelRef = useRef(null); wheelRef.current = e => { e.preventDefault(); if (e.shiftKey) setPan(q => ({ x: q.x - (e.deltaX || e.deltaY), y: q.y })); else zoomTo(zoom * Math.exp(-e.deltaY * 0.0015), ptr(e)); };
+  useEffect(() => { const cv = cvRef.current, h = e => wheelRef.current(e); cv.addEventListener("wheel", h, { passive: false }); return () => cv.removeEventListener("wheel", h); }, []);
+  const finishPen = closed => {
+    if (pen.length > 1) { const b = tdBox({ type: "shape", shape: "path", pts: pen, closed }), cx = b.x + b.w / 2, cy = b.y + b.h / 2; add({ id: tdId("p"), type: "shape", shape: "path", closed: !!closed, x: cx, y: cy, rot: 0, opacity: 1, pts: pen.map(p => ({ ...p, x: p.x - cx, y: p.y - cy })), ...shapeStyle(!closed) }); }
+    setPen([]); setPenCur(null); setTool("select");
+  };
+  const onDouble = e => {
+    const p = ptr(e), m = toMM(p.x, p.y);
+    if (tool === "pen") { finishPen(false); return; }
+    if (editPath) {   // on a point: smooth or corner. On the line: a new point.
+      const q = nodeSpots(editPath).find(n => n.k === "a" && Math.hypot(n.x - p.x, n.y - p.y) < 9), P = editPath.pts, N = P.length;
+      if (q) { const a = P[q.i], b = P[(q.i + N - 1) % N], c = P[(q.i + 1) % N], x = (c.x - b.x) / 6, y = (c.y - b.y) / 6; upd(editPath.id, { gen: undefined, pts: P.map((o, i) => (i !== q.i ? o : a.ix || a.iy || a.ox || a.oy ? tdPt(a.x, a.y) : tdPt(a.x, a.y, -x, -y, x, y))) }); return; }
+      const l = inLayer(editPath, m); let best = null;
+      for (let i = 0; i < (editPath.closed ? N : N - 1); i++) for (let j = 1; j < 24; j++) { const v = tdBezier(P[i], P[(i + 1) % N], j / 24), r = Math.hypot(v.x - l.x, v.y - l.y); if (!best || r < best.r) best = { r, i, t: j / 24 }; }
+      if (best && best.r * eff < 10) {   // split the curve there without changing its shape
+        const { i, t } = best, a = P[i], b = P[(i + 1) % N], mix = (u, v) => ({ x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t });
+        const p1 = { x: a.x + a.ox, y: a.y + a.oy }, p2 = { x: b.x + b.ix, y: b.y + b.iy }, q0 = mix(a, p1), q1 = mix(p1, p2), q2 = mix(p2, b), r0 = mix(q0, q1), r1 = mix(q1, q2), z = mix(r0, r1), flat = !(a.ox || a.oy || b.ix || b.iy);
+        const pts = P.map(o => ({ ...o })); if (!flat) { pts[i].ox = q0.x - a.x; pts[i].oy = q0.y - a.y; pts[(i + 1) % N].ix = q2.x - b.x; pts[(i + 1) % N].iy = q2.y - b.y; }
+        pts.splice(i + 1, 0, flat ? tdPt(z.x, z.y) : tdPt(z.x, z.y, r0.x - z.x, r0.y - z.y, r1.x - z.x, r1.y - z.y)); upd(editPath.id, { pts, gen: undefined }); setNode(i + 1); return;
+      }
+      setTool("select"); return;
+    }
+    const l = topAt(m); if (!l) return; setSel([l.id]);
+    if (l.type === "text") setTimeout(() => { if (textRef.current) { textRef.current.focus(); textRef.current.select(); } }, 0);
+    else if (l.type === "shape" && l.shape !== "line") startPoints(l);
+  };
+  const startPoints = l => { if (l && l.type === "shape" && l.shape !== "path" && l.shape !== "line") setLayers(ls => ls.map(x => (x.id === l.id ? tdToPath(x) : x))); setNode(null); setTool("points"); };
+  const pickTool = t => { if (tool === "pen" && pen.length > 1) finishPen(false); setPen([]); setPenCur(null); setDraw(null); setCur(t === "select" || t === "points" ? "default" : t === "hand" ? "grab" : "crosshair"); if (t === "points") startPoints(s); else setTool(t); };
+
+  // ── Adding ──
+  const addImage = (file, at) => { const id = tdId("img"), reader = new FileReader(); reader.onload = () => { const src = reader.result, img = new Image(); img.onload = () => { img.__bcsrc = src; add({ id, type: "img", src, img, name: file.name ? file.name.replace(/\.[^.]+$/, "") : undefined, x: at ? at.x : tL / 2, y: at ? at.y : tW / 2, wmm: Math.min(tL, tW * 1.5) * 0.4, rot: 0, opacity: 1 }); setTool("select"); }; img.onerror = () => alert("This browser can't open that picture. Try a PNG, JPG or SVG."); img.src = src; }; reader.readAsDataURL(file); };
+  const addText = at => { add({ id: tdId("t"), type: "text", text: "BLACK CHAPEL", x: at.x, y: at.y, size: 60, color: "#F0EDE4", font: fonts[0], bold: true, rot: 0, opacity: 1 }); setTool("select"); setTimeout(() => { if (textRef.current) { textRef.current.focus(); textRef.current.select(); } }, 30); };
+  const addBootLine = () => { add({ id: tdId("boot"), type: "bootline", pos: bootPos, color: "#ffffff", weight: 1.5, tickSpacing: 20, showTicks: true, opacity: 1 }); pickTool("select"); };
+  const specText = stack => (stack ? `LENGTH ${Math.round(L)}\nTIP ${Math.round(ski.tipWidth)}\nWAIST ${Math.round(ski.waistWidth)}\nTAIL ${Math.round(ski.tailWidth)}` : `${Math.round(L)} \u00b7 ${Math.round(ski.tipWidth)}-${Math.round(ski.waistWidth)}-${Math.round(ski.tailWidth)} mm`);
+  const addSpecs = () => { add({ id: tdId("dim"), type: "text", specs: "line", text: specText(false), x: tL / 2, y: skiYc[0], size: 40, color: "#F0EDE4", font: fonts[0], bold: false, rot: 0, opacity: 1 }); pickTool("select"); };
+  const loadSystemFonts = async () => { try { if (window.queryLocalFonts) { const f = await window.queryLocalFonts(); const fams = [...new Set(f.map(x => x.family))].sort(); if (fams.length) setFonts(fams); } else alert("This browser can't list your fonts. Chrome and Edge on a computer can."); } catch (e) { alert("The browser didn't allow access to your fonts."); } };
+
+  // ── Actions on the selection ──
+  const del = () => { const ids = new Set(picked.filter(l => l.type !== "bg" && !l.locked).map(l => l.id)); setLayers(ls => ls.filter(l => !ids.has(l.id))); setSel([]); };
+  const copies = (ls, fn) => { const g = {}; return ls.map(l => fn({ ...l, id: tdId("d"), locked: undefined, pts: l.pts && l.pts.map(p => ({ ...p })), group: l.group && (g[l.group] = g[l.group] || tdId("g")) })); };
+  const paste = (ls, by = 15) => { if (ls.length) add(...copies(ls, l => (l.type === "bootline" ? l : { ...l, x: l.x + by, y: l.y + by }))); };
+  const toOther = () => add(...copies(live, l => (l.type === "text" ? { ...l, y: tW - l.y } : tdFlip(l, "y", tW / 2))));   // words stay readable
+  const flip = axis => { const b = tdBounds(live); if (b) updAll(l => tdFlip(l, axis, axis === "x" ? b.x + b.w / 2 : b.y + b.h / 2)); };
+  const order = dir => setLayers(ls => { const a = ls.slice(), ids = new Set(sel); const idx = a.map((l, i) => (ids.has(l.id) && l.type !== "bg" ? i : -1)).filter(i => i >= 0); (dir > 0 ? idx.reverse() : idx).forEach(i => { const j = i + dir; if (j < 0 || j >= a.length || a[j].type === "bg" || ids.has(a[j].id)) return; [a[i], a[j]] = [a[j], a[i]]; }); return a; });
+  const align = how => {   // one object (or group) lines up on the ski under it; several line up with each other
+    const b = tdBounds(live); if (!b) return;
+    const units = {}; live.forEach(l => { (units[l.group || l.id] = units[l.group || l.id] || []).push(l); }); const U = Object.values(units);
+    const c = nearYc(b.y + b.h / 2), to = U.length > 1 ? b : { x: x0, y: c - W / 2, w: L, h: W }, mv = {};
+    U.forEach(u => { const q = tdBounds(u); let dx = 0, dy = 0; if (how === "l") dx = to.x - q.x; if (how === "c") dx = to.x + to.w / 2 - q.x - q.w / 2; if (how === "r") dx = to.x + to.w - q.x - q.w; if (how === "t") dy = to.y - q.y; if (how === "m") dy = to.y + to.h / 2 - q.y - q.h / 2; if (how === "b") dy = to.y + to.h - q.y - q.h; u.forEach(l => { mv[l.id] = [dx, dy]; }); });
+    updAll(l => ({ ...l, x: l.x + mv[l.id][0], y: l.y + mv[l.id][1] }));
+  };
+  const spread = ax => {   // equal gaps between three or more
+    const wh = ax === "x" ? "w" : "h", units = {}; live.forEach(l => { (units[l.group || l.id] = units[l.group || l.id] || []).push(l); });
+    const U = Object.values(units).map(u => ({ u, b: tdBounds(u) })).sort((a, b) => a.b[ax] + a.b[wh] / 2 - b.b[ax] - b.b[wh] / 2); if (U.length < 3) return;
+    const a = U[0].b[ax], z = U[U.length - 1].b, g = (z[ax] + z[wh] - a - U.reduce((t, q) => t + q.b[wh], 0)) / (U.length - 1), mv = {}; let at = a;
+    U.forEach(q => { q.u.forEach(l => { mv[l.id] = at - q.b[ax]; }); at += q.b[wh] + g; });
+    updAll(l => ({ ...l, [ax]: l[ax] + mv[l.id] }));
+  };
+  const grouped = picked.length > 0 && picked.every(l => l.group);
+  const group = () => { const g = grouped ? undefined : tdId("g"), ids = new Set(sel); setLayers(ls => ls.map(l => (ids.has(l.id) ? { ...l, group: g } : l))); };
+  const fitTo = (yc, h) => { const b = tdBox(s); if (!b) return; const w = L + 2 * margin, k = Math.max(w / b.w, h / b.h); upd(s.id, { ...tdScale(s, k, k), rot: 0, x: tL / 2, y: yc }); };   // cover the ski, or the whole sheet
+
+  // ── Color ──
+  const canStroke = !s || (s.type === "text" || (s.type === "shape" && s.shape !== "line")), hasC2 = s ? !!s.grad : !many && bg.kind === "gradient";
+  const colorable = many ? picked.some(l => l.type !== "img") : !s || s.type !== "img";
+  const tgt = target === "c2" && hasC2 ? "c2" : target === "stroke" && (s ? canStroke : many) ? "stroke" : "fill";
+  const colorOf = l => (tgt === "c2" ? (l.type === "bg" ? l.c2 : l.grad.c2) : tgt === "stroke" ? l.strokeColor || "#000000" : l.color || "#ffffff");
+  const lead = many ? picked.find(l => l.type !== "img") || bg : s || bg;
+  const color = tdParseHex(colorOf(lead)) || "#000000";
+  const setColor = hex => {
+    if (!picked.length) { upd(bg.id, tgt === "c2" ? { c2: hex } : { color: hex }); return; }
+    const ids = new Set(picked.filter(l => !l.locked && l.type !== "img").map(l => l.id));
+    setLayers(ls => ls.map(l => { if (!ids.has(l.id)) return l; if (tgt === "c2") return { ...l, grad: { ...l.grad, c2: hex } }; if (tgt === "stroke") return l.type === "bootline" || l.shape === "line" ? l : { ...l, strokeColor: hex, stroke: l.stroke || 2 }; return l.type === "shape" && l.fill === false && l.shape !== "line" && !l.closed ? { ...l, color: hex, strokeColor: hex } : { ...l, color: hex, ...(l.fill === false ? { fill: true } : null) }; }));
+    if (lead.type === "shape") setStyle(v => (tgt === "stroke" ? { ...v, strokeColor: hex } : tgt === "fill" ? { ...v, color: hex } : v));
+  };
+  const used = useMemo(() => { const out = []; const put = h => { h = tdParseHex(h); if (h && !out.includes(h)) out.push(h); }; layers.forEach(l => { if (l.type === "img") return; if (l.type !== "shape" || l.fill !== false || l.shape === "line") put(l.color); if (l.type === "bg" && l.kind === "gradient") put(l.c2); if (l.grad) put(l.grad.c2); if (l.stroke > 0) put(l.strokeColor || "#000000"); }); put("#ffffff"); put("#000000"); return out.slice(0, 22); }, [layers]);
+
+  // ── Keyboard ── ahead of the main screen's own shortcuts, which would undo the ski underneath
+  const keys = useRef(null);
+  keys.current = e => {
+    if (printHelp) return;
+    const t = (document.activeElement || {}).tagName, typing = t === "TEXTAREA" || t === "SELECT" || (t === "INPUT" && document.activeElement.type !== "range" && document.activeElement.type !== "checkbox");
+    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(); let done = true;
+    if (typing) { if (e.key === "Escape") document.activeElement.blur(); if (mod && (k === "z" || k === "y")) e.stopImmediatePropagation(); return; }
+    if (!e.key.startsWith("Arrow")) commit();
+    if (mod && k === "z") step(!e.shiftKey); else if (mod && k === "y") step(false);
+    else if (mod && k === "d") paste(picked);
+    else if (mod && k === "a") setSel(layers.filter(l => l.type !== "bg" && !l.hidden && !l.locked).map(l => l.id));
+    else if (mod && k === "g") { if (picked.length > 1 || grouped) group(); }
+    else if (mod && (k === "c" || k === "x")) { if (picked.length) { clip.current = picked; if (k === "x") del(); } else done = false; }
+    else if (mod && k === "]") order(1); else if (mod && k === "[") order(-1);
+    else if (mod && k === "0") zoomFit();
+    else if (mod || e.altKey) done = false;
+    else if (e.key === "Delete" || e.key === "Backspace") { if (pen.length) setPen(a => a.slice(0, -1)); else if (editPath && node != null) { if (editPath.pts.length > 2) upd(editPath.id, { gen: undefined, pts: editPath.pts.filter((_, i) => i !== node) }); setNode(null); } else del(); }
+    else if (e.key === "Escape") { if (pen.length) { setPen([]); setPenCur(null); } else if (tool !== "select") pickTool("select"); else setSel([]); }
+    else if (e.key === "Enter" && tool === "pen") finishPen(false);
+    else if (e.key.startsWith("Arrow") && live.length) { const q = e.shiftKey ? 10 : 1, dx = k === "arrowleft" ? -q : k === "arrowright" ? q : 0, dy = k === "arrowup" ? -q : k === "arrowdown" ? q : 0; updAll(l => ({ ...l, x: l.x + dx, y: l.y + dy })); }
+    else if (e.key === " ") setSpace(true);
+    else { const m = { v: "select", a: "points", h: "hand", p: "pen", n: "pencil", l: "line", r: "rect", e: "ellipse", t: "text", i: "dropper" }[k]; if (m) pickTool(m); else done = false; }
+    if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
+  };
+  const onPaste = useRef(null);
+  onPaste.current = e => { const t = (document.activeElement || {}).tagName; if (t === "INPUT" || t === "TEXTAREA") return; const f = [...((e.clipboardData && e.clipboardData.files) || [])].find(q => q.type.startsWith("image/")); if (f) addImage(f); else paste(clip.current); e.preventDefault(); };
+  useEffect(() => {
+    const dn = e => keys.current(e), up = e => { if (e.key === " ") setSpace(false); }, pa = e => onPaste.current(e), off = () => setSpace(false);
+    window.addEventListener("keydown", dn, true); window.addEventListener("keyup", up); window.addEventListener("paste", pa); window.addEventListener("blur", off);
+    return () => { window.removeEventListener("keydown", dn, true); window.removeEventListener("keyup", up); window.removeEventListener("paste", pa); window.removeEventListener("blur", off); };
+  }, []);
+
+  // ── Files ──
   // Print marks for exported files, drawn in millimeters so they print at the same size at any DPI. Same
   // conventions as the print template: solid black 0.5 mm cut line on each ski outline, blue 0.5 mm alignment
-  // ticks crossing the edge where the alignment holes are, and crop marks at the trim-box corners, set 2 mm
-  // outside the trim edge so trimming never cuts into them.
+  // ticks crossing the edge where the alignment holes are, and crop marks.
   const drawPrintMarks = (ctx, withCut, withCrop) => {
     ctx.save(); ctx.setLineDash([]); ctx.lineCap = "butt";
     if (withCut) {
@@ -9731,138 +10174,168 @@ function TopsheetDesigner({ ski, C, onClose, onApply, layers, setLayers }) {
         let ah = []; try { ah = alignHoles(ski); } catch (e) {}
         ctx.strokeStyle = "#5bb3d8"; ctx.lineWidth = 0.5;
         ah.forEach(h => { let hw = latMax; try { hw = getWidthAtPos(ski, Math.min(1, Math.max(0, h.y / L))) / 2; } catch (e) {} const x = bleed + margin + h.y;
-          skiYc.forEach(yc => { [1, -1].forEach(s => { ctx.beginPath(); ctx.moveTo(x, yc + s * hw); ctx.lineTo(x, yc + s * (hw + 6)); ctx.stroke(); }); }); });
+          skiYc.forEach(yc => { [1, -1].forEach(q => { ctx.beginPath(); ctx.moveTo(x, yc + q * hw); ctx.lineTo(x, yc + q * (hw + 6)); ctx.stroke(); }); }); });
       }
     }
-    if (withCrop) {
-      ctx.strokeStyle = "#000"; ctx.lineWidth = 0.3;
-      const gapMM = 2, len = Math.max(1, bleed - gapMM - 1), x0 = bleed, y0 = bleed, x1 = tL - bleed, y1 = tW - bleed;
-      [[x0, y0, -1, -1], [x1, y0, 1, -1], [x0, y1, -1, 1], [x1, y1, 1, 1]].forEach(([x, y, sx, sy]) => { ctx.beginPath(); ctx.moveTo(x + sx * gapMM, y); ctx.lineTo(x + sx * (gapMM + len), y); ctx.moveTo(x, y + sy * gapMM); ctx.lineTo(x, y + sy * (gapMM + len)); ctx.stroke(); });
-    }
+    if (withCrop) { ctx.strokeStyle = "#000"; ctx.lineWidth = 0.3; cropMarks(ctx); }
     ctx.restore();
   };
-  const exportImg = async fmt => { setBusy("Rendering " + dpi + " dpi\u2026"); await new Promise(r => setTimeout(r, 30)); const ppm = dpi / 25.4, oc = document.createElement("canvas"); oc.width = Math.round(tL * ppm); oc.height = Math.round(tW * ppm); const ctx = oc.getContext("2d"); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, oc.width, oc.height); ctx.setTransform(ppm, 0, 0, ppm, 0, 0); paint(ctx, false, false); drawPrintMarks(ctx, cutLines, crop);
+  const exportImg = async fmt => { setBusy("Making the file\u2026"); await new Promise(r => setTimeout(r, 30)); const ppm = dpi / 25.4, oc = document.createElement("canvas"); oc.width = Math.round(tL * ppm); oc.height = Math.round(tW * ppm); const ctx = oc.getContext("2d"); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, oc.width, oc.height); ctx.setTransform(ppm, 0, 0, ppm, 0, 0); paint(ctx, false, false); drawPrintMarks(ctx, cutLines, crop);
     const isJpg = fmt === "jpg";
-    oc.toBlob(async b => { try { if (!b) { alert("This image is too large for this browser to create. Try a lower DPI, or a desktop browser."); return; } const buf = await b.arrayBuffer(); const fixed = isJpg ? setJpegDpi(buf, dpi) : setPngDpi(buf, dpi); const u = URL.createObjectURL(new Blob([fixed], { type: isJpg ? "image/jpeg" : "image/png" })); const a = document.createElement("a"); a.href = u; a.download = `topsheet-${ski.length}mm-${isBoard ? "board" : "pair"}-${dpi}dpi${cutLines ? "-cutlines" : ""}.${isJpg ? "jpg" : "png"}`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); } finally { setBusy(""); } }, isJpg ? "image/jpeg" : "image/png", 0.95); };
+    oc.toBlob(async b => { try { if (!b) { alert("This image is too large for this browser to create. Try a lower resolution, or a browser on a computer."); return; } const buf = await b.arrayBuffer(); const fixed = isJpg ? setJpegDpi(buf, dpi) : setPngDpi(buf, dpi); const u = URL.createObjectURL(new Blob([fixed], { type: isJpg ? "image/jpeg" : "image/png" })); const a = document.createElement("a"); a.href = u; a.download = `topsheet-${ski.length}mm-${isBoard ? "board" : "pair"}-${dpi}dpi${cutLines ? "-cutlines" : ""}.${isJpg ? "jpg" : "png"}`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); } finally { setBusy(""); } }, isJpg ? "image/jpeg" : "image/png", 0.95); };
   // For the ON-SKI texture we render only the trim box (the art region), dropping the print bleed + safe
   // margin — otherwise the plan view stretches that ~22.7mm border onto the ski and the art sits inset/shifted.
   const renderDesignURL = () => { const bm = bleed + margin, trimL = tL - 2 * bm, trimW = tW - 2 * bm, maxLong = 3000, ppm = Math.min(150 / 25.4, maxLong / trimL), oc = document.createElement("canvas"); oc.width = Math.round(trimL * ppm); oc.height = Math.round(trimW * ppm); const ctx = oc.getContext("2d"); ctx.setTransform(ppm, 0, 0, ppm, -bm * ppm, -bm * ppm); paint(ctx, false, false); return oc.toDataURL("image/png"); };
-  const applyToSki = async (close = true) => { setBusy("Applying…"); await new Promise(r => setTimeout(r, 30)); try { const url = renderDesignURL(); if (onApply) onApply(url); setBusy(""); if (close) onClose(); } catch (e) { setBusy(""); alert("Couldn't apply the design."); } };
-  // Closing auto-applies any real design (so it's not lost if you forget to hit Apply) — but only once all
-  // image layers have decoded, so it never overwrites loaded art with an image-less render.
-  const closeDesigner = () => { const content = layers.some(l => l.type !== "bg"); const ready = layers.every(l => l.type !== "img" || l.img); if (content && ready) applyToSki(true); else onClose(); };
+  const applyToSki = async () => { setBusy("Applying\u2026"); await new Promise(r => setTimeout(r, 30)); try { onApply(renderDesignURL()); setBusy(""); onClose(); } catch (e) { setBusy(""); alert("Couldn't apply the design."); } };
+  // Going back keeps the work too: if anything changed here, it goes on the ski. Not while an image is still
+  // loading, which would put the design on without it.
+  const back = () => { const ready = layers.every(l => l.type !== "img" || l.img); if (ready && !sameArt(opened.current, layers)) applyToSki(); else onClose(); };
 
-  const s = layers.find(l => l.id === sel);
-  const inp = { width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "6px 9px", color: C.value, fontSize: 13, fontFamily: FONT, outline: "none", boxSizing: "border-box" };
-  const numInp = { width: 62, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "4px 6px", color: C.value, fontSize: 13, fontFamily: FONT, outline: "none" };
-  const lab = { color: C.label, fontSize: 12, marginBottom: 2, marginTop: 6, fontFamily: FONT };
-  const btn = on => ({ padding: "6px 10px", fontSize: 12.5, fontFamily: FONT, background: on ? C.accentSoft : C.panel, color: on ? C.accentText : C.label, border: `1px solid ${on ? C.accentSoft : C.inputBorder}`, borderRadius: 7, cursor: "pointer", fontWeight: on ? 600 : 500 });
-  const numField = (label, val, min, max, step, on) => (<div><div style={lab}>{label}</div><div style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="range" min={min} max={max} step={step} value={val} onChange={e => on(+e.target.value)} style={{ flex: 1 }} /><input type="number" min={min} max={max} step={step} value={+(+val).toFixed(2)} onChange={e => on(+e.target.value)} style={numInp} /></div></div>);
-  const colorField = (label, val, on) => (<div><div style={lab}>{label}</div><div style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="color" value={val} onChange={e => on(e.target.value)} style={{ width: 40, height: 30, padding: 1, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7 }} /><input value={val} onChange={e => on(e.target.value)} style={{ ...numInp, width: 80 }} /></div></div>);
+  // ── Screen ──
+  const NAMES = { img: "Picture", bootline: "Boot marks" };
+  const nameOf = l => { if (l.name) return l.name; if (l.type === "bg") return "Background"; if (l.type === "text") return String(l.text).split("\n")[0].slice(0, 24) || "Text"; if (l.type !== "shape") return NAMES[l.type]; if (l.shape === "line") return "Line"; if (l.shape === "ellipse") return "Ellipse"; const g = tdGen(l); return g ? (g.k === "rect" ? "Rectangle" : g.inner ? "Star" : g.n === 3 ? "Triangle" : "Polygon") : l.shape === "rect" ? "Rectangle" : "Path"; };
+  const iconOf = l => (l.type === "shape" ? { Rectangle: "rect", Ellipse: "ellipse", Line: "line", Star: "star", Triangle: "poly", Polygon: "poly" }[nameOf({ ...l, name: undefined })] || "pen" : l.type === "bootline" ? "boot" : l.type === "img" ? "img" : l.type);
+  const TOOLS = [["select", "Select and move (V)"], ["points", "Edit points (A)"], ["hand", "Move the view (H, or hold Space)"], null, ["pen", "Pen (P)"], ["pencil", "Pencil (N)"], ["line", "Line (L)"], ["rect", "Rectangle (R)"], ["ellipse", "Ellipse (E)"], ["poly", "Polygon"], ["star", "Star"], null, ["text", "Text (T)"], ["img", "Picture"], ["dropper", "Pick up a color (I)"], null, ["boot", "Boot center marks"], ["specs", "Length and widths, as text"]];
+  const HINT = { points: editPath ? "Drag a point to move it. Double-click a point for a curve or a corner, or the line for a new point. Delete removes a point." : "Click a shape to edit its points.", hand: "Drag to move the view.", pen: pen.length ? "Click for a corner, drag for a curve. Click the first point to close the shape, or press Enter to leave it open." : "Click for a corner, or drag for a curve.", pencil: "Drag to draw freehand.", line: "Drag to draw. Hold Shift for even angles.", rect: "Drag to draw. Hold Shift for a square.", ellipse: "Drag to draw. Hold Shift for a circle.", poly: "Drag to draw. Set the number of sides on the right.", star: "Drag to draw. Set the number of points on the right.", text: "Click where the text should go.", dropper: "Click a color on the sheet." };
+  const useTool = t => { if (t === "img") fileRef.current.click(); else if (t === "boot") addBootLine(); else if (t === "specs") addSpecs(); else pickTool(t); };
+  const no = !live.length, B1 = many ? tdBounds(picked) : null, sb = s ? tdBox(s) : null;
+  const geo = s && sb ? { x: s.x - x0, y: tW / 2 - s.y, w: sb.w, h: sb.h } : B1 ? { x: B1.x + B1.w / 2 - x0, y: tW / 2 - B1.y - B1.h / 2, w: B1.w, h: B1.h } : null;
+  const setGeo = (k, v) => { if (k === "x" || k === "y") { const d = k === "x" ? v - geo.x : geo.y - v; updAll(l => ({ ...l, [k]: l[k] + d })); return; } const f = v / geo[k]; if (!(f > 0) || !s) return; const line = s.shape === "line"; if (line && k === "h") { upd(s.id, { thick: v }); return; } upd(s.id, tdScale(s, k === "w" ? f : 1, k === "h" ? f : 1)); };
+  const r1 = v => Math.round(v * 10) / 10, gen = s ? tdGen(s) : null;
+  const setGen = patch => { const g = { ...gen, ...patch }; upd(s.id, { gen: g, pts: tdGenPts(g) }); };
+  const slider = (label, val, min, max, st, on, unit) => <div className="tdrow"><span>{label}</span><input type="range" aria-label={label} min={min} max={max} step={st} value={val} onChange={e => on(+e.target.value)} /><TdNum label="" title={label} unit={unit} value={val} min={min} max={max} step={st} onCommit={on} /></div>;
+  const gradOf = !sel.length ? (bg.kind === "gradient" ? { ...bg } : null) : s && s.grad;
+  const gradKind = gradOf ? (gradOf.radial ? "radial" : "linear") : "solid";
+  const setGrad = k => {
+    if (!sel.length) upd(bg.id, { kind: k === "solid" ? "solid" : "gradient", radial: k === "radial" || undefined });
+    else upd(s.id, { grad: k === "solid" ? undefined : { c2: tdFromWheel({ ...tdToWheel(s.color), v: tdToWheel(s.color).v * 0.35 }), angle: 0, ...s.grad, radial: k === "radial" || undefined }, ...(k !== "solid" && s.type === "shape" ? { fill: true } : null) });
+    setTarget(k === "solid" ? "fill" : "c2");
+  };
+  const canGrad = !many && (!s || s.type === "text" || (s.type === "shape" && s.shape !== "line" && (s.closed || s.shape !== "path")));
+  const swatch = (k, label, hex, off) => <button type="button" key={k} className={"target" + (tgt === k ? " on" : "")} aria-pressed={tgt === k} onClick={() => setTarget(k)}><i className={off ? "none" : ""} style={off ? undefined : { background: hex }} />{label}</button>;
+  const outlineable = s && canStroke;
+  const moveLayer = (id, before) => setLayers(ls => { const l = ls.find(x => x.id === id), rest = ls.filter(x => x.id !== id), i = before === null ? rest.length : rest.findIndex(x => x.id === before) + 1; return l ? [...rest.slice(0, i), l, ...rest.slice(i)] : ls; });
   const outPx = { w: Math.round(tL / 25.4 * dpi), h: Math.round(tW / 25.4 * dpi) };
-  const drawing = mode !== "select";
+  const it = isBoard ? "board" : "ski";
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: C.bgDeep, zIndex: 1200, display: "flex", flexDirection: "column" }}>
-      <BrandBar title="Topsheet designer" subtitle={`${isBoard ? "One board" : "The pair"}, ${(tL / 25.4).toFixed(1)}" × ${(tW / 25.4).toFixed(1)}" sheet with ${bleed} mm bleed`} onClose={closeDesigner} C={C} />
-      <div className="workbench" style={{ flex: 1, display: "flex", minHeight: 0 }}>
-        <div style={{ width: 322, flexShrink: 0, overflowY: "auto", padding: 14, borderRight: `1px solid ${C.panelBorder}` }}>
-          <div style={{ ...lab, marginTop: 0, marginBottom: 6, color: C.heading, fontWeight: 600 }}>Add</div>
-          <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
-            <label style={{ ...btn(false), textAlign: "center" }}>Image<input type="file" accept="image/*" style={{ display: "none" }} onChange={e => e.target.files[0] && addImage(e.target.files[0])} /></label>
-            <button onClick={addText} style={btn(false)}>Text</button>
-            <button onClick={() => setMode("rect")} style={btn(mode === "rect")}>Rectangle</button>
-            <button onClick={() => setMode("ellipse")} style={btn(mode === "ellipse")}>Ellipse</button>
-            <button onClick={() => setMode("line")} style={btn(mode === "line")}>Line</button>
-            <button onClick={() => { setMode("pen"); setPenAnchors([]); }} style={btn(mode === "pen")}>Pen</button>
-          </div>
-          <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
-            <button onClick={addBootLine} style={btn(false)}>Boot marks</button>
-            <button onClick={() => addDims(false)} style={btn(false)}>Specs in a line</button>
-            <button onClick={() => addDims(true)} style={btn(false)}>Specs stacked</button>
-          </div>
-          {drawing && <div style={{ background: C.inputBg, border: `1px solid ${C.accent}`, borderRadius: 7, padding: "7px 9px", marginBottom: 8, fontSize: 12.5, fontFamily: FONT, color: C.heading, display: "flex", gap: 8, alignItems: "center" }}>
-            <span style={{ flex: 1 }}>{mode === "pen" ? `Pen: click to place points, drag for curves (${penAnchors.length}). Click the first point or Finish to close.` : `Drag to draw the ${mode}.${mode === "ellipse" ? " Hold Shift for a circle." : mode === "rect" ? " Hold Shift for a square." : ""}`}</span>
-            {mode === "pen" && <button onClick={() => finishPen(true)} style={{ ...btn(true), padding: "4px 8px" }}>Finish</button>}
-            <button onClick={() => { setMode("select"); setPenAnchors([]); setPenCur(null); setDraw(null); }} style={{ ...btn(false), padding: "4px 8px" }}>Cancel</button>
-          </div>}
-          <div style={{ ...lab, marginTop: 14, marginBottom: 4, color: C.heading, fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>Layers <InfoBubble about="layers">Pick a layer here or on the sheet. Drag it to move it, and use its handles to turn or resize it. The arrows change what is on top.</InfoBubble></div>
-          <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, marginBottom: 10, maxHeight: 140, overflowY: "auto" }}>
-            {layers.slice().reverse().map(l => (
-              <div key={l.id} onClick={() => { setSel(l.id); setMode("select"); }} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 8px", cursor: "pointer", background: sel === l.id ? C.inputBg : "transparent", borderBottom: `1px solid ${C.inputBorder}`, fontSize: 12.5, fontFamily: FONT, color: sel === l.id ? C.accentText : C.label }}>
-                <span style={{ flex: 1 }}>{l.type === "bg" ? "Background" : l.type === "img" ? "Image" : l.type === "bootline" ? "Boot marks" : l.type === "shape" ? l.shape : `"${String(l.text).split("\n")[0].slice(0, 12)}"`}</span>
-                {l.type !== "bg" && <><span onClick={e => { e.stopPropagation(); moveL(l.id, 1); }} style={{ cursor: "pointer" }}>▲</span><span onClick={e => { e.stopPropagation(); moveL(l.id, -1); }} style={{ cursor: "pointer" }}>▼</span><span onClick={e => { e.stopPropagation(); del(l.id); }} style={{ cursor: "pointer", color: C.labelDim }}>✕</span></>}
-              </div>
-            ))}
-          </div>
-          {s && s.type !== "bg" && <button onClick={dup} style={{ ...btn(false), width: "100%", marginBottom: 10 }}>Duplicate (Ctrl+D)</button>}
-          {s && s.type === "bg" && (<>
-            <div style={{ display: "flex", gap: 4, marginBottom: 4 }}>{[["solid", "Solid"], ["gradient", "Gradient"]].map(([v, t]) => <button key={v} onClick={() => upd("bg", { kind: v })} style={{ ...btn(s.kind === v), flex: 1 }}>{t}</button>)}</div>
-            {colorField("Color", s.color, v => upd("bg", { color: v }))}
-            {s.kind === "gradient" && (<>{colorField("Color 2", s.c2, v => upd("bg", { c2: v }))}{numField("Angle°", s.angle, 0, 360, 1, v => upd("bg", { angle: v }))}<div style={{ color: C.labelDim, fontSize: 12, marginTop: 4, fontFamily: FONT }}>Drag the dot on the canvas to move the gradient.</div></>)}
-          </>)}
-          {s && s.type === "img" && (<>{numField("Size in", s.wmm / 25.4, 1, tL / 25.4, 0.1, v => upd(s.id, { wmm: v * 25.4 }))}{numField("Rotate°", s.rot || 0, -180, 180, 1, v => upd(s.id, { rot: v }))}{numField("Opacity", s.opacity != null ? s.opacity : 1, 0, 1, 0.05, v => upd(s.id, { opacity: v }))}</>)}
-          {s && s.type === "shape" && s.shape === "line" && (<>{colorField("Color", s.color, v => upd(s.id, { color: v }))}{numField("Thickness mm", s.thick || 6, 1, 60, 1, v => upd(s.id, { thick: v }))}{numField("Length mm", s.w, 10, tL, 1, v => upd(s.id, { w: v }))}{numField("Rotate°", s.rot || 0, -180, 180, 1, v => upd(s.id, { rot: v }))}{numField("Opacity", s.opacity != null ? s.opacity : 1, 0, 1, 0.05, v => upd(s.id, { opacity: v }))}</>)}
-          {s && s.type === "shape" && s.shape !== "line" && (<>
-            {colorField("Fill", s.color, v => upd(s.id, { color: v }))}
-            <label style={{ display: "flex", gap: 5, alignItems: "center", color: C.label, fontSize: 12.5, marginTop: 6, fontFamily: FONT, cursor: "pointer" }}><input type="checkbox" checked={s.fill !== false} onChange={e => upd(s.id, { fill: e.target.checked })} /> Filled</label>
-            {numField("Outline mm", s.stroke || 0, 0, 30, 1, v => upd(s.id, { stroke: v }))}
-            {s.stroke > 0 && colorField("Outline color", s.strokeColor || "#000000", v => upd(s.id, { strokeColor: v }))}
-            {s.shape !== "path" && numField("Width mm", s.w, 10, tL, 1, v => upd(s.id, { w: v }))}
-            {s.shape !== "path" && numField("Height mm", s.h, 10, tW, 1, v => upd(s.id, { h: v }))}
-            {numField("Rotate°", s.rot || 0, -180, 180, 1, v => upd(s.id, { rot: v }))}
-            {numField("Opacity", s.opacity != null ? s.opacity : 1, 0, 1, 0.05, v => upd(s.id, { opacity: v }))}
-          </>)}
-          {s && s.type === "text" && (<>
-            <div style={lab}>Text</div><textarea value={s.text} onChange={e => upd(s.id, { text: e.target.value })} rows={String(s.text).includes("\n") ? 4 : 1} style={{ ...inp, resize: "vertical", minHeight: 32, lineHeight: 1.35 }} />
-            <div style={lab}>Font</div>
-            <select value={s.font} onChange={e => upd(s.id, { font: e.target.value })} style={{ ...inp, cursor: "pointer" }}>
-              {!fonts.includes(s.font) && s.font && <option value={s.font} style={{ fontFamily: `'${s.font}', sans-serif` }}>{s.font}</option>}
-              {fonts.map(fn => <option key={fn} value={fn} style={{ fontFamily: `'${fn}', sans-serif` }}>{fn}</option>)}
-            </select>
-            <button onClick={loadSystemFonts} style={{ ...btn(false), width: "100%", marginTop: 4 }}>Load system fonts</button>
-            {numField("Size mm", s.size, 10, 300, 1, v => upd(s.id, { size: v }))}{colorField("Color", s.color, v => upd(s.id, { color: v }))}{numField("Rotate°", s.rot || 0, -180, 180, 1, v => upd(s.id, { rot: v }))}
-          </>)}
-          {s && s.type === "bootline" && (<>
-            {colorField("Color", s.color || "#ffffff", v => upd(s.id, { color: v }))}
-            {numField("Line weight mm", s.weight || 1.5, 0.2, 8, 0.1, v => upd(s.id, { weight: v }))}
-            {numField("Mark width %", Math.round((s.span != null ? s.span : 1) * 100), 10, 100, 5, v => upd(s.id, { span: Math.max(0.1, Math.min(1, v / 100)) }))}
-            <label style={{ display: "flex", gap: 5, alignItems: "center", color: C.label, fontSize: 12.5, marginTop: 8, fontFamily: FONT, cursor: "pointer" }}><input type="checkbox" checked={s.showTicks !== false} onChange={e => upd(s.id, { showTicks: e.target.checked })} /> Fore/aft ticks</label>
-            {s.showTicks !== false && numField("Tick spacing mm", s.tickSpacing || 20, 5, 60, 1, v => upd(s.id, { tickSpacing: v }))}
-            {numField("Position mm from tail", Math.round((s.pos != null ? s.pos : bootPos) * L), 0, Math.round(L), 1, v => upd(s.id, { pos: Math.max(0, Math.min(1, v / L)) }))}
-            <div style={{ color: C.labelDim, fontSize: 12, marginTop: 6, lineHeight: 1.4, fontFamily: FONT }}>Placed at the narrowest point (boot center) and drawn on both skis. The ticks mark steps forward and back for lining up the bindings.</div>
-          </>)}
-        </div>
-        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", padding: 14, gap: 10 }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: 5, color: C.label, fontSize: 13, fontFamily: FONT, cursor: "pointer" }}><input type="checkbox" checked={guides} onChange={e => setGuides(e.target.checked)} /> {isBoard ? "Board" : "Ski"} and bleed guides</label>
-            <label style={{ display: "flex", alignItems: "center", gap: 5, color: C.label, fontSize: 13, fontFamily: FONT, cursor: "pointer" }}><input type="checkbox" checked={crop} onChange={e => setCrop(e.target.checked)} /> Crop marks</label>
-            <div style={{ display: "flex", gap: 4, marginLeft: "auto", alignItems: "center" }}>
-              <button onClick={() => setZoom(z => Math.max(1, z / 1.3))} style={btn(false)}>−</button>
-              <span style={{ color: C.labelDim, fontSize: 12.5, fontFamily: FONT, minWidth: 46, textAlign: "center" }}>{Math.round(zoom * 100)}%</span>
-              <button onClick={() => setZoom(z => Math.min(12, z * 1.3))} style={btn(false)}>+</button>
-              <button onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} style={btn(false)}>Fit</button>
-            </div>
-          </div>
-          <div ref={wrapRef} style={{ flex: 1, minHeight: 260, background: C.bgDeep, borderRadius: 7, border: `1px solid ${C.panelBorder}`, overflow: "hidden" }}>
-            <canvas ref={cvRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onWheel={onWheel} onDoubleClick={() => mode === "pen" && finishPen(true)} style={{ display: "block", cursor: drawing ? "crosshair" : (mode !== "select" ? "crosshair" : cur), touchAction: "none" }} />
-          </div>
-          <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
-            <div><div style={lab}>Resolution (dpi)</div><div style={{ display: "flex", gap: 4 }}>{[150, 200, 300].map(d => <button key={d} onClick={() => setDpi(d)} style={btn(dpi === d)}>{d}</button>)}</div></div>
-            <label title="Adds the ski outline as a solid black 0.5 mm line to trim along, plus blue alignment ticks if alignment holes are on" style={{ display: "flex", alignItems: "center", gap: 5, color: C.label, fontSize: 12.5, fontFamily: FONT, paddingBottom: 6, cursor: "pointer" }}><input type="checkbox" checked={cutLines} onChange={e => setCutLines(e.target.checked)} /> Include cut lines</label>
-            <span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT, paddingBottom: 4 }}>{outPx.w.toLocaleString()} × {outPx.h.toLocaleString()} px</span>
-            <button disabled={!!busy} onClick={() => exportImg("png")} style={{ background: C.accent, color: C.onAccent, border: "none", padding: "9px 16px", borderRadius: 7, cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: FONT }}>{busy || "Export PNG to print"}</button>
-            <button disabled={!!busy} onClick={() => exportImg("jpg")} style={{ background: "transparent", color: C.label, border: `1px solid ${C.inputBorder}`, padding: "9px 14px", borderRadius: 7, cursor: "pointer", fontSize: 13, fontFamily: FONT }}>JPG</button>
-            <button disabled={!!busy} onClick={() => applyToSki(true)} title="Use this design as the ski's topsheet. It shows in the plan view, 3D, build card and design study" className="btn soft">Put it on the {isBoard ? "board" : "ski"}</button>
-          </div>
-          <details style={{ fontFamily: FONT, fontSize: 12.5, color: C.value, lineHeight: 1.5 }}>
-            <summary style={{ color: C.heading, fontWeight: 600, marginBottom: 4, cursor: "pointer" }}>Getting it printed</summary>
-            <div style={{ color: C.labelDim, marginBottom: 6 }}>Your export is <b style={{ color: C.value }}>{(tL / 25.4).toFixed(1)}" × {(tW / 25.4).toFixed(1)}"</b> including a {bleed} mm ({(bleed / 25.4).toFixed(2)}") bleed outside the trim box and a {margin} mm ({(margin / 25.4).toFixed(2)}") margin between each ski and the trim box. Check what resolution and color mode your print shop wants. The file is RGB; if a shop needs CMYK, convert it in an image editor.</div>
-            <div style={{ color: C.labelDim, marginBottom: 6,}}>A few shops that print custom topsheets, as examples and not endorsements:</div>
-            {TOPSHEET_PRINTERS.map(p => (<div key={p.name} style={{ marginBottom: 4 }}><a href={p.url} target="_blank" rel="noreferrer" style={{ color: C.heading, textDecoration: "none" }}>{p.name} ↗</a><span style={{ color: C.labelDim }}>: {p.note}</span></div>))}
-          </details>
-        </div>
+    <div className="td" onPointerDownCapture={commit /* whatever came before this click is its own undo step */}>
+      <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { if (e.target.files[0]) addImage(e.target.files[0]); e.target.value = ""; }} />
+      <header className="tdtop">
+        <button type="button" className="btn" onClick={back}><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7.500 3 4.500 6l3 3" /></svg>Back<span className="wideonly"> to the design</span></button>
+        <h2>Topsheet designer</h2>
+        <span className="sub">{isBoard ? "One board" : "The pair"}, {(tL / 25.4).toFixed(1)} × {(tW / 25.4).toFixed(1)} in sheet</span>
+        <span className="fill" />
+        <TdBtn n="undo" label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => step(true)} /><TdBtn n="redo" label="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => step(false)} />
+        <Menu label="View" keep className="right">
+          <label className="check"><input type="checkbox" checked={guides} onChange={e => setGuides(e.target.checked)} />{isBoard ? "Board" : "Ski"} outline and trim line</label>
+          <label className="check"><input type="checkbox" checked={snapOn} onChange={e => setSnapOn(e.target.checked)} />Snap to the {it} and other objects</label>
+          <label className="check"><input type="checkbox" checked={crop} onChange={e => setCrop(e.target.checked)} />Crop marks, on screen and in the file</label>
+        </Menu>
+        <Menu label={busy || "Export"} keep className="right">
+          <div className="mh">Resolution</div>
+          <div className="mrow"><Seg wide label="Resolution" value={dpi} options={[[150, "150 dpi"], [200, "200 dpi"], [300, "300 dpi"]]} onChange={setDpi} /></div>
+          <div className="mh">{outPx.w.toLocaleString()} × {outPx.h.toLocaleString()} pixels</div>
+          <label className="check"><input type="checkbox" checked={cutLines} onChange={e => setCutLines(e.target.checked)} />Line to cut along, and alignment ticks</label>
+          <div className="sep" />
+          <button type="button" disabled={!!busy} onClick={() => exportImg("png")}>PNG for printing</button>
+          <button type="button" disabled={!!busy} onClick={() => exportImg("jpg")}>JPG, a smaller file</button>
+          <button type="button" onClick={() => setPrintHelp(true)}>Getting it printed…</button>
+        </Menu>
+        <button type="button" className="btn primary" disabled={!!busy} onClick={applyToSki}>Put it on the {it}</button>
+      </header>
+
+      <div className="tdbar">
+        {tool !== "select" ? <span className="hint">{HINT[tool]}{tool === "pen" && pen.length > 1 && <button type="button" className="btn small" onClick={() => finishPen(true)}>Close the shape</button>}<button type="button" className="btn small" onClick={() => { setPen([]); setTimeout(() => pickTool("select"), 0); }}>Done</button></span> : (<>
+          <span className="grp"><TdBtn n="alL" label={many ? "Align left edges" : "Move to the tail end"} disabled={no} onClick={() => align("l")} /><TdBtn n="alC" label={many ? "Align centers, left to right" : `Center along the ${it}`} disabled={no} onClick={() => align("c")} /><TdBtn n="alR" label={many ? "Align right edges" : `Move to the ${isBoard ? "nose" : "tip"} end`} disabled={no} onClick={() => align("r")} />
+            <TdBtn n="alT" label={many ? "Align top edges" : "Move to the upper edge"} disabled={no} onClick={() => align("t")} /><TdBtn n="alM" label={many ? "Align middles" : `Center across the ${it}`} disabled={no} onClick={() => align("m")} /><TdBtn n="alB" label={many ? "Align bottom edges" : "Move to the lower edge"} disabled={no} onClick={() => align("b")} />
+            <TdBtn n="diH" label="Even gaps, left to right (three or more)" disabled={live.length < 3} onClick={() => spread("x")} /><TdBtn n="diV" label="Even gaps, top to bottom (three or more)" disabled={live.length < 3} onClick={() => spread("y")} /></span>
+          <span className="grp"><TdBtn n="fwd" label="Bring forward (Ctrl+])" disabled={!picked.length} onClick={() => order(1)} /><TdBtn n="back" label="Send backward (Ctrl+[)" disabled={!picked.length} onClick={() => order(-1)} /><TdBtn n="flipH" label="Flip end to end" disabled={no} onClick={() => flip("x")} /><TdBtn n="flipV" label="Flip side to side" disabled={no} onClick={() => flip("y")} /></span>
+          <span className="grp"><TdBtn n="group" label={grouped ? "Ungroup (Ctrl+G)" : "Group (Ctrl+G)"} on={grouped} disabled={picked.length < 2 && !grouped} onClick={group} /><TdBtn n="dup" label="Duplicate (Ctrl+D, or drag with Alt)" disabled={!picked.length} onClick={() => paste(picked)} />{!isBoard && <TdBtn n="other" label="Copy to the other ski, mirrored" disabled={no} onClick={toOther} />}<TdBtn n="del" label="Delete" disabled={!picked.some(l => !l.locked)} onClick={del} /></span>
+        </>)}
+        <span className="fill" />
+        <span className="grp zoom"><button type="button" className="tb" aria-label="Zoom out" title="Zoom out" onClick={() => zoomTo(zoom / 1.4)}>−</button><span>{Math.round(zoom * 100)}%</span><button type="button" className="tb" aria-label="Zoom in" title="Zoom in" onClick={() => zoomTo(zoom * 1.4)}>+</button><button type="button" className="btn small" title="Show the whole sheet (Ctrl+0)" onClick={() => zoomFit()}>Fit</button><button type="button" className="btn small" title="Zoom in on what is selected" disabled={no} onClick={() => zoomFit(tdBounds(live))}>Zoom to it</button></span>
       </div>
+
+      <div className="tdmain">
+        <nav className="tdtools" aria-label="Tools">{TOOLS.map((t, i) => (t ? <TdBtn key={t[0]} n={t[0]} label={t[1]} on={["img", "boot", "specs"].includes(t[0]) ? undefined : tool === t[0]} onClick={() => useTool(t[0])} /> : <hr key={i} />))}</nav>
+        <div className="tdcanvas" ref={wrapRef} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = [...e.dataTransfer.files].find(q => q.type.startsWith("image/")); if (f) { const p = ptr(e); addImage(f, toMM(p.x, p.y)); } }}>
+          <canvas ref={cvRef} aria-label="Topsheet" style={{ width: box.w, height: box.h, cursor: space ? "grab" : cur }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={onDouble} />
+        </div>
+        <aside className="tdside">
+          <div className="tdprops">
+          <section>
+            <h3>{many ? `${picked.length} objects` : nameOf(s || bg)}{s && s.locked && <small>Locked</small>}</h3>
+            <fieldset disabled={!!(s && s.locked)}>
+              {geo && <div className="tdgrid">
+                <TdNum label="X" title="Center, from the tail end" unit="mm" value={r1(geo.x)} step={1} onCommit={v => v !== r1(geo.x) && setGeo("x", v)} /><TdNum label="Y" title="Center, up from the middle of the sheet" unit="mm" value={r1(geo.y)} step={1} onCommit={v => v !== r1(geo.y) && setGeo("y", v)} />
+                {!many && <><TdNum label="W" title="Width along the ski" unit="mm" value={r1(geo.w)} min={1} step={1} onCommit={v => v !== r1(geo.w) && setGeo("w", v)} /><TdNum label="H" title="Height across the ski" unit="mm" value={r1(geo.h)} min={1} step={1} onCommit={v => v !== r1(geo.h) && setGeo("h", v)} />
+                  <TdNum label="Turn" title="Rotation" unit="°" value={r1(s.rot || 0)} min={-180} max={180} step={1} onCommit={v => v !== r1(s.rot || 0) && upd(s.id, { rot: v })} /><TdNum label="Opacity" unit="%" value={Math.round((s.opacity != null ? s.opacity : 1) * 100)} min={0} max={100} step={5} onCommit={v => upd(s.id, { opacity: v / 100 })} /></>}
+              </div>}
+              {gen && gen.k === "rect" && slider("Round corners", Math.min(r1(gen.r || 0), Math.floor(Math.min(gen.w, gen.h) / 2)), 0, Math.max(1, Math.floor(Math.min(gen.w, gen.h) / 2)), 1, v => setGen({ r: v }), "mm")}
+              {gen && gen.k === "poly" && slider(gen.inner ? "Points" : "Sides", gen.n, 3, gen.inner ? 24 : 12, 1, v => setGen({ n: Math.round(v) }))}
+              {gen && gen.inner && slider("Depth", Math.round((1 - gen.inner) * 100), 5, 90, 1, v => setGen({ inner: 1 - v / 100 }), "%")}
+              {s && s.type === "text" && (<>
+                <textarea ref={textRef} aria-label="Text" value={s.text} rows={Math.min(5, String(s.text).split("\n").length)} onChange={e => upd(s.id, { text: e.target.value, specs: undefined })} />
+                {s.specs && <Seg wide label="Layout" value={s.specs} options={[["line", "On one line"], ["stack", "Stacked"]]} onChange={v => upd(s.id, { specs: v, text: specText(v === "stack") })} />}
+                <div className="tdrow"><select aria-label="Font" value={s.font} onChange={e => { if (e.target.value === "+") loadSystemFonts(); else upd(s.id, { font: e.target.value }); }}>
+                  {!fonts.includes(s.font) && s.font && <option value={s.font}>{s.font}</option>}{fonts.map(f => <option key={f} value={f} style={{ fontFamily: `'${f}', sans-serif` }}>{f.split(",")[0]}</option>)}<option value="+">Load the fonts on this computer…</option></select>
+                  <TdNum label="" title="Size" unit="mm" value={r1(s.size)} min={3} max={400} step={1} onCommit={v => v !== r1(s.size) && upd(s.id, { size: v })} /></div>
+                <div className="tdrow"><span className="grp"><button type="button" className={"tb" + (s.bold ? " on" : "")} aria-pressed={!!s.bold} title="Bold" onClick={() => upd(s.id, { bold: !s.bold })}><b>B</b></button><button type="button" className={"tb" + (s.italic ? " on" : "")} aria-pressed={!!s.italic} title="Italic" onClick={() => upd(s.id, { italic: !s.italic })}><i>I</i></button></span>
+                  <Seg label="Line up the text" value={s.align || "center"} options={[["left", "Left"], ["center", "Center"], ["right", "Right"]]} onChange={v => upd(s.id, { align: v })} /></div>
+                {"letterSpacing" in _tdMeasure() && slider("Letter spacing", r1(s.track || 0), -10, 60, 0.5, v => upd(s.id, { track: v }), "mm")}
+              </>)}
+              {s && s.type === "img" && <><div className="tdlab">Fill with this picture</div><div className="btns">{!isBoard && <button type="button" className="btn small" onClick={() => fitTo(skiYc[0], W + gap)}>Upper ski</button>}{!isBoard && <button type="button" className="btn small" onClick={() => fitTo(skiYc[1], W + gap)}>Lower ski</button>}<button type="button" className="btn small" onClick={() => fitTo(tW / 2, tW)}>{isBoard ? "The board" : "Both skis"}</button></div></>}
+              {s && s.type === "bootline" && (<>
+                {slider("From the tail", Math.round((s.pos != null ? s.pos : bootPos) * L), 0, Math.round(L), 1, v => upd(s.id, { pos: Math.max(0, Math.min(1, v / L)) }), "mm")}
+                {slider("Line width", s.weight || 1.5, 0.2, 8, 0.1, v => upd(s.id, { weight: v }), "mm")}
+                {slider("Mark length", Math.round((s.span != null ? s.span : 1) * 100), 10, 100, 5, v => upd(s.id, { span: v / 100 }), "%")}
+                <label className="check"><input type="checkbox" checked={s.showTicks !== false} onChange={e => upd(s.id, { showTicks: e.target.checked })} />Small marks ahead of and behind center</label>
+                {s.showTicks !== false && slider("Distance", s.tickSpacing || 20, 5, 60, 1, v => upd(s.id, { tickSpacing: v }), "mm")}
+              </>)}
+            </fieldset>
+          </section>
+          {colorable && <section>
+            <h3>Color</h3>
+            <fieldset disabled={!!(s && s.locked)}>
+              {canGrad && <Seg wide label="Kind of fill" value={gradKind} options={[["solid", "Solid"], ["linear", "Gradient"], ["radial", "Radial"]]} onChange={setGrad} />}
+              <div className="targets">
+                {swatch("fill", gradOf ? "First" : s && (s.shape === "line" || s.type === "bootline") ? "Line" : "Fill", lead.color, lead.fill === false)}
+                {hasC2 && swatch("c2", "Second", s ? s.grad.c2 : bg.c2)}
+                {(outlineable || many) && swatch("stroke", "Outline", lead.strokeColor || "#000000", !lead.stroke)}
+              </div>
+              {s && s.type === "shape" && s.shape !== "line" && tgt === "fill" && s.fill !== false && <button type="button" className="btn small" onClick={() => { upd(s.id, { fill: false, grad: undefined, stroke: s.stroke || 4, strokeColor: s.stroke ? s.strokeColor : s.color }); setStyle(v => ({ ...v, fill: false })); setTarget("stroke"); }}>No fill, outline only</button>}
+              {outlineable && tgt === "stroke" && slider("Outline width", r1(s.stroke || 0), 0, 30, 0.5, v => { upd(s.id, { stroke: v }); if (s.type === "shape") setStyle(q => ({ ...q, stroke: v, fill: s.fill !== false })); }, "mm")}
+              {gradOf && !gradOf.radial && slider("Angle", Math.round((((gradOf.angle || 0) % 360) + 360) % 360), 0, 360, 1, v => (s ? upd(s.id, { grad: { ...s.grad, angle: v } }) : upd(bg.id, { angle: v })), "°")}
+              <TdColor value={color} onChange={setColor} used={used} C={C} />
+            </fieldset>
+          </section>}
+          </div>
+          <section className="tdlayers">
+            <h3>Layers</h3>
+            <div onDragLeave={() => setDropAt(null)}>
+              {layers.slice().reverse().map(l => {
+                const on = l.type === "bg" ? !sel.length : sel.includes(l.id), isBg = l.type === "bg";
+                return (<div key={l.id} className={"lay" + (on ? " on" : "") + (l.hidden ? " off" : "") + (dropAt === l.id ? " drop" : "")} draggable={!isBg && naming !== l.id}
+                  onDragStart={e => { e.dataTransfer.setData("text/bcs-layer", l.id); e.dataTransfer.effectAllowed = "move"; }} onDragOver={e => { if (e.dataTransfer.types.includes("text/bcs-layer")) { e.preventDefault(); setDropAt(l.id); } }}
+                  onDrop={e => { const id = e.dataTransfer.getData("text/bcs-layer"); setDropAt(null); if (id && id !== l.id) { e.preventDefault(); moveLayer(id, l.id); } }}>
+                  <button type="button" className="pick" aria-pressed={on} onClick={e => { pickTool("select"); if (isBg) setSel([]); else { const ids = withGroup(l.id); setSel(a => (e.shiftKey || e.ctrlKey || e.metaKey ? (a.includes(l.id) ? a.filter(i => !ids.includes(i)) : [...a, ...ids]) : ids)); } }} onDoubleClick={() => !isBg && setNaming(l.id)}>
+                    <TdIcon n={iconOf(l)} />
+                    {naming === l.id ? <input autoFocus defaultValue={nameOf(l)} aria-label="Layer name" onClick={e => e.stopPropagation()} onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === "Enter") e.target.blur(); if (e.key === " ") e.stopPropagation(); }} onBlur={e => { const v = e.target.value.trim(); if (v !== nameOf(l)) upd(l.id, { name: v || undefined }); setNaming(null); }} /> : <span>{nameOf(l)}</span>}
+                    {l.group && <small>group</small>}
+                  </button>
+                  {!isBg && <><TdBtn n={l.locked ? "lock" : "unlock"} label={l.locked ? "Unlock" : "Lock"} on={!!l.locked} onClick={() => upd(l.id, { locked: !l.locked || undefined })} /><TdBtn n={l.hidden ? "eyeoff" : "eye"} label={l.hidden ? "Show" : "Hide"} onClick={() => upd(l.id, { hidden: !l.hidden || undefined })} /></>}
+                </div>);
+              })}
+            </div>
+          </section>
+        </aside>
+      </div>
+      {printHelp && <Dialog title="Getting it printed" onClose={() => setPrintHelp(false)} width={560}>
+        <p style={{ marginTop: 0 }}>The file is {(tL / 25.4).toFixed(1)} × {(tW / 25.4).toFixed(1)} in. That includes a {bleed} mm ({(bleed / 25.4).toFixed(2)} in) bleed outside the trim line and a {margin} mm ({(margin / 25.4).toFixed(2)} in) margin between each {it} and the trim line. Ask your print shop what resolution and color mode they want. The file is RGB; if they need CMYK, convert it in an image editor.</p>
+        <p>A few shops that print custom topsheets, as examples and not endorsements:</p>
+        <ul>{TOPSHEET_PRINTERS.map(p => <li key={p.name}><a href={p.url} target="_blank" rel="noreferrer">{p.name}</a>: {p.note}</li>)}</ul>
+      </Dialog>}
     </div>
   );
 }
