@@ -1,131 +1,67 @@
-import { useState, useRef, useEffect, useCallback, useMemo, useContext, createContext } from "react";
-import { createPortal } from "react-dom";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 
 // ══════════════ BLACK CHAPEL THEME ══════════════
-// The look is shared with the Black Chapel Guitar Designer: white panels, gray wells for boxes, one blue for
-// whatever can be pressed or is chosen, wood tones for wood, and orange-red only for what is being dragged or is wrong.
-// `heading` is a title (dark text). `accent` is the blue. Panels, buttons and boxes get most of their look from
-// src/index.css, which reads the same colors as CSS variables (see applyThemeVars).
-const LIGHT_THEME = {
-  bg:           "#ffffff",  // panels, bars and the drawing's ground
-  bgDeep:       "#ffffff",
-  bgLight:      "#f3f4f6",
-  panel:        "#ffffff",
-  panelLight:   "#f3f4f6",
-  panelBorder:  "#e3e6ea",  // hairlines
-  gridLine:     "#eceff2",
-  gridMajor:    "#dfe3e8",
-  center:       "rgba(98,108,120,0.45)",
-  snow:         "rgba(98,108,120,0.55)",
-  contactLine:  "rgba(31,102,193,0.55)",  // tip/tail contact reference lines
-  contactLabel: "#17529d",
-  waistLine:    "rgba(32,38,45,0.45)",
-  waistLabel:   "#20262d",
-  skiFill:      "#f6f1e8",  // wood
-  skiStroke:    "#20262d",
-  skiGlow:      "rgba(0,0,0,0)",
-  control:      "#1f66c1",  // points to drag
-  torch:        "#d9481c",  // being dragged; something wrong
-  controlHover: "#17529d",
-  controlActive:"#d9481c",
-  handle:       "#1f66c1",
-  handleLine:   "rgba(31,102,193,0.55)",
-  label:        "#4a535d",
-  labelDim:     "#626c78",
-  value:        "#20262d",
-  heading:      "#20262d",
-  dim:          "rgba(32,38,45,0.35)",
-  dimText:      "#626c78",
-  inputBg:      "#f3f4f6",  // boxes
-  inputBorder:  "#e3e6ea",
-  inputFocus:   "#1f66c1",
-  profileFill:  "#f6f1e8",
-  coreFill:     "rgba(189,138,88,0.20)",
-  coreStroke:   "#a86222",
-  coreGlow:     "rgba(0,0,0,0)",
-  coreNode:     "#a86222",
-  flexStroke:   "#1f66c1",
-  flexFill:     "rgba(31,102,193,0.08)",
-  flexGlow:     "",
-  eiStroke:     "#a86222",
-  eiFill:       "rgba(168,98,34,0.05)",
-  exportBtn:    "#1f66c1",
-  zoomFrame:    "#e3e6ea",
-  // RGB triples for colors drawn at several opacities (canvas lines, overlays): rgba(${C.dimRGB},0.3) etc.
-  dimRGB:       "123,133,145",
-  boneRGB:      "32,38,45",
-  forgeRGB:     "255,255,255",
-  canvasBg:     "#ffffff",
-  grid3dMajor:  0xc9d0d8, grid3dMinor: 0xe6e9ed, rapid3d: 0x9aa3ad,
-  blue:         "#1f66c1", blueRGB: "31,102,193",     // alignment holes, pins, X0 Y0, the simulated bit
-  amber:        "#a05f00", amberRGB: "178,106,0",     // cautions
-  ok:           "#2e8b57", okRGB: "46,139,87",        // fits / passes
-  accent:       "#1f66c1", accentDark: "#17529d", accentSoft: "#eaf2fc", accentText: "#17529d", accentRGB: "31,102,193", onAccent: "#ffffff",
-  well:         "#f3f4f6", shadow: "0 10px 28px rgba(25,35,50,.14)",
-  logoFilter:   "brightness(0) opacity(.86)",   // the logo file is light, made for dark backgrounds
-};
-
-// Dark mode: the same layout and the same roles for each color, on slate.
 const DARK_THEME = {
-  bg:           "#171a1e",
-  bgDeep:       "#171a1e",
-  bgLight:      "#262b31",
-  panel:        "#1c2025",
-  panelLight:   "#262b31",
-  panelBorder:  "#30363d",
-  gridLine:     "#22272d",
-  gridMajor:    "#2e343b",
-  center:       "rgba(154,164,175,0.40)",
-  snow:         "rgba(154,164,175,0.50)",
-  contactLine:  "rgba(111,170,240,0.55)",
-  contactLabel: "#8fc0fa",
-  waistLine:    "rgba(230,233,237,0.45)",
-  waistLabel:   "#e6e9ed",
-  skiFill:      "rgba(214,190,156,0.13)",
-  skiStroke:    "#e6e9ed",
-  skiGlow:      "rgba(0,0,0,0)",
-  control:      "#5e9fee",
-  torch:        "#ff7d54",
-  controlHover: "#9cc7fb",
-  controlActive:"#ff7d54",
-  handle:       "#5e9fee",
-  handleLine:   "rgba(111,170,240,0.55)",
-  label:        "#b9c1ca",
-  labelDim:     "#9aa4af",
-  value:        "#e6e9ed",
-  heading:      "#e6e9ed",
-  dim:          "rgba(230,233,237,0.35)",
-  dimText:      "#9aa4af",
-  inputBg:      "#262b31",
-  inputBorder:  "#353c44",
-  inputFocus:   "#5e9fee",
-  profileFill:  "rgba(214,190,156,0.13)",
-  coreFill:     "rgba(214,160,104,0.18)",
-  coreStroke:   "#d9a066",
-  coreGlow:     "rgba(0,0,0,0)",
-  coreNode:     "#d9a066",
-  flexStroke:   "#6faaf0",
-  flexFill:     "rgba(111,170,240,0.12)",
-  flexGlow:     "",
-  eiStroke:     "#d9a066",
-  eiFill:       "rgba(217,160,102,0.07)",
-  exportBtn:    "#5e9fee",
-  zoomFrame:    "#30363d",
-  dimRGB:       "154,164,175",
-  boneRGB:      "230,233,237",
-  forgeRGB:     "28,32,37",
-  canvasBg:     "#171a1e",
-  grid3dMajor:  0x3a4149, grid3dMinor: 0x282e34, rapid3d: 0x6d7782,
-  blue:         "#6faaf0", blueRGB: "111,170,240",
-  amber:        "#eab04f", amberRGB: "234,176,79",
-  ok:           "#6cc18f", okRGB: "108,193,143",
-  accent:       "#2f74cf", accentDark: "#4a8ae0", accentSoft: "#223650", accentText: "#9cc7fb", accentRGB: "111,170,240", onAccent: "#ffffff",
-  well:         "#262b31", shadow: "0 10px 28px rgba(0,0,0,.45)",
-  logoFilter:   "none",
+  // Palette matched to the Black Chapel fretboard designer (warm forge-black).
+  bg:           "#141210",  // forge — main background
+  bgDeep:       "#0e0c0a",  // deeper than forge for insets
+  bgLight:      "#2a2622",  // anvil (control surface)
+  panel:        "#1c1916",  // forge2 (raised panel / sidebar)
+  panelLight:   "#2a2622",  // anvil
+  panelBorder:  "#37322c",  // anvil2 (borders)
+  gridLine:     "#2a2622",
+  gridMajor:    "#37322c",
+  center:       "rgba(200,147,90,0.20)",
+  snow:         "rgba(237,230,216,0.30)",
+  contactLine:  "rgba(232,85,42,0.55)",  // torch, for tip/tail contact reference LINES (semi-transparent)
+  contactLabel: "#f0895c",                // brighter torch for contact LABEL TEXT (legible when small)
+  waistLine:    "rgba(237,230,216,0.65)", // light bone for the WAIST line (legible, distinct from torch)
+  waistLabel:   "#f3ecdd",                // near-white for the WAIST label text
+  skiFill:      "rgba(237,230,216,0.08)",
+  skiStroke:    "#ede6d8",  // bone
+  skiGlow:      "rgba(237,230,216,0.20)",
+  control:      "#e8552a",  // torch
+  torch:        "#e8552a",  // torch (alias used across UI for warnings / destructive actions)
+  controlHover: "#f07a52",
+  controlActive:"#FFD080",
+  handle:       "#c8935a",  // brass
+  handleLine:   "rgba(200,147,90,0.55)",
+  label:        "#9b9388",  // bone-dim
+  labelDim:     "#928a7d",  // lighter dim so small captions stay readable
+  value:        "#ede6d8",  // bone
+  heading:      "#c8935a",  // brass
+  dim:          "rgba(237,230,216,0.35)",
+  dimText:      "rgba(237,230,216,0.75)",
+  inputBg:      "#141210",  // forge
+  inputBorder:  "#37322c",  // anvil2
+  inputFocus:   "#c8935a",  // brass
+  profileFill:  "rgba(237,230,216,0.06)",
+  coreFill:     "rgba(200,147,90,0.10)",
+  coreStroke:   "#c8935a",
+  coreGlow:     "rgba(200,147,90,0.30)",
+  coreNode:     "#c8935a",
+  flexStroke:   "#e8552a",  // torch
+  flexFill:     "rgba(232,85,42,0.10)",
+  flexGlow:     "rgba(232,85,42,0.35)",
+  eiStroke:     "#ede6d8",  // bone
+  eiFill:       "rgba(237,230,216,0.06)",
+  exportBtn:    "#c8935a",  // brass
+  zoomFrame:    "rgba(200,147,90,0.7)",
+  // RGB triples for colors drawn at several opacities (canvas lines, overlays): rgba(${C.dimRGB},0.3) etc.
+  dimRGB:       "155,147,136",           // bone-dim (grid lines, rapids, faint guides)
+  boneRGB:      "237,230,216",           // bone (ghost outlines, light guides)
+  forgeRGB:     "20,18,16",              // forge (label backings, floating buttons)
+  canvasBg:     "#14100d",               // toolpath / layup / 3D viewport background
+  grid3dMajor:  0x2f2a24, grid3dMinor: 0x241f1a, rapid3d: 0x5a5148,
+  blue:         "#5bb3d8", blueRGB: "91,179,216",     // alignment holes, pins, X0 Y0, the simulated bit
+  amber:        "#e8a33a", amberRGB: "232,163,58",    // cautions
+  ok:           "#8ab98a", okRGB: "120,180,120",      // fits / passes
+  logoFilter:   "none",                  // the Black Chapel logo is bone-colored, made for dark backgrounds
 };
 
-// The class design page (?class) keeps the warm paper-and-brass colors it was made with.
-const CLASS_THEME = {
+// Light mode: the same layout and accents on warm paper. Brass and torch are deepened so small text keeps
+// enough contrast on a light background; everything that was bone (light) on forge (dark) becomes dark on light.
+const LIGHT_THEME = {
   bg:           "#f4f0e8",  // paper
   bgDeep:       "#ebe5da",
   bgLight:      "#e3dccf",
@@ -179,27 +115,12 @@ const CLASS_THEME = {
   amber:        "#9a5c06", amberRGB: "176,110,10",
   ok:           "#2f7a3a", okRGB: "47,122,58",
   logoFilter:   "brightness(0.1)",       // bone logo turned forge-black for a light background
-  accent: "#8a5a28", accentDark: "#6f4820", accentSoft: "#f1e6d6", accentText: "#8a5a28", accentRGB: "138,90,40", onAccent: "#ebe5da",
-  well: "#ffffff", okRing: "#2f7a3a", shadow: "0 10px 28px rgba(34,29,24,.16)",
 };
 // The live palette. Everything reads C.* at draw time, so switching themes copies the other palette in and
-// re-renders. Light is the default; the choice is remembered on this device.
-const THEMES = { dark: DARK_THEME, light: LIGHT_THEME, class: CLASS_THEME };
-let _THEME = (() => { try { if (/(^|[?&])class(=|&|$)/.test((window.location.search || "").slice(1))) return "class"; return localStorage.getItem("bcs-theme") === "dark" ? "dark" : "light"; } catch (e) { return "light"; } })();
+// re-renders. Dark is the default; the choice is remembered on this device.
+const THEMES = { dark: DARK_THEME, light: LIGHT_THEME };
+let _THEME = (() => { try { if (/(^|[?&])class(=|&|$)/.test((window.location.search || "").slice(1))) return "light";   /* the class design page is always light */ return localStorage.getItem("bcs-theme") === "light" ? "light" : "dark"; } catch (e) { return "dark"; } })();
 const C = { ...THEMES[_THEME] };
-// The same colors as CSS variables, for src/index.css.
-function applyThemeVars() {
-  try {
-    const r = document.documentElement;
-    for (const k of ["panel", "panelBorder", "well", "bgLight", "value", "label", "labelDim", "accent", "accentDark", "accentSoft", "accentText", "onAccent", "torch", "amber", "ok", "inputBorder", "shadow", "canvasBg"]) r.style.setProperty("--" + k, C[k]);
-    r.style.setProperty("--accentRGB", C.accentRGB);
-    r.style.colorScheme = _THEME === "dark" ? "dark" : "light";
-    document.body.style.background = C.bg;
-  } catch (e) {}
-}
-applyThemeVars();
-// The one typeface of the screen. Drawings use it too.
-const FONT = "Inter, ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif";
 // The Black Chapel logo file is bone-colored for dark backgrounds; on a white page (printouts) it needs darkening.
 const LOGO_ON_WHITE = "brightness(0.1)";
 
@@ -781,19 +702,17 @@ const BCSKI_FORMAT = "bcs.ski-design";
 const BCSKI_FORMAT_VERSION = 1;
 const APP_VERSION = "1.0";
 // Build stamp shown in the side panel footer, so you can tell which upload the live site is running.
-const APP_BUILD = "2026-12-26";
+const APP_BUILD = "2026-12-24";
 // ── What's new ──
 // Shown once to returning users when `id` changes. Each item can take them to the spot: `go` is what to open
 // ("dimensions" = the Dimensions panel, "plan" = the plan view, "cam" = the CAM workspace on Core with inserts),
 // `target` is the data-wn attribute of the element to highlight. Change `id` and the items for each release.
 const WHATS_NEW = {
-  id: "2026-12-26",
+  id: "2026-12-24",
   title: "What's new",
   items: [
-    { title: "A new look, one step at a time",
-      body: "The designer now goes from Shape to Export in eight steps down the left side, and shows the drawings that matter for each one. Show, at the top, picks other views. Explanations are behind the small i beside each heading, and Find a setting looks through every step. Your saved designs and export files work as before." },
     { title: "Snowboards: choose how many insert rows",
-      body: "Under Stance, a 2x4 or 4x4 pattern now lets you set the rows for each foot (as few as one 40 mm square of four holes) and add extra rows toward the tail or the nose, for example to set the stance back for powder. A drawing of one foot's pack shows the spacing, center to center. Suggested by Christopher Chabot." },
+      body: "Under Stance & Inserts, a 2x4 or 4x4 pattern now lets you set the rows for each foot (as few as one 40 mm square of four holes) and add extra rows toward the tail or the nose, for example to set the stance back for powder. A drawing of one foot's pack shows the spacing, center to center. Suggested by Christopher Chabot." },
     { title: "Keep the blank on the table", go: "cam",
       body: "For a blank screwed or clamped down: the core stays in the blank until the last file cuts it out, the top face is shaped before that, and the alignment holes go in the blank past the tip and tail. It works with no sidewalls (an all-ash core, say) or with strips glued or poured into a channel. Anything on the bottom face (insert holes, a CNC edge rabbet) goes in a single turn of the blank, and the steps say how many times it gets turned over. Suggested by Fred Ivar Klemetsen." },
     { title: "Glued-in strips in the sidewall channel", go: "cam",
@@ -805,19 +724,19 @@ const WHATS_NEW = {
     { title: "Topsheet print matches the screen",
       body: "The topsheet print template and the rendered PNG now place the art exactly as the plan view and 3D view show it. Before, they fit the art to a different box, so with Cover the crop could differ between the screen and the print, most of all on a single ski." },
     { title: "Base art",
-      body: "Under Artwork, Base takes an image for a sublimated or printed base. It is laid out as you see the base from underneath, fills the shape the base material is cut to, shows on the underside in 3D, and has its own print template (as seen from underneath, or mirrored for printing face down). Suggested by Christopher Chabot." },
+      body: "A new Base Art section takes an image for a sublimated or printed base. It is laid out as you see the base from underneath, fills the shape the base material is cut to, shows on the underside in View in 3D, and has its own print template (as seen from underneath, or mirrored for printing face down). Suggested by Christopher Chabot." },
     { title: "Plan view: standing up or lying flat, tip left or right",
-      body: "Under Show you can now choose how the plan view sits on any screen (Fit screen, Lying flat or Standing up) and turn it end for end to put the tip on the left. Turning it is only a view: the art turns with the ski, and the exports don't change. Suggested by Christopher Chabot." },
+      body: "Under Views you can now choose how the plan view sits on any screen (Fit screen, Lying flat or Standing up) and turn it end for end to put the tip on the left. Turning it is only a view: the art turns with the ski, and the exports don't change. Suggested by Christopher Chabot." },
     { title: "No extra tool changes in the top-face file",
       body: "With roughing on, the top-face file changed to the same bit up to three times, so the machine stopped to ask for a tool change it didn't need. It now changes bits only when the bit actually changes." },
     { title: "GRBL: no pause at the start of a file",
       body: "With a manual tool change post (GRBL, OpenBuilds CONTROL), every file used to start with a spindle stop and a pause for the first bit. The file now just names the bit to load before you start, and pauses only when it needs a different bit partway through." },
     { title: "Hide the topsheet art without removing it",
-      body: "Under Artwork, the Show on the ski switch hides the image on the ski and shows it again, without uploading it again. Suggested by Christopher Chabot." },
+      body: "Under Topsheet Art, the Art on the ski button hides the image on the ski and shows it again, without uploading it again. Suggested by Christopher Chabot." },
     { title: "3D view places the art like the plan view",
       body: "The 3D view used to stretch the topsheet image over the whole ski no matter how it was set. It now uses the same fit, scale, shift and rotation as the plan view." },
     { title: "Core thinner toward the edges",
-      body: "Under Core, Thinner toward the edges shapes the core across its width: full thickness across a flat center band, then a straight slope down to a thinner edge on each side, fading out toward the tip and tail. Flex, torsion, weight, the top-face cutting file and the 3D exports all follow the shape. Suggested by Fred Ivar Klemetsen." },
+      body: "Under Edges & Core, Thinner toward the edges shapes the core across its width: full thickness across a flat center band, then a straight slope down to a thinner edge on each side, fading out toward the tip and tail. Flex, torsion, weight, the top-face cutting file and the 3D exports all follow the shape. Suggested by Fred Ivar Klemetsen." },
     { title: "Core 3D mesh (STL) follows the taper exactly",
       body: "The STL export used to connect points around the outline with long triangles that cut across the taper, so the mesh came out thinner than the core in places. It is now built on a fine grid and matches the core's thickness everywhere." },
     { title: "Alignment holes in their own file", go: "cam",
@@ -831,9 +750,9 @@ const WHATS_NEW = {
     { title: "Cut the base with a router bit", go: "cam",
       body: "Base material can now be cut with a router bit instead of the drag knife: choose Cut with: Router bit in that step. The bit runs just outside the base line so the base keeps its exact shape, in passes down through the sheet. Its tool number, size, feed and plunge start out matching the bit you cut the core out with. There are no holding tabs, so tape or vacuum the sheet down." },
     { title: "Keep the core flat under the binding",
-      body: "Under Core, turn on Flat under the binding and enter how long the flat section is. The core then stays at one thickness over that length and tapers from its ends to your other points. In the Core view it shows as a plate above the core: drag it fore and aft to move it, drag its ends to change the length, and drag either flat point up or down to change the thickness. Points it covers are set aside, not deleted, and come back when it moves off them or you turn it off." },
-    { title: "Set where the camber's high point sits", go: "dimensions", stage: "profile",
-      body: "Under Profile, the camber high point now has two choices. Between the rocker starts is how it has always worked: the high point sits halfway between where the tip and tail rockers start, so it moves when you change a rocker length. Set its position keeps it a fixed distance back from the middle of the ski (snoCAD calls this camber setback), so changing the rockers no longer moves it. For a single camber; multi-zone and reverse camber are unchanged." },
+      body: "Under Edges & Core, tick Keep the core flat under the binding and enter how long the flat section is. The core then stays at one thickness over that length and tapers from its ends to your other points. In the Core view it shows as a plate above the core: drag it fore and aft to move it, drag its ends to change the length, and drag either flat point up or down to change the thickness. Points it covers are set aside, not deleted, and come back when it moves off them or you turn it off." },
+    { title: "Set where the camber's high point sits", go: "dimensions",
+      body: "Under Side Profile, Camber high point now has two choices. Between the rocker starts is how it has always worked: the high point sits halfway between where the tip and tail rockers start, so it moves when you change a rocker length. Set its position keeps it a fixed distance back from the middle of the ski (snoCAD calls this camber setback), so changing the rockers no longer moves it. For a single camber; multi-zone and reverse camber are unchanged." },
     { title: "Rocker guides in the zooms, even with lots of rocker",
       body: "In the tip and tail zoom panels, the rocker start line now shows wherever it falls inside the panel. When it starts beyond the edge of the panel, a measuring line runs from the widest point to the edge with an arrow and the full distance." },
     { title: "Poured sidewall channel that follows the core thickness", go: "cam",
@@ -843,11 +762,11 @@ const WHATS_NEW = {
     { title: "Where the rocker starts, in the tip and tail zooms", go: "plan",
       body: "The tip and tail zoom panels now draw a line across the ski where the rocker starts (early rise) and a dashed line where the ski is widest, with the distance between them, and spell it out along the bottom of each panel, for example: Rocker starts 30 mm toward the waist from the widest point." },
     { title: "True-scale side profile",
-      body: "The side profile normally stretches the heights (up to 3 times) so small rises are readable, by an amount that changes with the size of the window. The True scale button in its corner draws heights at the same scale as the length, so the shape is what the ski really looks like. Your choice is remembered on this device." },
+      body: "The side profile normally stretches the heights (up to 3 times) so small rises are readable, by an amount that changes with the size of the window. The TRUE SCALE button in its corner draws heights at the same scale as the length, so the shape is what the ski really looks like. Your choice is remembered on this device." },
     { title: "Grid in the CAM preview", go: "cam",
       body: "The CAM workspace's 2D preview now shows a grid, lined up on X0 Y0. It's in centimeters to start (every 5 cm); switch it to inches next to the Grid box, set how far apart the lines are, or untick Grid to hide it. The grid's units are separate from the file's units." },
     { title: "Edit core thickness from the layup",
-      body: "The wood core layer in the layup now shows the core's thickness and has an Edit core thickness button. It takes you to the core thickness points, where you can change any point or double-click the line in the Core view to add one." },
+      body: "The wood core layer in Layup / Materials now shows the core's thickness and has an Edit core thickness button. It opens Edges & Core, shows the Core view, and takes you to the core thickness points, where you can change any point or double-click the line in the Core view to add one." },
     { title: "Each job shows only its own settings",
       body: "In the CAM workspace, Base material now shows only what a drag knife uses: knife tool number, feed, plunge, safe height, blade offset, lead-in and how far the blade goes past the bottom of the sheet. Spindle speed, bit size and depth per pass are gone from it. Press mold and Clear a recess now have their own material sizes (the rib sheet, and the piece with the recess) instead of sharing the core blank's, so changing one no longer changes the other. Enter your rib sheet's thickness under Your material sizes." },
     { title: "Top mold ribs and guide holes",
@@ -4390,13 +4309,6 @@ function buildLayerStackSVG(ski, opts) {
     stringerG: { fill: "#d8b48a", txt: "#141210" }, core: { fill: "#b0824e", txt: "#141210" },
     base: { fill: "#1c1a17", txt: dim }, sidewall: { fill: "#6e6a63", txt: bone }, veneer: { fill: "#c99a5e", txt: "#141210" }, vds: { fill: "#3a3a3e", txt: bone },
   };
-  // The app's own drawing uses lighter colors (o.screen); printed cards and packets keep the ones above.
-  const INK = "#20262d";
-  if (o.screen) Object.assign(COL, {
-    topsheet: { fill: "#d5dae0", txt: INK }, fabric: { fill: "#c3d6ee", txt: INK }, fabricC: { fill: "#3d4650", txt: "#ffffff" }, fabricF: { fill: "#cbcf9b", txt: INK },
-    metal: { fill: "#aeb7c2", txt: INK }, stringerC: { fill: "#59636f", txt: "#ffffff" }, stringerG: { fill: "#dbe6f4", txt: INK }, core: { fill: "#e6cfa8", txt: INK },
-    base: { fill: "#8b95a1", txt: "#ffffff" }, sidewall: { fill: "#6b7580", txt: "#ffffff" }, veneer: { fill: "#d9b27c", txt: INK }, vds: { fill: "#5b6570", txt: "#ffffff" },
-  });
   const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const S = layupStack(ski), gap = 3;
   const swp = sidewallProps(ski.layup && ski.layup.sidewall);
@@ -4458,8 +4370,6 @@ function buildLayerStackSVG(ski, opts) {
     }
     cy += h + gap * scale;
   }
-  if (o.screen) bars = bars.replaceAll('font-family="monospace"', `font-family="${FONT}"`).replaceAll('font-weight="bold"', 'font-weight="600"').replaceAll("rgba(20,18,16,0.82)", "rgba(255,255,255,0.9)")
-    .replaceAll(`stroke="${border}"`, 'stroke="rgba(255,255,255,0.7)"').replaceAll('fill="#ede6d8"', `fill="${INK}"`).replaceAll('fill="#e8dcc8"', `fill="${INK}"`).replaceAll('fill="#9b9388"', 'fill="#626c78"');
   return { svg: `<g>${bars}</g>`, height: cy - y - gap * scale };
 }
 
@@ -5486,7 +5396,7 @@ function drawToolpathCanvas(cv, data, machine, view, stock, sim, grid) {
     if (px >= 4) {
       const gx0 = Math.floor((0 - ox) / s / st) * st, gx1 = (W - ox) / s, gy0 = Math.floor((-oy) / s / st) * st, gy1 = (H - oy) / s;
       const every = px >= 44 ? 1 : px >= 18 ? 5 : 10;
-      ctx.lineWidth = 1; ctx.setLineDash([]); ctx.font = `10.5px ${FONT}`;
+      ctx.lineWidth = 1; ctx.setLineDash([]); ctx.font = "8.5px 'JetBrains Mono', monospace";
       const k2 = grid.toLabel || 1, fmt = v => String(+(v * k2).toFixed(2));
       for (let gx = gx0, k = Math.round(gx0 / st); gx <= gx1 + 1e-9; gx += st, k++) {
         const x = Math.round(MXc(gx, 0)) + 0.5, major = k % every === 0;
@@ -5500,21 +5410,21 @@ function drawToolpathCanvas(cv, data, machine, view, stock, sim, grid) {
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
         if (major) { ctx.fillStyle = `rgba(${C.dimRGB},0.75)`; ctx.textAlign = "left"; ctx.fillText(fmt(gy), 3, y - 3); }
       }
-      if (grid.unit) { ctx.fillStyle = `rgba(${C.dimRGB},0.9)`; ctx.textAlign = "right"; ctx.font = `600 11px ${FONT}`; ctx.fillText("Grid in " + (grid.unit === "in" ? "inches" : "cm"), W - 6, H - 6); }
+      if (grid.unit) { ctx.fillStyle = `rgba(${C.dimRGB},0.9)`; ctx.textAlign = "right"; ctx.font = "bold 9px 'JetBrains Mono', monospace"; ctx.fillText("GRID IN " + (grid.unit === "in" ? "INCHES" : "CM"), W - 6, H - 6); }
     }
   }
   if (hasBed) {
-    ctx.strokeStyle = machine.fits ? `rgba(${C.okRGB},0.55)` : C.torch;
+    ctx.strokeStyle = machine.fits ? `rgba(${C.okRGB},0.55)` : "rgba(232,85,42,0.85)";
     ctx.lineWidth = 1.5; ctx.setLineDash([2, 3]);
     ctx.strokeRect(MXc(bedOX, 0), MYc(0, bedOY + bedY1), machine.short * s, machine.long * s);
     ctx.setLineDash([]);
-    ctx.fillStyle = machine.fits ? `rgba(${C.okRGB},0.8)` : C.torch;
-    ctx.font = `11px ${FONT}`; ctx.textAlign = "left";
-    ctx.fillText(machine.fits ? "Machine bed" : "Larger than the bed", MXc(bedOX, 0) + 3, MYc(0, bedOY + bedY1) + 11);
+    ctx.fillStyle = machine.fits ? `rgba(${C.okRGB},0.8)` : "rgba(232,85,42,0.9)";
+    ctx.font = "9px 'JetBrains Mono', monospace"; ctx.textAlign = "left";
+    ctx.fillText(machine.fits ? "MACHINE BED" : "EXCEEDS BED", MXc(bedOX, 0) + 3, MYc(0, bedOY + bedY1) + 11);
   }
   if (hasStock) stkRects.forEach((r, k) => {
     const stkOX = r.ox, stkOY = r.oy;
-    const col = stock.fits ? C.accentRGB : "217,72,28";
+    const col = stock.fits ? "200,147,90" : "232,85,42";
     ctx.fillStyle = `rgba(${col},0.12)`; ctx.fillRect(MXc(stkOX, 0), MYc(0, stkOY + stkY1), stock.xExt * s, stock.yExt * s);
     ctx.strokeStyle = `rgba(${col},0.95)`; ctx.lineWidth = 2; ctx.setLineDash([]);
     ctx.strokeRect(MXc(stkOX, 0), MYc(0, stkOY + stkY1), stock.xExt * s, stock.yExt * s);
@@ -5523,8 +5433,8 @@ function drawToolpathCanvas(cv, data, machine, view, stock, sim, grid) {
     ctx.beginPath(); ctx.moveTo(MXc(stkOX + stock.xExt / 2, 0), MYc(0, stkOY)); ctx.lineTo(MXc(stkOX + stock.xExt / 2, 0), MYc(0, stkOY + stkY1)); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(MXc(stkOX, 0), MYc(0, stkOY + stock.yExt / 2)); ctx.lineTo(MXc(stkOX + stkX1, 0), MYc(0, stkOY + stock.yExt / 2)); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = `rgba(${col},1)`; ctx.font = `600 11px ${FONT}`; ctx.textAlign = "left";
-    ctx.fillText(sb ? (stock.xExt * s < 90 ? String(k + 1) : `Blank ${k + 1}${stock.fits ? "" : ", the cut goes past it"}`) : (stock.fits ? "Your stock" : "The cut goes past your stock"), MXc(stkOX, 0) + 4, MYc(0, stkOY + stkY1) + 14);
+    ctx.fillStyle = `rgba(${col},1)`; ctx.font = "bold 10px 'JetBrains Mono', monospace"; ctx.textAlign = "left";
+    ctx.fillText(sb ? (stock.xExt * s < 90 ? String(k + 1) : `BLANK ${k + 1}${stock.fits ? "" : " · CUT EXCEEDS IT"}`) : (stock.fits ? "YOUR STOCK" : "TOOLPATH EXCEEDS STOCK"), MXc(stkOX, 0) + 4, MYc(0, stkOY + stkY1) + 14);
   });
 
   if (pinZero) {
@@ -5533,7 +5443,7 @@ function drawToolpathCanvas(cv, data, machine, view, stock, sim, grid) {
     ctx.strokeStyle = C.blue; ctx.lineWidth = 1.5; ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(zx - 9, zy); ctx.lineTo(zx + 9, zy); ctx.moveTo(zx, zy - 9); ctx.lineTo(zx, zy + 9); ctx.stroke();
     ctx.beginPath(); ctx.arc(zx, zy, 5, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = C.blue; ctx.font = `600 11px ${FONT}`; ctx.textAlign = "left";
+    ctx.fillStyle = C.blue; ctx.font = "bold 9px 'JetBrains Mono', monospace"; ctx.textAlign = "left";
     ctx.fillText("X0 Y0 = tail alignment hole", zx + 10, zy + 12);
   }
   ctx.strokeStyle = `rgba(${C.dimRGB},0.28)`; ctx.lineWidth = 1; ctx.setLineDash([4, 4]); ctx.beginPath();
@@ -5581,17 +5491,17 @@ function ToolpathView({ gcode, width, height, machine, stock, sim, grid }) {
   const onMove = e => { if (!drag.current) return; const d = drag.current, cx = e.clientX, cy = e.clientY; if (raf.current) return; raf.current = requestAnimationFrame(() => { raf.current = 0; setPan({ x: d.px + (cx - d.x) * d.sc, y: d.py - (cy - d.y) * d.sc }); }); };
   const onUp = () => { drag.current = null; };
   const reset = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
-  const btn = { minWidth: 26, height: 24, background: `rgba(${C.forgeRGB},0.88)`, border: `1px solid rgba(${C.dimRGB},0.32)`, color: C.accentText, borderRadius: 7, cursor: "pointer", fontSize: 13, fontFamily: FONT, lineHeight: 1, padding: "0 7px" };
+  const btn = { minWidth: 26, height: 24, background: `rgba(${C.forgeRGB},0.88)`, border: `1px solid rgba(${C.dimRGB},0.32)`, color: C.heading, borderRadius: 3, cursor: "pointer", fontSize: 13, fontFamily: "'JetBrains Mono', monospace", lineHeight: 1, padding: "0 7px" };
   return (
     <div style={{ position: "relative", width, height, overflow: "hidden" }}>
       <canvas ref={ref} onWheel={onWheel} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onDoubleClick={reset} style={{ width, height, display: "block", cursor: drag.current ? "grabbing" : "grab", touchAction: "none" }} />
       <div style={{ position: "absolute", top: 8, right: 8, display: "flex", gap: 4 }}>
         <button onClick={() => setZoom(z => Math.max(1, z / 1.4))} style={btn}>−</button>
-        <span style={{ ...btn, cursor: "default", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: C.label }}>{Math.round(zoom * 100)}%</span>
+        <span style={{ ...btn, cursor: "default", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: C.label }}>{Math.round(zoom * 100)}%</span>
         <button onClick={() => setZoom(z => Math.min(24, z * 1.4))} style={btn}>+</button>
-        <button onClick={reset} style={{ ...btn, fontWeight: 600 }}>Reset view</button>
+        <button onClick={reset} style={{ ...btn, fontWeight: 700 }}>Reset view</button>
       </div>
-      <div style={{ position: "absolute", bottom: 6, left: 10, fontSize: 11.5, color: `rgba(${C.dimRGB},0.6)`, fontFamily: FONT, pointerEvents: "none" }}>scroll to zoom · drag to pan · double-click to reset</div>
+      <div style={{ position: "absolute", bottom: 6, left: 10, fontSize: 9.5, color: `rgba(${C.dimRGB},0.6)`, fontFamily: "'JetBrains Mono', monospace", pointerEvents: "none" }}>scroll to zoom · drag to pan · double-click to reset</div>
     </div>
   );
 }
@@ -5629,16 +5539,16 @@ function ToolpathSimPane({ gcode, ok, preview3D, machine, stock, toolDias, playR
     return { ...st, toolR: dia / 2, dia };
   }, [on, mv, t, toolDias]);
   const clock = m => { const s = Math.max(0, Math.round(m * 60)), h = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60; return (h ? h + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0"); };
-  const mono = { fontFamily: FONT };
-  const btn = { background: C.inputBg, border: `1px solid ${C.inputBorder}`, color: C.accentText, borderRadius: 7, padding: "6px 10px", fontSize: 12.5, cursor: "pointer", whiteSpace: "nowrap", ...mono };
+  const mono = { fontFamily: "'JetBrains Mono', monospace" };
+  const btn = { background: C.inputBg, border: `1px solid ${C.inputBorder}`, color: C.heading, borderRadius: 4, padding: "6px 10px", fontSize: 11.5, cursor: "pointer", whiteSpace: "nowrap", ...mono };
   const total = mv ? mv.total : 0;
   return (
     <>
-      <div ref={rootRef} style={{ flex: 1, minHeight: 320, background: C.canvasBg, borderRadius: 7, border: `1px solid ${C.panelBorder}`, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
+      <div ref={rootRef} style={{ flex: 1, minHeight: 320, background: C.canvasBg, borderRadius: 6, border: `1px solid ${C.panelBorder}`, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
         {/* No file yet: say why right here, instead of leaving the preview empty. */}
         {String(gcode || "").startsWith("; error") && (
           <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 24, zIndex: 2, pointerEvents: "none" }}>
-            <div style={{ maxWidth: 520, background: `rgba(${C.amberRGB},0.10)`, border: `1px solid ${C.amber}`, color: C.amber, borderRadius: 7, padding: "12px 14px", fontSize: 13, lineHeight: 1.5, fontFamily: FONT }}>
+            <div style={{ maxWidth: 520, background: `rgba(${C.amberRGB},0.10)`, border: `1px solid ${C.amber}`, color: C.amber, borderRadius: 6, padding: "12px 14px", fontSize: 12, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
               Nothing to preview yet. {String(gcode).split("\n").slice(1).join(" ").replace(/^\s*Error:\s*/, "").trim()}
             </div>
           </div>
@@ -5650,21 +5560,21 @@ function ToolpathSimPane({ gcode, ok, preview3D, machine, stock, toolDias, playR
       {ok && (!on ? (
         <div data-wn="cam-sim" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <button onClick={() => { setOn(true); setT(0); setPlay(true); }} style={btn}>{"▶"} Simulate the cut</button>
-          <span style={{ color: C.labelDim, fontSize: 12, ...mono }}>Watch the bit move through this file, one move at a time, with what it has cut so far.</span>
+          <span style={{ color: C.labelDim, fontSize: 10.5, ...mono }}>Watch the bit move through this file, one move at a time, with what it has cut so far.</span>
         </div>
       ) : (
-        <div data-wn="cam-sim" style={{ display: "flex", flexDirection: "column", gap: 6, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "8px 10px" }}>
+        <div data-wn="cam-sim" style={{ display: "flex", flexDirection: "column", gap: 6, border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: "8px 10px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <button onClick={() => { if (!play && tRef.current >= total) setT(0); setPlay(p => !p); }} style={{ ...btn, minWidth: 74 }}>{play ? "❚❚ Pause" : "▶ Play"}</button>
             <button onClick={() => { setT(0); tRef.current = 0; }} style={btn} title="Back to the start of the file">{"⏮"} Start</button>
             <input type="range" min={0} max={1000} step={1} value={total ? Math.round(t / total * 1000) : 0} onChange={e => { const n = (parseInt(e.target.value) || 0) / 1000 * total; tRef.current = n; setT(n); }} style={{ flex: 1, minWidth: 140 }} aria-label="Position in the file" />
-            <span style={{ color: C.label, fontSize: 12.5, ...mono, whiteSpace: "nowrap" }}>{clock(t)} / {clock(total)}</span>
-            <select value={speed} onChange={e => setSpeed(parseFloat(e.target.value))} style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, color: C.value, borderRadius: 7, padding: "5px 6px", fontSize: 12.5, ...mono }} aria-label="Playback speed">
+            <span style={{ color: C.label, fontSize: 11, ...mono, whiteSpace: "nowrap" }}>{clock(t)} / {clock(total)}</span>
+            <select value={speed} onChange={e => setSpeed(parseFloat(e.target.value))} style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, color: C.value, borderRadius: 4, padding: "5px 6px", fontSize: 11, ...mono }} aria-label="Playback speed">
               {[[1, "1× (real time)"], [5, "5×"], [20, "20×"], [50, "50×"], [200, "200×"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
             <button onClick={() => { setPlay(false); setOn(false); }} style={{ ...btn, color: C.label }} title="Close the simulation and show the whole toolpath again">{"✕"}</button>
           </div>
-          {sim && <div style={{ color: C.labelDim, fontSize: 12, ...mono, lineHeight: 1.5 }}>
+          {sim && <div style={{ color: C.labelDim, fontSize: 10.5, ...mono, lineHeight: 1.5 }}>
             {sim.tool != null ? "Tool T" + sim.tool + " · " : ""}{sim.dia ? "bit " + (+sim.dia.toFixed(3)) + " across · " : ""}Z {sim.pos.z.toFixed(3)} {"·"} <span style={{ color: sim.cutting ? C.heading : C.labelDim }}>{sim.cutting ? "cutting" : "fast move (not cutting)"}</span>
             <br />The clock uses the feed rates in the file. Fast moves between cuts are estimated, the same way as the run time, so a real machine will differ a little. Same units as the file.
           </div>}
@@ -5768,7 +5678,7 @@ function Toolpath3DView({ gcode, machine, sim }) {
     }).catch(() => { if (!disposed) setStatus("error"); });
     return () => { disposed = true; if (raf) cancelAnimationFrame(raf); if (ro) ro.disconnect(); cleanup.forEach(fn => { try { fn(); } catch (e) {} }); if (renderer) { try { renderer.dispose(); if (renderer.domElement && renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement); } catch (e) {} } };
   }, [gcode, machine, C.canvasBg]);
-  return <div ref={mountRef} style={{ width: "100%", height: "100%", cursor: "grab", position: "relative" }}>{status !== "ok" && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: status === "error" ? C.torch : C.label, fontSize: 13, fontFamily: FONT }}>{status === "error" ? "3D unavailable" : status === "empty" ? "no cuts to show" : "loading 3D\u2026"}</div>}</div>;
+  return <div ref={mountRef} style={{ width: "100%", height: "100%", cursor: "grab", position: "relative" }}>{status !== "ok" && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: status === "error" ? C.torch : C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>{status === "error" ? "3D unavailable" : status === "empty" ? "no cuts to show" : "loading 3D\u2026"}</div>}</div>;
 }
 
 // Core + filler overlay for a top-down plan drawing, given a mapper from (lengthMM, lateralMM) → screen.
@@ -5993,7 +5903,7 @@ function buildRefGhostOutline(L, tip, waist, tail) {
   return { outline: right.concat(left), tipContact, tailContact, tHW, wHW, taHW };
 }
 
-function PlanView({ ski, setSki, width, height, orientation = "horizontal", topsheet, pairView, refGhost, flip = false, toolHost }) {
+function PlanView({ ski, setSki, width, height, orientation = "horizontal", topsheet, pairView, refGhost, flip = false }) {
   const canvasRef = useRef(null);
   // Topsheet artwork: keep a decoded HTMLImageElement in a ref, and bump a counter when it finishes
   // loading so the drawing effect re-runs and paints it.
@@ -6275,7 +6185,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       const major = majorOf[minor];
       const isMajor = v => Math.abs(v / major - Math.round(v / major)) < 1e-6;
       ctx.save();
-      ctx.font = `10.5px ${FONT}`;
+      ctx.font = "8px 'JetBrains Mono', monospace";
       const line = (a, b, v, lateral) => {
         const mj = isMajor(v);
         ctx.strokeStyle = mj ? `rgba(${C.dimRGB},0.30)` : `rgba(${C.dimRGB},0.11)`;
@@ -6285,7 +6195,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
           ctx.fillStyle = `rgba(${C.dimRGB},0.85)`;
           const screenVertical = Math.abs(a.x - b.x) < 1;
           if (screenVertical) {
-            if (a.x < rect.x + 2 || a.x > rect.x + rect.w - 30) return;
+            if (a.x < rect.x + 2 || a.x > rect.x + rect.w - 2) return;
             ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillText(String(lateral ? Math.abs(v) : v), a.x + 2, rect.y + 2);
           } else {
             if (a.y < rect.y + 8 || a.y > rect.y + rect.h - 2) return;
@@ -6320,15 +6230,15 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
         const shift = (ski.length - refGhost.lengthMM) / 2;
         ctx.save();
         ctx.setLineDash([6, 5]);
-        ctx.strokeStyle = `rgba(${C.accentRGB},0.55)`;
+        ctx.strokeStyle = "rgba(200,147,90,0.55)";
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         g.outline.forEach((p, i) => { const s = toMain(p.x, p.y + shift); if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); });
         ctx.closePath(); ctx.stroke();
         ctx.setLineDash([]);
         // Width labels at tip / waist / tail so it reads as a dimension reference.
-        ctx.fillStyle = C.accentText;
-        ctx.font = `11px ${FONT}`;
+        ctx.fillStyle = "rgba(200,147,90,0.9)";
+        ctx.font = "9px 'JetBrains Mono', monospace";
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         const lab = (val, hw, y) => { const s = toMain(hw + 6, y + shift); ctx.fillText(String(val), s.x, s.y); };
         lab(refGhost.tip, g.tHW, g.tipContact);
@@ -6378,18 +6288,18 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       ctx.save();
       const a = toMain(0, 0), b = toMain(0, ski.length);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
-      ctx.strokeStyle = C.torch; ctx.lineWidth = 1.6; ctx.setLineDash([10, 6]); ctx.stroke();
+      ctx.strokeStyle = C.torch || "#e8552a"; ctx.lineWidth = 1.6; ctx.setLineDash([10, 6]); ctx.stroke();
       ctx.setLineDash([]);
       const m = toMain(0, ski.length * 0.5);
-      ctx.fillStyle = C.torch; ctx.font = `600 11px ${FONT}`;
+      ctx.fillStyle = C.torch || "#e8552a"; ctx.font = "bold 9px 'JetBrains Mono', monospace";
       ctx.textAlign = "center"; ctx.textBaseline = "bottom";
-      ctx.fillText("Split", m.x, m.y - 4);
+      ctx.fillText("SPLIT", m.x, m.y - 4);
       ctx.restore();
 
       // Hardware layout: binding footprints (exact, from stance), touring brackets (balance point), hooks.
       const hw = splitHardware(ski);
       ctx.save();
-      ctx.font = `600 10.5px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = "bold 8px 'JetBrains Mono', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       const bw = 52, bl = 44;   // binding footprint straddling the split
       for (const ft of hw.feet) {
         const c = [toMain(-bw, ft.y - bl / 2), toMain(bw, ft.y - bl / 2), toMain(bw, ft.y + bl / 2), toMain(-bw, ft.y + bl / 2)];
@@ -6400,7 +6310,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       }
       ctx.fillStyle = "#0a8a5f";   // touring brackets, one per half
       for (const sgn of [-1, 1]) { const p = toMain(sgn * 26, hw.bracketY); ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, 2 * Math.PI); ctx.fill(); }
-      ctx.fillStyle = C.torch;   // tip + tail hooks on the split
+      ctx.fillStyle = "#e8552a";   // tip + tail hooks on the split
       for (const y of [hw.tipHookY, hw.tailHookY]) { const p = toMain(0, y); ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, 2 * Math.PI); ctx.fill(); }
       ctx.restore();
     }
@@ -6431,11 +6341,11 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
         const oHW = (ski.waistOutside != null ? ski.waistOutside : ski.waistWidth) / 2;
         const iHW = (ski.waistInside != null ? ski.waistInside : ski.waistWidth) / 2;
         ctx.save();
-        ctx.font = `600 11px ${FONT}`;
+        ctx.font = "bold 9px 'JetBrains Mono', monospace";
         ctx.fillStyle = C.heading; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         const sO = toMain(-(oHW + 11), wy), sI = toMain(iHW + 11, wy);
-        ctx.fillText("Outside", sO.x, sO.y);
-        ctx.fillText("Inside", sI.x, sI.y);
+        ctx.fillText("OUTSIDE", sO.x, sO.y);
+        ctx.fillText("INSIDE", sI.x, sI.y);
         ctx.restore();
       } catch (e) {}
     }
@@ -6492,7 +6402,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       ctx.save();
       ctx.strokeStyle = C.contactLabel || "#f0895c";
       ctx.lineWidth = 2.6;
-      ctx.shadowColor = "transparent"; ctx.shadowBlur = 0;
+      ctx.shadowColor = "rgba(232,85,42,0.5)"; ctx.shadowBlur = 6;
       drawEdgeSpan(right, tailCYin, tipCYin);
       drawEdgeSpan(left, tailCYout, tipCYout);
       ctx.restore();
@@ -6549,13 +6459,13 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       [fl.tip, fl.tail].forEach(fp => { if (!fp) return; ctx.beginPath(); fp.forEach((p, i) => { const s = toMain(p.y, p.x); if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); }); ctx.closePath(); ctx.stroke(); });
       ctx.setLineDash([]);
       // Labels
-      ctx.font = `10.5px ${FONT}`; ctx.textAlign = "center";
+      ctx.font = "8px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
       ctx.fillStyle = C.coreStroke || "#c8935a";
-      if (ski.vcutTip) { const apex = toMain(0, (ski.length - ski.tipLength) + (ski.vcutTipExt || 0)); ctx.fillText("Fill", apex.x, apex.y - 4); }
-      if (ski.vcutTail) { const apex = toMain(0, ski.tailLength - (ski.vcutTailExt || 0)); ctx.fillText("Fill", apex.x, apex.y + 10); }
+      if (ski.vcutTip) { const apex = toMain(0, (ski.length - ski.tipLength) + (ski.vcutTipExt || 0)); ctx.fillText("FILL", apex.x, apex.y - 4); }
+      if (ski.vcutTail) { const apex = toMain(0, ski.tailLength - (ski.vcutTailExt || 0)); ctx.fillText("FILL", apex.x, apex.y + 10); }
       ctx.fillStyle = "#3a78d8";
-      if (fl.tip) { const c = toMain(0, ski.length - ski.tipLength / 2); ctx.fillText("Filler", c.x, c.y); }
-      if (fl.tail) { const c = toMain(0, ski.tailLength / 2); ctx.fillText("Filler", c.x, c.y); }
+      if (fl.tip) { const c = toMain(0, ski.length - ski.tipLength / 2); ctx.fillText("FILLER", c.x, c.y); }
+      if (fl.tail) { const c = toMain(0, ski.tailLength / 2); ctx.fillText("FILLER", c.x, c.y); }
       ctx.restore();
     }
 
@@ -6629,7 +6539,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       const ins = computeInserts(ski);
       ctx.save();
       // Holes
-      ctx.strokeStyle = C.control; ctx.fillStyle = `rgba(${C.accentRGB},0.14)`; ctx.lineWidth = 1.4;
+      ctx.strokeStyle = C.control; ctx.fillStyle = "rgba(232,85,42,0.20)"; ctx.lineWidth = 1.4;
       ins.holes.forEach(h => {
         const s = toMain(h.x, h.y);
         const r = 3.2 * mainScale > 3 ? 3.2 * mainScale : 4;  // ~6.4mm insert, min 4px
@@ -6646,7 +6556,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       });
       // Pack-center crosses + foot labels
       ctx.strokeStyle = C.heading; ctx.fillStyle = C.heading; ctx.lineWidth = 1;
-      ctx.font = `10.5px ${FONT}`;
+      ctx.font = "8px 'JetBrains Mono', monospace";
       ins.packs.forEach(p => {
         const c = toMain(0, p.y);
         ctx.beginPath();
@@ -6659,15 +6569,15 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
 
     // TAIL/TIP labels and length dimension label
     ctx.fillStyle = C.dimText;
-    ctx.font = `11px ${FONT}`;
+    ctx.font = "10px 'JetBrains Mono', monospace";
     if (isVertical) {
       // Vertical: TIP label at top, TAIL label at bottom, length dimension on the right side
       const tipPt = toMain(0, ski.length);
       const tailPt = toMain(0, 0);
       ctx.textAlign = "center";
-      ctx.fillText(ski.mode === "snowboard" ? "Nose" : "Tip",  tipPt.x, tipPt.y + (flip ? 14 : -6));
-      ctx.fillText("Tail", tailPt.x, tailPt.y + (flip ? -6 : 14));
-      ctx.font = `11.5px ${FONT}`;
+      ctx.fillText("TIP",  tipPt.x, tipPt.y + (flip ? 14 : -6));
+      ctx.fillText("TAIL", tailPt.x, tailPt.y + (flip ? -6 : 14));
+      ctx.font = "11px 'JetBrains Mono', monospace";
       // Place length label on the LEFT side of the ski, rotated 90° so it reads bottom-to-top.
       // This keeps it clear of the width labels on the right and matches a technical-drawing convention.
       ctx.save();
@@ -6678,18 +6588,18 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       ctx.restore();
     } else {
       ctx.textAlign = flip ? "right" : "left";
-      ctx.fillText("Tail", toMain(0, 0).x + (flip ? -12 : 12), mainCenterY + 4);
+      ctx.fillText("TAIL", toMain(0, 0).x + (flip ? 4 : -4), mainCenterY - 16);
       ctx.textAlign = flip ? "left" : "right";
-      ctx.fillText(ski.mode === "snowboard" ? "Nose" : "Tip", toMain(0, ski.length).x + (flip ? 12 : -12), mainCenterY + 4);
+      ctx.fillText("TIP", toMain(0, ski.length).x + (flip ? -4 : 4), mainCenterY - 16);
       ctx.textAlign = "center";
-      ctx.font = `11.5px ${FONT}`;
-      if (toMain(ski.waistWidth / 2, ski.length / 2).y + 34 < mainRowY + mainRowH) ctx.fillText(`${ski.length} mm`, mainOriginX + (ski.length * mainScale) / 2, mainRowY + mainRowH - 4);
+      ctx.font = "11px 'JetBrains Mono', monospace";
+      ctx.fillText(`${ski.length} mm`, mainOriginX + (ski.length * mainScale) / 2, mainRowY + mainRowH - 4);
     }
 
     // Width values. Tip/tail widths sit where the outline is widest (the contact in "blended"; a little past the
     // contact in the arc sidecut shapes, where the arc carries on into the tip/tail before it turns in).
     ctx.fillStyle = C.heading;
-    ctx.font = `600 11px ${FONT}`;
+    ctx.font = "bold 9px 'JetBrains Mono', monospace";
     const widestY = (tip) => { let bx = -Infinity, by = tip ? tipContactY : tailContactY; for (const p of right) { if (tip ? p.y < tipContactY : p.y > tailContactY) continue; if (p.x > bx + 1e-9) { bx = p.x; by = p.y; } } return by; };
     [
       { skiY: widestY(false), w: ski.tailWidth },
@@ -6704,7 +6614,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       } else {
         const s = toMain(d.w/2 + 2, d.skiY);
         ctx.textAlign = "center";
-        ctx.fillText(`${Math.round(d.w)}`, s.x, s.y + 20 > mainRowY + mainRowH ? s.y - 10 : s.y + 16);   // inside the outline when there is no room below it
+        ctx.fillText(`${Math.round(d.w)}`, s.x, s.y + 10);
       }
     });
 
@@ -6736,16 +6646,16 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
 
       // Label
       ctx.fillStyle = C.heading;
-      ctx.font = `600 11px ${FONT}`;
+      ctx.font = "bold 9px 'JetBrains Mono', monospace";
       ctx.textAlign = "left";
       ctx.fillText(label, panelX + 10, panelY + 16);
 
       // Zoom readout (only when zoomed in) — right-aligned in the label row
       if (zoomFactor > 1.01) {
         ctx.fillStyle = C.label;
-        ctx.font = `10.5px ${FONT}`;
+        ctx.font = "8px 'JetBrains Mono', monospace";
         ctx.textAlign = "right";
-        ctx.fillText(`${zoomFactor.toFixed(1)}× · double-click to reset`, panelX + panelW - 8, panelY + 16);
+        ctx.fillText(`${zoomFactor.toFixed(1)}× · dbl-click reset`, panelX + panelW - 8, panelY + 16);
         ctx.textAlign = "left";
       }
 
@@ -6804,31 +6714,27 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
           ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash(dash);
           ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke(); ctx.setLineDash([]);
           const tp = toFrame(atPlus ? hw + 9 : -(hw + 4), y);
-          ctx.fillStyle = color; ctx.font = `600 10.5px ${FONT}`; ctx.textAlign = "center";
-          if (Math.abs(a0.x - a1.x) < 1) ctx.fillText(text, tp.x, tp.y + (tp.y < (a0.y + a1.y) / 2 ? -5 : 12));   // past the end of the line
-          else {   // standing up: beside the ski, clear of the point, shortened when the panel is narrow
-            const x = Math.max(a0.x, a1.x) + 10, room = panelX + panelW - 8 - x;
-            ctx.textAlign = "left"; ctx.fillText(ctx.measureText(text).width > room ? text.split(",")[0] : text, x, tp.y + 3);
-          }
+          ctx.fillStyle = color; ctx.font = "bold 8.5px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
+          ctx.fillText(text, tp.x, tp.y + 3);
         };
         const riseCol = C.contactLabel || "#f0895c";
         const gap = Math.abs(yWide - yRise);
         // What the panel actually shows (its inner rectangle), not just the nominal zoom range.
         const rx0 = panelX + 3, rx1 = panelX + panelW - 3, ry0 = panelY + 22, ry1 = panelY + zoomPanelH - 4;
         const onScreen = p => p.x >= rx0 && p.x <= rx1 && p.y >= ry0 && p.y <= ry1;
-        if (gap < 0.5) cross(yRise, riseCol, [], "Widest point, rocker starts here", false);
+        if (gap < 0.5) cross(yRise, riseCol, [], "ROCKER STARTS AT THE WIDEST POINT", false);
         else {
-          cross(yWide, C.heading, [5, 3], "Widest", false);
+          cross(yWide, C.heading, [5, 3], "WIDEST", false);
           const rx = -(wMax + 26), r1 = toFrame(rx, yWide);
           const tick = y => { const e0 = toFrame(rx - 4, y), e1 = toFrame(rx + 4, y); ctx.beginPath(); ctx.moveTo(e0.x, e0.y); ctx.lineTo(e1.x, e1.y); ctx.stroke(); };
           ctx.strokeStyle = C.label; ctx.lineWidth = 1;
           if (onScreen(toFrame(0, yRise))) {
-            cross(yRise, riseCol, [], "Rocker starts", true);
+            cross(yRise, riseCol, [], "ROCKER STARTS", true);
             const r0 = toFrame(rx, yRise);
             ctx.strokeStyle = C.label; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(r0.x, r0.y); ctx.lineTo(r1.x, r1.y); ctx.stroke();
             tick(yRise); tick(yWide);
             const mid = toFrame(rx - 9, (yRise + yWide) / 2);
-            ctx.fillStyle = C.value || C.label; ctx.font = `600 11px ${FONT}`; ctx.textAlign = "center";
+            ctx.fillStyle = C.value || C.label; ctx.font = "bold 9px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
             ctx.fillText(`${Math.round(gap)} mm`, mid.x, mid.y + 3);
           } else {
             // The rocker starts beyond this view: run the measuring line from the widest point to the panel's edge,
@@ -6841,24 +6747,20 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
             const back = toFrame(rx, yEnd - dir * 8), ux = e.x - back.x, uy = e.y - back.y, ul = Math.hypot(ux, uy) || 1, nx = -uy / ul, ny = ux / ul;
             ctx.fillStyle = riseCol; ctx.beginPath(); ctx.moveTo(e.x + ux / ul * 4, e.y + uy / ul * 4); ctx.lineTo(back.x + nx * 4, back.y + ny * 4); ctx.lineTo(back.x - nx * 4, back.y - ny * 4); ctx.closePath(); ctx.fill();
             const mid = toFrame(rx - 9, (yWide + yEnd) / 2);
-            ctx.fillStyle = riseCol; ctx.font = `600 11px ${FONT}`; ctx.textAlign = "center";
-            ctx.fillText(`Rocker starts ${Math.round(gap)} mm this way`, mid.x, mid.y + 3);
+            ctx.fillStyle = riseCol; ctx.font = "bold 9px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
+            ctx.fillText(`rocker starts ${Math.round(gap)} mm this way`, mid.x, mid.y + 3);
           }
         }
         // Always spell it out in the panel's corner too, so it reads even when the rocker starts outside this view.
-        if (gap >= 0.5) {
-          const inward = isTipP ? yRise < yWide : yRise > yWide;
-          const note = `Rocker starts ${Math.round(gap)} mm ${inward ? "toward the waist from" : "toward the " + (isTipP ? "tip" : "tail") + " from"} the widest point`;
-          ctx.font = `10.5px ${FONT}`; ctx.textAlign = "left";
-          ctx.fillStyle = C.bgDeep; ctx.fillRect(panelX + 4, panelY + zoomPanelH - 20, ctx.measureText(note).width + 12, 16);
-          ctx.fillStyle = riseCol; ctx.fillText(note, panelX + 10, panelY + zoomPanelH - 8);
-        }
+        ctx.fillStyle = gap < 0.5 ? C.label : riseCol; ctx.font = "8.5px 'JetBrains Mono', monospace"; ctx.textAlign = "left";
+        const inward = isTipP ? yRise < yWide : yRise > yWide;
+        ctx.fillText(gap < 0.5 ? "Rocker starts at the widest point" : `Rocker starts ${Math.round(gap)} mm ${inward ? "toward the waist from" : "toward the " + (isTipP ? "tip" : "tail") + " from"} the widest point`, panelX + 10, panelY + zoomPanelH - 8);
       }
 
       ctx.restore();  // outer clip
     };
-    drawZoomPanel(tailZoomX, tailZoomY, zoomPanelW, "Tail, close up", toTail, tailViewMinY, tailViewSpanY, tailZoom);
-    drawZoomPanel(tipZoomX,  tipZoomY,  zoomPanelW, (ski.mode === "snowboard" ? "Nose" : "Tip") + ", close up",  toTip,  tipViewMinY,  tipViewSpanY, tipZoom);
+    drawZoomPanel(tailZoomX, tailZoomY, zoomPanelW, "TAIL — ZOOM", toTail, tailViewMinY, tailViewSpanY, tailZoom);
+    drawZoomPanel(tipZoomX,  tipZoomY,  zoomPanelW, "TIP — ZOOM",  toTip,  tipViewMinY,  tipViewSpanY, tipZoom);
 
     // ── Tangent handle lines (only in zoom panels) ───────────────
     const drawTangents = (toFrame, nodes, isTip, sign, clipRect) => {
@@ -6915,7 +6817,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       if (isHovered || isDragged) {
         ctx.beginPath();
         ctx.arc(screenPos.x, screenPos.y, r + 5, 0, Math.PI * 2);
-        ctx.fillStyle = isHandle ? `rgba(${C.accentRGB},0.22)` : `rgba(${C.accentRGB},0.22)`;
+        ctx.fillStyle = isHandle ? "rgba(200,147,90,0.30)" : "rgba(216,90,48,0.30)";
         ctx.fill();
       }
       ctx.beginPath();
@@ -6952,15 +6854,15 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       const py = ski.tailLength * (1 - prong.y);   // its along-ski position (0 when pinned to the back line)
       const sR = toMain(px, py), sL = toMain(-px, py), lbl = toMain(0, py - 7);
       ctx.save();
-      ctx.strokeStyle = C.contactLine; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = C.contactLine || "#e8552a"; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.moveTo(sR.x, sR.y); ctx.lineTo(sL.x, sL.y); ctx.stroke();
       ctx.setLineDash([]);
       // short end ticks so it reads as a dimension line
-      [[sR, 1], [sL, -1]].forEach(([s]) => { ctx.beginPath(); ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2); ctx.fillStyle = C.contactLine; ctx.fill(); });
+      [[sR, 1], [sL, -1]].forEach(([s]) => { ctx.beginPath(); ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2); ctx.fillStyle = C.contactLine || "#e8552a"; ctx.fill(); });
       // Labels — white with a dark outline so they read over any topsheet / wood / core, and sized up.
       const drawLbl = (txt, sx, sy, size) => {
-        ctx.font = `bold ${size}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
-        ctx.lineWidth = 3.5; ctx.strokeStyle = `rgba(${C.forgeRGB},0.9)`; ctx.strokeText(txt, sx, sy);
+        ctx.font = `bold ${size}px 'JetBrains Mono', monospace`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+        ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(0,0,0,0.82)"; ctx.strokeText(txt, sx, sy);
         ctx.fillStyle = "#ffffff"; ctx.fillText(txt, sx, sy);
       };
       drawLbl("length", lbl.x, lbl.y, isVertical ? 13 : 11);
@@ -6971,9 +6873,9 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       const depthMm = Math.round(notchSkiY);
       if (depthMm > 1) {
         const nS = toMain(0, notchSkiY), bS = toMain(0, py);
-        ctx.strokeStyle = C.contactLine; ctx.lineWidth = 1.4; ctx.setLineDash([3, 2]);
+        ctx.strokeStyle = C.contactLine || "#e8552a"; ctx.lineWidth = 1.4; ctx.setLineDash([3, 2]);
         ctx.beginPath(); ctx.moveTo(nS.x, nS.y); ctx.lineTo(bS.x, bS.y); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = C.contactLine; ctx.beginPath(); ctx.arc(nS.x, nS.y, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = C.contactLine || "#e8552a"; ctx.beginPath(); ctx.arc(nS.x, nS.y, 3, 0, Math.PI * 2); ctx.fill();
         // Label sits INSIDE the tail body (inboard of the notch) so nothing can crowd it.
         const lp = toMain(0, notchSkiY + Math.min(32, ski.tailLength * 0.35));
         drawLbl(`swallow ${depthMm}mm`, lp.x, lp.y, isVertical ? 14 : 12);
@@ -6986,7 +6888,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       const mg = mountGeometry(ski);
       if (!mg) return;
       ctx.save();
-      const col = C.contactLine;
+      const col = C.contactLine || "#e8552a";
       mg.boots.forEach(b => {
         const cs = toMain(b.ctr.x, b.ctr.y);
         // boot direction line
@@ -7041,7 +6943,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
         const frame = dragStart?.frame;
         const s = frame === "tip" ? toTip(cp.skiX, cp.skiY) : frame === "tail" ? toTail(cp.skiX, cp.skiY) : toMain(cp.skiX, cp.skiY);
         const label = `${handleAngle.deg}\u00B0${handleAngle.snapped ? " SNAP" : ""}`;
-        ctx.font = `600 11.5px ${FONT}`;
+        ctx.font = "bold 11px 'JetBrains Mono', monospace";
         const tw = ctx.measureText(label).width;
         const bx = s.x + 12, by = s.y - 22;
         ctx.fillStyle = `rgba(${C.forgeRGB},0.9)`;
@@ -7083,7 +6985,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       }
       if (lines.length) {
         ctx.save();
-        ctx.font = `600 11px ${FONT}`;
+        ctx.font = "bold 10px 'JetBrains Mono', monospace";
         const tw = Math.max(...lines.map(t => ctx.measureText(t).width));
         const bw = tw + 12, bh = lines.length * 14 + 8;
         let bx = dragPtr.x + 16, by = dragPtr.y + 16;
@@ -7576,11 +7478,33 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
         onPointerLeave={() => { setHovered(null); }}
         onDoubleClick={handleDoubleClick}
       />
-      {toolHost && createPortal(<>
-        {mainViewChanged && <button type="button" className="btn on" onClick={() => { setMainZoom(1); setMainPan({ x: 0, y: 0 }); }}>Fit{mainZoom > 1.01 ? ` (${mainZoom.toFixed(1)}×)` : ""}</button>}
-        <button type="button" data-wn="grid" className={"btn" + (showGrid ? " on" : "")} aria-pressed={showGrid} onClick={() => setShowGrid(g => !g)}
-          title="A millimeter grid. Along the length it is measured from the tail end; across, from the centerline.">Grid</button>
-      </>, toolHost)}
+      <button
+        data-wn="grid"
+        onClick={() => setShowGrid(g => !g)}
+        title="Show a millimeter grid. Along the ski it is measured from the tail end; across the ski from the centerline."
+        style={{
+          // Phone layout: bottom-right of the zoom column so it never covers the tip node in the narrow main column.
+          position: "absolute", zIndex: 5, ...(isVertical ? { bottom: 8, right: 8 } : { top: 4, left: 64 }),   // left: 64 clears the "PLAN" view label chip
+          background: showGrid ? C.heading : `rgba(${C.forgeRGB},0.92)`, color: showGrid ? C.bgDeep : C.heading,
+          border: `1px solid ${C.heading}`, borderRadius: 5,
+          padding: "4px 10px", fontSize: 10, fontWeight: 700,
+          fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5,
+          cursor: "pointer", textTransform: "uppercase",
+        }}
+      >Grid {showGrid ? "on" : "off"}</button>
+      {mainViewChanged && (
+        <button
+          onClick={() => { setMainZoom(1); setMainPan({ x: 0, y: 0 }); }}
+          style={{
+            position: "absolute", top: 8, right: 8, zIndex: 5,
+            background: `rgba(${C.forgeRGB},0.92)`, color: C.heading,
+            border: `1px solid ${C.heading}`, borderRadius: 5,
+            padding: "6px 12px", fontSize: 11, fontWeight: 700,
+            fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5,
+            cursor: "pointer", textTransform: "uppercase",
+          }}
+        >Reset View{mainZoom > 1.01 ? ` · ${mainZoom.toFixed(1)}×` : ""}</button>
+      )}
     </div>
   );
 }
@@ -7688,7 +7612,7 @@ function ProfileView({ ski, setSki, width, height }) {
 
     // Value labels (kept, nudged above the handle)
     ctx.fillStyle = C.heading;
-    ctx.font = `600 11px ${FONT}`;
+    ctx.font = "bold 10px 'JetBrains Mono', monospace";
     handles.forEach(h => {
       if (h.takeoff) return;   // takeoff dots are drawn + labeled separately below
       ctx.textAlign = h.align;
@@ -7707,13 +7631,14 @@ function ProfileView({ ski, setSki, width, height }) {
 
     // ── Reference marks along the base: tip/tail wide points (sidecut contacts) and the waist ──
     const tipWideX = L - TL, tailWideX = TAIL;
-    const waistX = resolveWaistY(ski);   // the same waist the plan view draws, also when the sidecut arc sets it
+    const _span = Math.max(1, L - TL - TAIL);
+    const waistX = ski.waistFullLength ? (ski.waistPosition != null ? ski.waistPosition : 0.48) * L : TAIL + (ski.waistPosition != null ? ski.waistPosition : 0.48) * _span;
     ctx.save();
-    [["Tail contact", tailWideX], ["Waist", waistX], [ski.mode === "snowboard" ? "Nose contact" : "Tip contact", tipWideX]].forEach(([lbl, xmm]) => {
+    [["TAIL WIDE", tailWideX], ["WAIST", waistX], ["TIP WIDE", tipWideX]].forEach(([lbl, xmm]) => {
       const s = toC(xmm, 0);
-      ctx.strokeStyle = `rgba(${C.accentRGB},0.55)`; ctx.lineWidth = 1; ctx.setLineDash([2, 2]);
+      ctx.strokeStyle = "rgba(200,147,90,0.55)"; ctx.lineWidth = 1; ctx.setLineDash([2, 2]);
       ctx.beginPath(); ctx.moveTo(s.x, baseY - 5); ctx.lineTo(s.x, baseY + 6); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = C.accentText; ctx.font = `10.5px ${FONT}`; ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(200,147,90,0.8)"; ctx.font = "7px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
       ctx.fillText(lbl, s.x, baseY + 14);
     });
     ctx.restore();
@@ -7725,9 +7650,9 @@ function ProfileView({ ski, setSki, width, height }) {
       [["tailRockerLen", tk.tail, Math.round(tk.tail)], ["tipRockerLen", L - tk.tip, Math.round(tk.tip)]].forEach(([key, xmm, mm]) => {
         const s = toC(xmm, 0), active = dragging === key || hovered === key;
         ctx.beginPath(); ctx.arc(s.x, baseY, active ? 7.5 : 6, 0, Math.PI * 2);
-        ctx.fillStyle = active ? C.controlHover : (C.contactLine); ctx.fill();
+        ctx.fillStyle = active ? C.controlHover : (C.contactLine || "#e8552a"); ctx.fill();
         ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
-        ctx.fillStyle = C.contactLine; ctx.font = `600 10.5px ${FONT}`;
+        ctx.fillStyle = C.contactLine || "#e8552a"; ctx.font = "bold 8px 'JetBrains Mono', monospace";
         const isTail = key === "tailRockerLen";
         ctx.textAlign = close ? (isTail ? "right" : "left") : "center";
         ctx.fillText(`${mm}mm`, close ? s.x + (isTail ? -9 : 9) : s.x, baseY - 10);
@@ -7735,14 +7660,14 @@ function ProfileView({ ski, setSki, width, height }) {
     }
 
     ctx.fillStyle = C.dimText;
-    ctx.font = `11px ${FONT}`;
-    ctx.textAlign = "left";  ctx.fillText("Tail", padX + 6, baseY - 4);
-    ctx.textAlign = "right"; ctx.fillText(ski.mode === "snowboard" ? "Nose" : "Tip",  padX + plotW - 6, baseY - 4);
+    ctx.font = "9px 'JetBrains Mono', monospace";
+    ctx.textAlign = "left";  ctx.fillText("TAIL", padX + 6, baseY - 4);
+    ctx.textAlign = "right"; ctx.fillText("TIP",  padX + plotW - 6, baseY - 4);
 
     ctx.fillStyle = C.labelDim;
-    ctx.font = `10.5px ${FONT}`;
+    ctx.font = "8px 'JetBrains Mono', monospace";
     ctx.textAlign = "left";
-    ctx.fillText(`Drag the points to set rise and camber.  ${yExagg > 1.05 ? `Heights stretched ${yExagg.toFixed(1)}\u00D7.` : "Heights drawn at true scale."}`, padX + 6, height - 6);
+    ctx.fillText(`drag \u25CF to set tip / tail rise & camber  \u00B7  ${yExagg > 1.05 ? `heights stretched ${yExagg.toFixed(1)}\u00D7 to be readable` : "true scale: heights and length drawn the same"}`, padX + 6, height - 6);
   }, [ski, setSki, width, height, TL, TAIL, TH, TAH, CH, L, hovered, dragging, trueScale]);
 
   const getPos = (e) => { const r = canvasRef.current.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -7781,8 +7706,8 @@ function ProfileView({ ski, setSki, width, height }) {
       onPointerLeave={() => { if (!dragging) setHovered(null); }}
       style={{ width, height, cursor, display: "block", touchAction: "none" }} />
     <button onClick={toggleTrue} title={trueScale ? "Stretch the heights so small rises are easier to see" : "Draw heights at the same scale as the length"}
-      style={{ position: "absolute", right: 8, bottom: 4, padding: "2px 7px", fontSize: 11, fontFamily: FONT, cursor: "pointer", borderRadius: 7,
-        background: trueScale ? C.accentSoft : C.inputBg, color: trueScale ? C.accentText : C.label, border: `1px solid ${trueScale ? C.accentSoft : C.inputBorder}` }}>True scale</button>
+      style={{ position: "absolute", right: 8, bottom: 4, padding: "2px 7px", fontSize: 9, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5, cursor: "pointer", borderRadius: 3,
+        background: trueScale ? C.heading : C.inputBg, color: trueScale ? C.bgDeep : C.label, border: `1px solid ${trueScale ? C.heading : C.inputBorder}` }}>TRUE SCALE</button>
   </div>);
 }
 
@@ -7794,7 +7719,7 @@ function CoreView({ ski, setSki, width, height }) {
   const [dragStart, setDragStart] = useState(null);
   const cp = ski.coreProfile;
 
-  const padL = 46, padR = 32, padT = 24, padB = 38;
+  const padL = 30, padR = 14, padT = 18, padB = 22;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
   const maxThick = 16;
@@ -7847,11 +7772,11 @@ function CoreView({ ski, setSki, width, height }) {
     }
     ctx.strokeStyle = C.snow; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(padL, baseY); ctx.lineTo(padL + plotW, baseY); ctx.stroke();
-    ctx.fillStyle = C.labelDim; ctx.font = `11.5px ${FONT}`;
+    ctx.fillStyle = C.labelDim; ctx.font = "11px 'JetBrains Mono', monospace";
     ctx.textAlign = "right";
     for (let mm = 0; mm <= maxThick; mm += 4) {
       const p = toC2(0, mm);
-      ctx.fillText(`${mm}`, padL - 18, p.y + 3);
+      ctx.fillText(`${mm}`, padL - 4, p.y + 3);
     }
 
     // Vertical CONTACT reference lines — mark where the running edge (and the structural wood core)
@@ -7861,15 +7786,16 @@ function CoreView({ ski, setSki, width, height }) {
     const _wYmm = resolveWaistY(ski);
     const waistPos = tailContactPos + (tipContactPos - tailContactPos) * ((_wYmm - ski.tailLength) / ((ski.length - ski.tipLength) - ski.tailLength));
     const waistDistMM = (pos) => (pos - waistPos) * ski.length;   // signed mm from the waist (+ toward tip, - toward tail)
-    [["Tail contact", tailContactPos], [ski.mode === "snowboard" ? "Nose contact" : "Tip contact", tipContactPos]].forEach(([lbl, pos]) => {
+    [["TAIL CONTACT", tailContactPos], ["TIP CONTACT", tipContactPos]].forEach(([lbl, pos]) => {
       const x = padL + pos * plotW;
-      ctx.strokeStyle = C.contactLine;
+      ctx.strokeStyle = C.contactLine || "rgba(232,85,42,0.55)";
       ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, baseY); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = C.contactLabel || "#f0895c";
-      ctx.font = `600 11.5px ${FONT}`;
-      ctx.textAlign = "center"; ctx.fillText(lbl, x, padT - 7);
+      ctx.font = "bold 11px 'JetBrains Mono', monospace";
+      ctx.save(); ctx.translate(x - 2, padT + 3); ctx.rotate(Math.PI / 2);
+      ctx.textAlign = "left"; ctx.fillText(lbl, 0, 0); ctx.restore();
     });
     // WAIST reference line (boot center) — light bone, so you can align the thickest part of the
     // core to it. Sits between the contacts at the resolved waist position.
@@ -7879,8 +7805,9 @@ function CoreView({ ski, setSki, width, height }) {
       ctx.lineWidth = 1.2; ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, baseY); ctx.stroke();
       ctx.fillStyle = C.waistLabel || "#f3ecdd";
-      ctx.font = `600 11.5px ${FONT}`;
-      ctx.textAlign = "center"; ctx.fillText("Waist", x, padT - 7);
+      ctx.font = "bold 11px 'JetBrains Mono', monospace";
+      ctx.save(); ctx.translate(x - 2, padT + 3); ctx.rotate(Math.PI / 2);
+      ctx.textAlign = "left"; ctx.fillText("WAIST 0", 0, 0); ctx.restore();
     }
 
     // Smooth profile
@@ -7925,7 +7852,7 @@ function CoreView({ ski, setSki, width, height }) {
         ctx.beginPath(); let best = null;
         for (let i = 0; i <= nPts; i++) { const pos = i / nPts, c = coreCrossAt(ski, pos, cc), e = c ? c.t - c.drop : getThickAt(pos), q = toC2(pos, e); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); if (c && (!best || c.drop > best.d)) best = { d: c.drop, q }; }
         ctx.stroke(); ctx.setLineDash([]);
-        if (best && best.d > 0.05) { ctx.fillStyle = C.coreStroke; ctx.font = `11px ${FONT}`; ctx.textAlign = "center"; ctx.fillText("Edge", best.q.x, best.q.y + 13); }
+        if (best && best.d > 0.05) { ctx.fillStyle = C.coreStroke; ctx.font = "10px 'JetBrains Mono', monospace"; ctx.textAlign = "center"; ctx.fillText("EDGE", best.q.x, best.q.y + 13); }
         ctx.restore();
       } }
 
@@ -7936,8 +7863,8 @@ function CoreView({ ski, setSki, width, height }) {
       const r = 3, w = plate.x1 - plate.x0, h = plate.y1 - plate.y0;
       ctx.beginPath(); ctx.moveTo(plate.x0 + r, plate.y0); ctx.lineTo(plate.x1 - r, plate.y0); ctx.quadraticCurveTo(plate.x1, plate.y0, plate.x1, plate.y0 + r); ctx.lineTo(plate.x1, plate.y1 - r); ctx.quadraticCurveTo(plate.x1, plate.y1, plate.x1 - r, plate.y1); ctx.lineTo(plate.x0 + r, plate.y1); ctx.quadraticCurveTo(plate.x0, plate.y1, plate.x0, plate.y1 - r); ctx.lineTo(plate.x0, plate.y0 + r); ctx.quadraticCurveTo(plate.x0, plate.y0, plate.x0 + r, plate.y0); ctx.closePath(); ctx.fill();
       ctx.fillStyle = C.bg; [plate.x0 + 3, plate.x1 - 5].forEach(x => ctx.fillRect(x, plate.y0 + 2, 2, h - 4));
-      ctx.fillStyle = C.blue; ctx.font = `600 11px ${FONT}`; ctx.textAlign = "center";
-      ctx.fillText(`Flat for ${Math.round(fz.len)} mm, ${plate.T.toFixed(1)} mm thick${w > 160 ? ", drag to move" : ""}`, (plate.x0 + plate.x1) / 2, plate.y0 - 5);
+      ctx.fillStyle = C.blue; ctx.font = "bold 10px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
+      ctx.fillText(`FLAT ${Math.round(fz.len)} mm \u00B7 ${plate.T.toFixed(1)} thick${w > 160 ? " \u00B7 drag to move" : ""}`, (plate.x0 + plate.x1) / 2, plate.y0 - 5);
     }
     cps.forEach(cpObj => {
       const isH = hovered === cpObj.id, isD = dragging === cpObj.id;
@@ -7945,13 +7872,13 @@ function CoreView({ ski, setSki, width, height }) {
       if (isH || isD) {
         ctx.beginPath();
         ctx.arc(cpObj.cx, cpObj.cy, r + 4, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${C.accentRGB},0.22)`;
+        ctx.fillStyle = "rgba(200,147,90,0.30)";
         ctx.fill();
       }
       const isContact = !!cpObj.contact;
       const fill = isD ? C.controlActive
         : isH ? C.controlHover
-        : isContact ? (C.contactLine)   // contact taper targets stand out (torch)
+        : isContact ? (C.contactLine || "#e8552a")   // contact taper targets stand out (torch)
         : cpObj.flat ? C.blue
         : C.coreNode;
       if (isContact) {
@@ -7968,21 +7895,22 @@ function CoreView({ ski, setSki, width, height }) {
       ctx.fill();
       ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = C.heading;
-      ctx.font = `11.5px ${FONT}`;
+      ctx.font = "11px 'JetBrains Mono', monospace";
       ctx.textAlign = "center";
       ctx.fillText(`${cp[cpObj.idx].thick.toFixed(1)}`, cpObj.cx, cpObj.cy - 11);
       // distance from the waist (boot center) so you can see where the underfoot thick zone sits
       const dmm = waistDistMM(cp[cpObj.idx].pos);
       ctx.fillStyle = (isH || isD) ? C.waistLabel || "#f3ecdd" : C.labelDim;
-      ctx.font = `${(isH || isD) ? "600 " : ""}10px ${FONT}`;
-      ctx.fillText(`${dmm >= 0 ? "+" : ""}${Math.round(dmm)}`, cpObj.cx, cpObj.cy + 19 > baseY - 3 ? baseY + 13 : cpObj.cy + 19);
+      ctx.font = `${(isH || isD) ? "bold " : ""}10px 'JetBrains Mono', monospace`;
+      ctx.fillText(`${dmm >= 0 ? "+" : ""}${Math.round(dmm)}`, cpObj.cx, cpObj.cy + 19);
     });
 
     ctx.fillStyle = C.dimText;
-    ctx.font = `11.5px ${FONT}`;
-    ctx.textAlign = "center"; ctx.fillText("Tail", padL, baseY + 28); ctx.fillText(ski.mode === "snowboard" ? "Nose" : "Tip", padL + plotW, baseY + 28);
+    ctx.font = "11px 'JetBrains Mono', monospace";
+    ctx.textAlign = "left";  ctx.fillText("TAIL", padL + 3, baseY - 4);
+    ctx.textAlign = "right"; ctx.fillText("TIP",  padL + plotW - 3, baseY - 4);
     ctx.globalAlpha = 0.72;
-    ctx.fillText(width < 520 ? "Double-click the line to add a point" : "Double-click the line to add a point, or a point to remove it", padL + plotW / 2, baseY + 28);
+    ctx.textAlign = "center"; ctx.fillText("double-click the line to add a point \u00B7 double-click a point to remove", padL + plotW / 2, padT - 6);
     ctx.globalAlpha = 1;
   }, [ski, width, height, cp, cps, hovered, dragging, toC2, baseY, plotW, plotH, padL, padT, getThickAt, plate]);
 
@@ -8087,7 +8015,7 @@ function FlexView({ ski, flex, width, height }) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, width, height);
 
-    const padL = 54, padR = 54, padT = 24, padB = 38;
+    const padL = 42, padR = 42, padT = 18, padB = 22;
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
     const st = flex.stations;
@@ -8115,15 +8043,16 @@ function FlexView({ ski, flex, width, height }) {
     // relative to where the running edge / structural core begins and ends.
     const tailContactPos = ski.tailLength / ski.length;
     const tipContactPos = (ski.length - ski.tipLength) / ski.length;
-    [["Tail contact", tailContactPos], [ski.mode === "snowboard" ? "Nose contact" : "Tip contact", tipContactPos]].forEach(([lbl, pos]) => {
+    [["TAIL CONTACT", tailContactPos], ["TIP CONTACT", tipContactPos]].forEach(([lbl, pos]) => {
       const x = padL + pos * plotW;
-      ctx.strokeStyle = C.contactLine;
+      ctx.strokeStyle = C.contactLine || "rgba(232,85,42,0.55)";
       ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.moveTo(x, baseYF - drawH); ctx.lineTo(x, baseYF); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = C.contactLabel || "#f0895c";
-      ctx.font = `600 10.5px ${FONT}`;
-      ctx.textAlign = "center"; ctx.fillText(lbl, x, baseYF - drawH - 7);
+      ctx.font = "bold 8px 'JetBrains Mono', monospace";
+      ctx.save(); ctx.translate(x - 2, baseYF - drawH + 3); ctx.rotate(Math.PI / 2);
+      ctx.textAlign = "left"; ctx.fillText(lbl, 0, 0); ctx.restore();
     });
     // WAIST reference line (boot center) — light bone, matches the core view.
     {
@@ -8133,10 +8062,11 @@ function FlexView({ ski, flex, width, height }) {
       const x = padL + waistPos * plotW;
       ctx.strokeStyle = C.waistLine || "rgba(237,230,216,0.65)";
       ctx.lineWidth = 1.2; ctx.setLineDash([]);
-      ctx.beginPath(); ctx.moveTo(x, baseYF - drawH); ctx.lineTo(x, baseYF); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, baseYF); ctx.stroke();
       ctx.fillStyle = C.waistLabel || "#f3ecdd";
-      ctx.font = `600 10.5px ${FONT}`;
-      ctx.textAlign = "center"; ctx.fillText("Waist", x, baseYF - drawH - 7);
+      ctx.font = "bold 8px 'JetBrains Mono', monospace";
+      ctx.save(); ctx.translate(x - 2, padT + 3); ctx.rotate(Math.PI / 2);
+      ctx.textAlign = "left"; ctx.fillText("WAIST", 0, 0); ctx.restore();
     }
 
     const drawSmoothCurve = (points, fillStyle, strokeStyle, lineWidth, glow) => {
@@ -8172,7 +8102,7 @@ function FlexView({ ski, flex, width, height }) {
     const kPts = st.map(s => toC3(s.pos, s.kCant, maxK));
     drawSmoothCurve(kPts, C.flexFill, C.flexStroke, 2, C.flexGlow);
 
-    ctx.fillStyle = C.flexStroke; ctx.font = `10.5px ${FONT}`;
+    ctx.fillStyle = C.flexStroke; ctx.font = "8px 'JetBrains Mono', monospace";
     ctx.textAlign = "right";
     for (let i = 0; i <= 4; i++) {
       ctx.fillText(`${Math.round(maxK * i / 4)}`, padL - 4, baseYF - (i / 4) * drawH + 3);
@@ -8183,35 +8113,36 @@ function FlexView({ ski, flex, width, height }) {
     }
     ctx.fillStyle = C.flexStroke;
     ctx.save();
-    ctx.translate(14, baseYF - drawH / 2);
+    ctx.translate(10, padT + plotH / 2);
     ctx.rotate(-Math.PI / 2);
-    ctx.textAlign = "center"; ctx.font = `10.5px ${FONT}`;
+    ctx.textAlign = "center"; ctx.font = "8px 'JetBrains Mono', monospace";
     ctx.fillText("N/mm", 0, 0);
     ctx.restore();
     ctx.fillStyle = C.eiStroke;
     ctx.save();
-    ctx.translate(width - 14, baseYF - drawH / 2);
+    ctx.translate(width - 6, padT + plotH / 2);
     ctx.rotate(Math.PI / 2);
     ctx.textAlign = "center";
     ctx.fillText("N\u00B7m\u00B2", 0, 0);
     ctx.restore();
 
-    ctx.fillStyle = C.dimText; ctx.font = `11px ${FONT}`;
-    ctx.textAlign = "left";  ctx.fillText("Tail", padL, baseYF + 15);
-    ctx.textAlign = "right"; ctx.fillText(ski.mode === "snowboard" ? "Nose" : "Tip",  padL + plotW, baseYF + 15);
+    ctx.fillStyle = C.dimText; ctx.font = "9px 'JetBrains Mono', monospace";
+    ctx.textAlign = "left";  ctx.fillText("TAIL", padL + 3, baseYF - 4);
+    ctx.textAlign = "right"; ctx.fillText("TIP",  padL + plotW - 3, baseYF - 4);
 
-    // Which curve reads against which scale
-    const legX = padL + plotW / 2 - 104, legY = baseYF + 15;
-    ctx.fillStyle = C.flexStroke; ctx.fillRect(legX, legY - 4, 12, 2);
-    ctx.fillStyle = C.eiStroke;   ctx.fillRect(legX + 82, legY - 4, 12, 2);
-    ctx.fillStyle = C.dimText; ctx.font = `10.5px ${FONT}`; ctx.textAlign = "left";
-    ctx.fillText("Stiffness", legX + 18, legY); ctx.fillText("Bending stiffness (EI)", legX + 100, legY);
+    ctx.fillStyle = C.flexStroke;
+    ctx.fillRect(padL + 6, padT + plotH - 32, 12, 2);
+    ctx.fillStyle = C.dimText; ctx.font = "8px 'JetBrains Mono', monospace";
+    ctx.textAlign = "left"; ctx.fillText("Stiffness", padL + 22, padT + plotH - 29);
+    ctx.fillStyle = C.eiStroke;
+    ctx.fillRect(padL + 6, padT + plotH - 20, 12, 2);
+    ctx.fillStyle = C.dimText; ctx.fillText("EI", padL + 22, padT + plotH - 17);
 
     const pk = st.reduce((a, b) => b.kCant > a.kCant ? b : a);
     const pp = toC3(pk.pos, pk.kCant, maxK);
     ctx.beginPath(); ctx.arc(pp.x, pp.y, 3, 0, Math.PI * 2);
     ctx.fillStyle = C.flexStroke; ctx.fill();
-    ctx.fillStyle = C.heading; ctx.font = `600 11px ${FONT}`;
+    ctx.fillStyle = C.controlActive; ctx.font = "bold 9px 'JetBrains Mono', monospace";
     ctx.textAlign = "center";
     ctx.fillText(`${Math.round(pk.kCant)}`, pp.x, pp.y - 8);
   }, [ski, flex, width, height]);
@@ -8287,11 +8218,11 @@ function FeedbackModal({ isOpen, onClose, trigger }) {
     width: "100%",
     background: C.inputBg,
     border: `1px solid ${C.inputBorder}`,
-    borderRadius: 7,
+    borderRadius: 4,
     padding: "8px 10px",
     color: C.value,
     fontSize: 13,
-    fontFamily: FONT,
+    fontFamily: "'Segoe UI', sans-serif",
     outline: "none",
     boxSizing: "border-box",
     marginBottom: 12,
@@ -8299,9 +8230,11 @@ function FeedbackModal({ isOpen, onClose, trigger }) {
   const labelStyle = {
     display: "block",
     color: C.label,
-    fontSize: 12.5,
+    fontSize: 11,
     marginBottom: 4,
-    fontFamily: FONT,
+    fontFamily: "'JetBrains Mono', monospace",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
   };
 
   return (
@@ -8311,7 +8244,7 @@ function FeedbackModal({ isOpen, onClose, trigger }) {
       zIndex: 1000, padding: 20,
     }} onClick={onClose}>
       <div style={{
-        background: C.panel, border: `1px solid ${C.panelBorder}`, borderRadius: 7,
+        background: C.panel, border: `1px solid ${C.panelBorder}`, borderRadius: 6,
         padding: "24px 28px", width: "100%", maxWidth: 520, maxHeight: "90vh",
         overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.5)",
       }} onClick={e => e.stopPropagation()}>
@@ -8319,9 +8252,9 @@ function FeedbackModal({ isOpen, onClose, trigger }) {
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
               <div>
-                <div style={{ color: C.heading, fontSize: 12.5, fontFamily: FONT, marginBottom: 4 }}>BLACK CHAPEL STUDIOS</div>
+                <div style={{ color: C.heading, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 2, marginBottom: 4 }}>BLACK CHAPEL STUDIOS</div>
                 <div style={{ color: C.value, fontSize: 20, fontWeight: 600 }}>Send Feedback</div>
-                <div style={{ color: C.labelDim, fontSize: 13, marginTop: 4 }}>This designer is in early beta. Your input shapes what comes next.</div>
+                <div style={{ color: C.labelDim, fontSize: 12, marginTop: 4 }}>This designer is in early beta. Your input shapes what comes next.</div>
               </div>
               <button onClick={onClose} style={{
                 background: "transparent", border: "none", color: C.labelDim,
@@ -8352,10 +8285,10 @@ function FeedbackModal({ isOpen, onClose, trigger }) {
               <label style={labelStyle}>Your Feedback <span style={{ color: C.torch }}>*</span></label>
               <textarea value={form.feedback} onChange={e => handleField("feedback", e.target.value)}
                 placeholder="What's working, what's broken, what's missing?"
-                style={{...inputStyle, minHeight: 100, fontFamily: FONT, resize: "vertical"}}
+                style={{...inputStyle, minHeight: 100, fontFamily: "'Segoe UI', sans-serif", resize: "vertical"}}
                 required />
 
-              <div style={{ background: C.bgDeep, border: `1px solid ${C.panelBorder}`, borderRadius: 7, padding: "12px 14px", marginBottom: 14 }}>
+              <div style={{ background: C.bgDeep, border: `1px solid ${C.panelBorder}`, borderRadius: 4, padding: "12px 14px", marginBottom: 14 }}>
                 <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer", marginBottom: 10 }}>
                   <input type="checkbox" checked={form.interestedPaid}
                     onChange={e => handleField("interestedPaid", e.target.checked)}
@@ -8383,7 +8316,7 @@ function FeedbackModal({ isOpen, onClose, trigger }) {
               </div>
 
               {error && (
-                <div style={{ color: C.torch, fontSize: 13, marginBottom: 12, padding: "8px 10px", background: `${C.torch}14`, border: `1px solid ${C.torch}`, borderRadius: 7 }}>
+                <div style={{ color: C.torch, fontSize: 12, marginBottom: 12, padding: "8px 10px", background: "rgba(216,90,48,0.10)", border: `1px solid ${C.torch}`, borderRadius: 4 }}>
                   {error}
                 </div>
               )}
@@ -8391,13 +8324,13 @@ function FeedbackModal({ isOpen, onClose, trigger }) {
               <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 6 }}>
                 <button type="button" onClick={onClose} style={{
                   background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.label,
-                  padding: "10px 18px", borderRadius: 7, cursor: "pointer", fontSize: 13,
-                  fontFamily: FONT,
+                  padding: "10px 18px", borderRadius: 4, cursor: "pointer", fontSize: 13,
+                  fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5,
                 }}>Cancel</button>
                 <button type="submit" disabled={submitting} style={{
-                  background: C.accent, border: "none", color: C.onAccent,
-                  padding: "10px 22px", borderRadius: 7, cursor: submitting ? "wait" : "pointer", fontSize: 13,
-                  fontWeight: 600, fontFamily: FONT,
+                  background: C.heading, border: "none", color: C.bgDeep,
+                  padding: "10px 22px", borderRadius: 4, cursor: submitting ? "wait" : "pointer", fontSize: 13,
+                  fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5,
                   opacity: submitting ? 0.6 : 1,
                 }}>{submitting ? "Sending..." : "Send Feedback"}</button>
               </div>
@@ -8405,16 +8338,16 @@ function FeedbackModal({ isOpen, onClose, trigger }) {
           </>
         ) : (
           <div style={{ textAlign: "center", padding: "20px 10px" }}>
-            <div style={{ color: C.heading, fontSize: 12.5, fontFamily: FONT, marginBottom: 8 }}>RECEIVED</div>
+            <div style={{ color: C.heading, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 2, marginBottom: 8 }}>RECEIVED</div>
             <div style={{ color: C.value, fontSize: 22, fontWeight: 600, marginBottom: 12, fontFamily: "'Fraunces', Georgia, serif" }}>Thank you.</div>
             <div style={{ color: C.labelDim, fontSize: 14, lineHeight: 1.5, marginBottom: 24 }}>
               Your feedback has been recorded. We read every submission.<br/>
               Worship the work.
             </div>
             <button onClick={onClose} style={{
-              background: C.accent, border: "none", color: C.onAccent,
-              padding: "10px 28px", borderRadius: 7, cursor: "pointer", fontSize: 13,
-              fontWeight: 600, fontFamily: FONT,
+              background: C.heading, border: "none", color: C.bgDeep,
+              padding: "10px 28px", borderRadius: 4, cursor: "pointer", fontSize: 13,
+              fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5,
             }}>{t("btn.close", "Close")}</button>
           </div>
         )}
@@ -8423,55 +8356,50 @@ function FeedbackModal({ isOpen, onClose, trigger }) {
   );
 }
 
-// ══════════════ DESIGN STAGES ══════════════
-// The way through a design, in building order: the icons down the left edge. `views` is what the drawing
-// area shows while you work on that stage (the first one is the one a phone shows).
-const STAGES = [
-  { id: "shape",   label: "Shape",   views: ["plan"],                    icon: "M12 3c3 0 3.6 3 3.2 6-.3 2.2-.3 3.8 0 6 .4 3-.2 6-3.2 6s-3.6-3-3.2-6c.3-2.2.3-3.8 0-6-.4-3 .2-6 3.2-6ZM12 7v10" },
-  { id: "profile", label: "Profile", views: ["profile", "plan"],         icon: "M2.5 10c2.5 4 4 5.5 6 5.5s2-1 3.5-1 1.5 1 3.5 1 3.5-1.5 6-5.5M2.5 19h19" },
-  { id: "core",    label: "Core",    views: ["core", "plan"],            icon: "M2.5 16.5h19M2.5 16.5c4 0 5-7 9.5-7s5.5 7 9.5 7M9 13h.01M15 13h.01" },
-  { id: "layup",   label: "Layup",   views: ["layers", "core"],          icon: "M12 4 3 8.5l9 4.5 9-4.5ZM3 12.5l9 4.5 9-4.5M3 16.5 12 21l9-4.5" },
-  { id: "stance",  label: "Bindings", board: "Stance", views: ["plan"],  icon: "M9 3.5h6a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM10.2 8h.01M13.8 8h.01M10.2 16h.01M13.8 16h.01M10 12h4" },
-  { id: "flex",    label: "Flex",    views: ["flex", "core"],            icon: "M3 8c4 9 14 9 18 0M12 4v7M9.5 8.5 12 11l2.5-2.5M4 19h.01M20 19h.01" },
-  { id: "art",     label: "Artwork", views: ["plan"],                    icon: "M4 5h16v14H4ZM4 15.5l4.5-4.5 4 4 2.5-2.5 5 5M15.5 8.8h.01" },
-  { id: "export",  label: "Export",  views: ["plan", "profile", "core"], icon: "M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 19.5h15" },
+// ══════════════ ACCORDION SECTION (module-level for stable identity) ══════════════
+// Defined at module scope rather than inside App() so React doesn't unmount/remount it on every
+// parent re-render. (When defined inline, every keystroke in any input triggers App to re-render,
+// which creates a fresh AccordionSection function reference, which makes React tear down and
+// rebuild the entire subtree — causing focused inputs to lose focus after each character.)
+// Sidebar navigation model — drives the jump-to chips, per-group collapse, and the search box. The
+// bespoke panel CONTENT stays in the JSX below; this only carries keys, labels and search terms.
+const SIDEBAR_GROUPS = [
+  { id: "g1", num: "1", label: "SET UP", caption: "Start a design or open a saved one, and choose how to view it.", sections: [
+    { key: "gettingStarted", title: "Getting Started", terms: "onboarding help start tutorial guide steps" },
+    { key: "file", title: "File", terms: "save load new open import export bcski download" },
+    { key: "views", title: "Views", terms: "pair single 3d view render preview" },
+  ]},
+  { id: "g2", num: "2", label: "DESIGN", caption: "Shape the ski — dimensions, rocker & camber, core, and layup.", sections: [
+    { key: "presets", title: "Presets", terms: "preset template starting shape example" },
+    { key: "dimensions", title: "Dimensions", terms: "length width waist tip tail nose radius sidecut mm dimensions taper" },
+    { key: "snowboard", title: "Snowboard", terms: "stance setback insert binding board pack", mode: "snowboard" },
+    { key: "sideProfile", title: "Side Profile", terms: "rocker camber tip rise tail rise profile height elevation" },
+    { key: "symmetry", title: "Symmetry", terms: "symmetric mirror tip tail nodes bezier asymmetric" },
+    { key: "bindingMount", title: "Binding Mount", terms: "binding mount stance skwal monoski insert drill pattern boot center flex" },
+    { key: "coreFill", title: "Core", terms: "core inset v-cut vcut fill notch spear swallowtail sidewall" },
+    { key: "layup", title: "Layup / Materials", terms: "layup fiber fabric glass carbon biax triax metal titanal wood core flex stiffness ud stringer epoxy flax" },
+  ]},
+  { id: "g3", num: "3", label: "ARTWORK", caption: "Wrap a topsheet image, preview the pair, and view it in 3D.", sections: [
+    { key: "topsheet", title: "Topsheet Art", terms: "topsheet art image graphic overlay png preview scale rotate" },
+    { key: "baseArt", title: "Base Art", terms: "base graphic sublimated printed base art image underside" },
+  ]},
+  { id: "g4", num: "4", label: "ANALYZE", caption: "Check the flex profile and a materials + cost estimate.", sections: [
+    { key: "flex", title: "Flex", terms: "flex stiffness ei bend rating profile soft stiff" },
+    { key: "materials", title: "Bill of Materials", terms: "bom bill materials cost price estimate mass budget" },
+  ]},
+  { id: "g5", num: "5", label: "EXPORT", caption: "CNC cut files (DXF/SVG/STL) and a branded build card.", sections: [
+    { key: "cncExport", title: "CNC Export", terms: "cnc export dxf svg stl core base cut orientation vertical horizontal" },
+    { key: "cam", title: "CNC G-code (CAM)", terms: "cam gcode g-code toolpath nc centroid avid mill router core profile perimeter feed spindle stepover stepdown machine" },
+    { key: "buildCard", title: "Build Card", terms: "build card spec sheet brand logo png svg summary" },
+  ]},
+  { id: "g6", num: "6", label: "MORE", caption: "Suppliers, external calculators, and a place to send feedback.", sections: [
+    { key: "suppliers", title: "Material Suppliers", terms: "materials suppliers junksupply sandwich tech buy shop store" },
+    { key: "externalTools", title: "External Resources", terms: "external resources tools calculator sooth junk buildskis forum guide link" },
+    { key: "beta", title: "Beta / Feedback", terms: "beta feedback contact bug report" },
+  ]},
 ];
-const stageName = (s, board) => (board && s.board) || s.label;
-
-// Every group of settings: which stage it is on, and the words the "Find a setting" box matches. A group with
-// `help` opens a help page instead. `mode` limits it to skis or snowboards.
-const FIND_INDEX = [
-  { k: "presets", stage: "shape", title: "Starting point", terms: "preset template starting shape example database ghost" },
-  { k: "splitboard", stage: "shape", title: "Board type", terms: "splitboard solid touring split hardware", mode: "snowboard" },
-  { k: "dimensions", stage: "shape", title: "Dimensions", terms: "length width waist tip tail nose mm dimensions taper running edge" },
-  { k: "sidecut", stage: "shape", title: "Sidecut", terms: "radius sidecut waist position single two radii blended reverse transition" },
-  { k: "symmetry", stage: "shape", title: "Tip and tail", terms: "symmetric mirror tip tail nodes bezier asymmetric swallowtail twin directional" },
-  { k: "asym", stage: "shape", title: "Left and right edges", terms: "asymmetric inside outside different radii effective edges" },
-  { k: "sideProfile", stage: "profile", title: "Rocker", terms: "rocker tip rise tail rise profile height early rise takeoff" },
-  { k: "camber", stage: "profile", title: "Camber", terms: "camber reverse zones triple high point setback" },
-  { k: "edges", stage: "core", title: "Steel edges", terms: "edge inset wrap partial serrated wavy bumps extension" },
-  { k: "coreThick", stage: "core", title: "Core thickness", terms: "core thickness taper points flat binding thinner edges cross section" },
-  { k: "sidewalls", stage: "core", title: "Core width and sidewalls", terms: "core inset sidewall abs phenolic material" },
-  { k: "coreEnds", stage: "core", title: "Core ends", terms: "v-cut vcut fill notch spear swallowtail interlock key filler core end extension" },
-  { k: "layup", stage: "layup", title: "Layup", terms: "layup materials fiber fabric glass carbon biax triax metal titanal wood stiffness ud stringer epoxy flax veneer base topsheet recipe strips" },
-  { k: "inserts", stage: "layup", title: "Metal and fabric inserts", terms: "metal titanal carbon insert frame strip reinforcement plate" },
-  { k: "advConst", stage: "layup", title: "Material constants", terms: "modulus density constants advanced stiffness e mpa" },
-  { k: "snowboard", stage: "stance", title: "Stance and inserts", terms: "stance setback insert binding pack 2x4 4x4 channel rows", mode: "snowboard" },
-  { k: "bindingMount", stage: "stance", title: "Binding mount", terms: "binding mount stance skwal monoski insert drill pattern boot center" },
-  { k: "flex", stage: "flex", title: "Flex", terms: "flex stiffness ei bend rating torsion soft stiff" },
-  { k: "calibrate", stage: "flex", title: "Match a test bend", terms: "calibrate test bend load span deflection cantilever" },
-  { k: "designStudy", stage: "flex", title: "Compare designs", terms: "design study variants compare report" },
-  { k: "topsheet", stage: "art", title: "Topsheet", terms: "topsheet art image graphic overlay png preview scale rotate template print" },
-  { k: "baseArt", stage: "art", title: "Base", terms: "base graphic sublimated printed base art image underside" },
-  { k: "printExport", stage: "export", title: "Print at full size", terms: "print templates tiled a4 letter jig paper" },
-  { k: "cncExport", stage: "export", title: "Cut files", terms: "cnc export dxf svg stl step core base cut orientation vertical horizontal alignment dowel mold rib" },
-  { k: "cam", stage: "export", title: "CNC toolpaths (CAM)", terms: "cam gcode g-code toolpath nc centroid avid mill router core profile perimeter feed spindle machine slats mold drag knife base sheet rabbet alignment" },
-  { k: "buildCard", stage: "export", title: "Build card", terms: "build card spec sheet brand logo png svg packet summary" },
-  { k: "materials", stage: "export", title: "Materials and cost", terms: "bom bill materials cost price estimate mass budget weight" },
-  { help: "start", title: "Getting started", terms: "onboarding help start tutorial guide steps matching a published ski" },
-  { help: "links", title: "Suppliers and resources", terms: "suppliers junksupply sandwich tech buy shop external resources calculator sooth buildskis forum link" },
-  { help: "feedback", title: "Send feedback", terms: "beta feedback contact bug report" },
-];
+const SECTION_META = {};
+SIDEBAR_GROUPS.forEach(g => g.sections.forEach(s => { SECTION_META[s.key] = { ...s, group: g.id }; }));
 
 // Material suppliers, ordered nearest-first from the browser's IANA timezone — no geolocation prompt,
 // no IP lookup, no network call. Americas → the US supplier first; everywhere else → the EU supplier.
@@ -8485,157 +8413,112 @@ const SUPPLIERS = [
 ];
 const ORDERED_SUPPLIERS = [...SUPPLIERS].sort((a, b) => (a.region === USER_REGION ? 0 : 1) - (b.region === USER_REGION ? 0 : 1));
 
-// ══════════════ PANEL PIECES ══════════════
-// Defined at module scope rather than inside App() so React doesn't unmount and remount them on every render,
-// which would make a focused input lose its place after each character.
-
-// Places a bubble beside the thing it explains and opens it on hover, keyboard focus or a tap. It stays open
-// while the pointer is on the bubble itself, so a long one can be scrolled.
-function usePop(w) {
-  const ref = useRef(null), timer = useRef(0);
-  const [pos, setPos] = useState(null);
-  const show = () => {
-    clearTimeout(timer.current);
-    const r = ref.current.getBoundingClientRect(), panel = ref.current.closest(".panel"), side = panel ? panel.getBoundingClientRect().right + 8 : Infinity;
-    // Beside the settings, over the drawing, where there is room: the boxes it explains stay in view.
-    if (side + w < window.innerWidth - 12) { const top = Math.max(12, Math.min(r.top - 10, window.innerHeight - 280)); setPos({ left: side, top, maxHeight: window.innerHeight - top - 12 }); return; }
-    const x = Math.max(12, Math.min(window.innerWidth - w - 12, r.left - 20));
-    const below = window.innerHeight - r.bottom > Math.min(320, window.innerHeight / 2);
-    setPos(below ? { left: x, top: r.bottom + 6, maxHeight: window.innerHeight - r.bottom - 18 } : { left: x, bottom: window.innerHeight - r.top + 6, maxHeight: r.top - 18 });
-  };
-  const hide = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setPos(null), 260); };
-  useEffect(() => () => clearTimeout(timer.current), []);
-  return { ref, pos, on: { onMouseEnter: show, onMouseLeave: hide, onFocus: show, onBlur: hide, onKeyDown: e => { if (e.key === "Escape") setPos(null); } } };
-}
-
-// The "i" and its bubble.
-function InfoBubble({ children, about, setHost }) {
-  const { ref, pos, on } = usePop(300);
+function AccordionSection({ isOpen, onToggle, title, accent, children }) {
   return (
-    <span className="tipwrap" {...on}>
-      <button type="button" ref={ref} className="info" aria-label={about ? "About " + about : "Help"} aria-expanded={!!pos}><i aria-hidden="true">i</i></button>
-      <span className="pop" ref={setHost} role="tooltip" style={pos || { display: "none" }}>{children}</span>
-    </span>
-  );
-}
-
-// An explanation. It is written next to the setting it explains and shown in the bubble behind the "i" on the
-// group's title line, so the panel itself holds only settings. Something a builder must not miss (a problem, a
-// limit that was hit) stays on the panel as a <p className="note"> instead.
-const TipSlot = createContext(null);
-function Tip({ children }) {
-  const host = useContext(TipSlot);
-  return host ? createPortal(<span className="tip">{children}</span>, host) : null;
-}
-
-// A bordered block of settings with its own "i" in the corner, for the CAM steps. No "i" shows when it holds no Tip.
-function Card({ children, ...rest }) {
-  const [host, setHost] = useState(null);
-  return (
-    <div className="card" {...rest}>
-      <InfoBubble setHost={setHost} />
-      <TipSlot.Provider value={host}>{children}</TipSlot.Provider>
-    </div>
-  );
-}
-
-const Chevron = () => <svg className="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3 7.5 6l-3 3" /></svg>;
-
-// One titled group of settings that folds away and remembers it. App provides which are open.
-const GroupState = createContext({ open: {}, toggle: () => {} });
-function Group({ k, title, accent, isOpen, onToggle, children }) {
-  const st = useContext(GroupState);
-  const [host, setHost] = useState(null);
-  const open = isOpen != null ? isOpen : !!st.open[k];
-  return (
-    <section className={"group" + (open ? " open" : "")} data-group={k}>
-      <div className="gh">
-        <h3><button type="button" aria-expanded={open} onClick={onToggle || (() => st.toggle(k))}><Chevron />{title}</button></h3>
-        {open && <InfoBubble about={typeof title === "string" ? title : undefined} setHost={setHost} />}
-        <span className="fill" />
-        {accent}
+    <div style={{ borderBottom: `1px solid ${C.panelBorder}`, borderLeft: `2px solid ${isOpen ? C.heading : "transparent"}`, background: isOpen ? "rgba(200,147,90,0.028)" : "transparent" }}>
+      <div style={{
+        display: "flex", alignItems: "center", width: "100%",
+        // Open panels keep their title pinned just below the sticky top bar while their (often long)
+        // content scrolls, so you always know which section you're in. Bounded by the panel, so the
+        // next open panel pushes it away.
+        position: isOpen ? "sticky" : "static", top: "var(--sb-bar-h, 66px)", zIndex: 4, background: C.panel,
+      }}>
+        {/* Title button takes the available space so its click target is the whole left area. */}
+        <button
+          onClick={onToggle}
+          style={{
+            flex: 1, minWidth: 0, padding: "9px 6px 9px 12px", background: "transparent", border: "none",
+            display: "flex", alignItems: "center", cursor: "pointer", textAlign: "left",
+          }}
+        >
+          <span style={{
+            color: C.heading, fontSize: 11, fontFamily: "'JetBrains Mono', monospace",
+            fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase",
+            whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+          }}>{title}</span>
+        </button>
+        {/* Accent (info bubble / status chip) sits just left of the triangle, not affecting its position. */}
+        {accent && <span style={{ display: "inline-flex", alignItems: "center", marginRight: 8, flexShrink: 0 }}>{accent}</span>}
+        {/* Triangle is always the last item → always flush right, identical on every row. */}
+        <button
+          onClick={onToggle}
+          aria-label={isOpen ? "Collapse" : "Expand"}
+          style={{
+            background: "transparent", border: "none", cursor: "pointer", padding: "9px 12px 9px 0",
+            color: C.heading, fontSize: 16, fontFamily: "monospace", lineHeight: 1, flexShrink: 0,
+          }}>
+          {isOpen ? "\u25BC" : "\u25B6"}
+        </button>
       </div>
-      {open && <TipSlot.Provider value={host}>{children}</TipSlot.Provider>}
-    </section>
-  );
-}
-
-// One setting: its name on the left, its control on the right.
-function Row({ label, children, wide, title }) {
-  return <label className={"row" + (wide ? " wide" : "")} title={title}><span className="lb">{label}</span><span className="ctl">{children}</span></label>;
-}
-function Num({ label, unit, title, ...rest }) {
-  return <Row label={label} title={title}><span className="len"><NumberInput {...rest} /><span className="unit">{unit}</span></span></Row>;
-}
-// A choice between a few things. `options` is [[value, label, title?], ...].
-function Seg({ value, options, onChange, wide, label }) {
-  return (
-    <span className={"seg" + (wide ? " wide" : "")} role="group" aria-label={label}>
-      {options.map(([v, l, tt]) => <button key={String(v)} type="button" title={tt} className={v === value ? "on" : ""} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>)}
-    </span>
-  );
-}
-function Choice({ label, ...rest }) {
-  return <div className="row wide"><span className="lb">{label}</span><Seg wide label={label} {...rest} /></div>;
-}
-function Switch({ label, checked, onChange, disabled, title }) {
-  return <label className="row switch" title={title}><span className="lb">{label}</span><input type="checkbox" checked={!!checked} disabled={disabled} onChange={e => onChange(e.target.checked)} /></label>;
-}
-function Menu({ label, children, keep, className, title }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const off = e => { if (e.type === "keydown" ? e.key === "Escape" : ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    window.addEventListener("pointerdown", off); window.addEventListener("keydown", off);
-    return () => { window.removeEventListener("pointerdown", off); window.removeEventListener("keydown", off); };
-  }, [open]);
-  return (
-    <div className={"menuwrap " + (className || "")} ref={ref}>
-      <button type="button" className="btn" title={title} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>{label}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3" /></svg></button>
-      {open && <div className="menu" role="menu" onClick={() => { if (!keep) setOpen(false); }}>{children}</div>}
-    </div>
-  );
-}
-function Dialog({ title, onClose, children, width }) {
-  useEffect(() => {
-    const onKey = e => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={title} style={width ? { maxWidth: width } : undefined}>
-        <header><h2>{title}</h2><button type="button" className="btn small" onClick={onClose}>Close</button></header>
-        <div className="content">{children}</div>
-      </div>
-    </div>
-  );
-}
-// "Find a setting": a short list of matches; picking one goes to its stage and opens it.
-function FindSetting({ board, onPick }) {
-  const [q, setQ] = useState(""), [open, setOpen] = useState(false);
-  const ql = q.trim().toLowerCase();
-  const hits = !ql ? [] : FIND_INDEX.filter(s => (!s.mode || (s.mode === "snowboard") === board) && ql.split(/\s+/).every(w => (s.title + " " + s.terms).toLowerCase().includes(w))).slice(0, 8);
-  const pick = s => { setQ(""); setOpen(false); onPick(s); };
-  return (
-    <div className="find" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-      <input type="text" value={q} placeholder="Find a setting" aria-label="Find a setting" onFocus={() => setOpen(true)}
-        onChange={e => { setQ(e.target.value); setOpen(true); }}
-        onKeyDown={e => { if (e.key === "Enter" && hits[0]) pick(hits[0]); if (e.key === "Escape") { setQ(""); e.target.blur(); } }} />
-      {open && ql && (
-        <div className="menu" role="listbox">
-          {hits.map(s => <button key={s.title} type="button" onClick={() => pick(s)}>{s.title}<small>{s.help ? "Help" : stageName(STAGES.find(x => x.id === s.stage), board)}</small></button>)}
-          {!hits.length && <div className="mh">Nothing matches "{q}".</div>}
+      {isOpen && (
+        <div style={{ padding: "2px 12px 10px" }}>
+          {children}
         </div>
       )}
     </div>
   );
 }
 
+// ══════════════ INFO BUBBLE ══════════════
+// A small "i" icon that reveals a tooltip on hover (or tap on touch). The tooltip is rendered as a
+// FIXED-position layer anchored to the button's on-screen rect, so it floats OVER the main view and
+// is never clipped by the sidebar's overflow (a plain absolute tooltip gets cropped by the scrolling
+// sidebar; a high z-index alone can't fix that because clipping happens before stacking).
+function InfoBubble({ C, children, width = 250 }) {
+  const [open, setOpen] = useState(false);
+  const btnRef = useRef(null);
+  const [pos, setPos] = useState(null);
+
+  const place = useCallback(() => {
+    const el = btnRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const margin = 8;
+    // Prefer opening to the right of the icon; flip left if it would overflow the viewport.
+    let left = r.right + 6;
+    if (left + width + margin > window.innerWidth) left = r.left - width - 6;
+    if (left < margin) left = margin;
+    let top = r.top;
+    // Keep within the viewport vertically (tooltip is short, but guard the bottom).
+    const maxTop = window.innerHeight - 160;
+    if (top > maxTop) top = Math.max(margin, maxTop);
+    setPos({ top, left });
+  }, [width]);
+
+  const show = useCallback(() => { place(); setOpen(true); }, [place]);
+  const hide = useCallback(() => setOpen(false), []);
+
+  return (
+    <span style={{ display: "inline-flex" }}
+      onMouseEnter={show} onMouseLeave={hide}>
+      <button
+        ref={btnRef}
+        onClick={() => (open ? hide() : show())}
+        aria-label="Help"
+        style={{
+          width: 16, height: 16, borderRadius: "50%", border: `1px solid ${C.labelDim}`,
+          background: open ? C.heading : "transparent", color: open ? C.bgDeep : C.labelDim,
+          fontSize: 10, fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, lineHeight: 1,
+          cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0,
+        }}>i</button>
+      {open && pos && (
+        <div style={{
+          position: "fixed", top: pos.top, left: pos.left, zIndex: 9999, width,
+          background: C.panel || "#1c1916", border: `1px solid ${C.panelBorder || "#37322c"}`,
+          borderRadius: 5, padding: "9px 11px", boxShadow: "0 10px 30px rgba(0,0,0,0.6)",
+          color: C.value, fontSize: 11.5, lineHeight: 1.5, fontFamily: "'Inter', system-ui, sans-serif",
+          textTransform: "none", letterSpacing: 0, fontWeight: 400, pointerEvents: "none",
+        }}>
+          {children}
+        </div>
+      )}
+    </span>
+  );
+}
+
 // ══════════════ SIDECUT SHAPE FIELD ══════════════
 // Single radius / Two radii / Blended. Shown for every design (including asymmetric sidecuts).
-function SidecutShapeField({ ski, setSki }) {
+function SidecutShapeField({ ski, setSki, C }) {
   const shape = sidecutShapeOf(ski);
   const derived = computeDerived(ski);
   // Switching shape keeps the waist where it is now: leaving "single" stores the arc's waist as the user value.
@@ -8645,31 +8528,50 @@ function SidecutShapeField({ ski, setSki }) {
     const wp = s.waistFullLength ? wY / s.length : (wY - tC) / (pC - tC);
     return { ...s, sidecutShape: m, waistPosition: Math.round(wp * 1000) / 1000 };
   });
+  const shapeBtn = (m, lbl) => (
+    <button key={m} onClick={() => setShape(m)}
+      style={{ flex: 1, padding: "4px 4px", fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.3,
+        background: shape === m ? C.heading : "transparent", color: shape === m ? C.bgDeep : C.labelDim,
+        border: `1px solid ${shape === m ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer", textTransform: "uppercase" }}>
+      {lbl}
+    </button>
+  );
+  const note = { color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", lineHeight: 1.4, marginTop: 3 };
   return (
-    <div data-wn="sidecut">
-      <Choice label="Shape" value={shape} options={[["single", "One radius"], ["dual", "Two radii"], ["blended", "Blended"]]} onChange={setShape} />
-      <Tip>One radius is a single circular arc, and the arc decides where the waist sits. Two radii puts an arc on each side of the waist, so you choose the waist position. Blended is the original smooth curve, not a true arc: its radius is an estimate. Older designs open as Blended.</Tip>
-      {shape !== "blended" && <Num label="Ease into the contacts" unit="mm" value={sidecutBlendOf(ski)} min={0} max={300} step={5}
-        onCommit={v => setSki(s => ({ ...s, sidecutBlend: Math.max(0, Math.min(300, Math.round(v * 10) / 10)) }))} />}
-      {shape !== "blended" && <Tip>Ease into the contacts is how far before each contact point the edge starts to straighten, so it flows smoothly into the tip and tail. With 0 the arc meets them at a slight angle. The radius shown is the arc's own and doesn't count these stretches.</Tip>}
-      {shape === "single" && derived.waistSplit > 0.5 && <p className="note">The two edges have different shapes, so their narrowest points are {derived.waistSplit.toFixed(1)} mm apart. The waist line is drawn midway.</p>}
+    <div data-wn="sidecut" style={{ marginBottom: 7 }}>
+      <div style={{ color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5, marginBottom: 3 }}>Sidecut shape</div>
+      <div style={{ display: "flex", gap: 3 }}>{shapeBtn("single", "Single radius")}{shapeBtn("dual", "Two radii")}{shapeBtn("blended", "Blended")}</div>
+      <div style={{ ...note, marginBottom: 8 }}>
+        {shape === "single" ? "One circular arc on both sides of the waist, with a short transition before each contact so the edge runs straight along the ski where it meets the tip and tail. The waist position is worked out from the arc."
+          : shape === "dual" ? "A circular arc on each side of the waist, so you choose where the waist goes. The front and back each get their own radius. Same short transition before each contact."
+          : "The original smooth curve. It isn't a circular arc: the outer half of each side bulges slightly outward. The radius below is an estimate from the usual shortcut formula (from the tip, waist and tail widths and the running edge). Designs saved before this option existed open with this setting."}
+      </div>
+      {shape !== "blended" && (
+        <div style={{ marginTop: -2, marginBottom: 8 }}>
+          <div style={{ color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5, marginBottom: 3 }}>Transition before each contact (mm)</div>
+          <NumberInput value={sidecutBlendOf(ski)} min={0} max={300} step={5}
+            onCommit={v => setSki(s => ({ ...s, sidecutBlend: Math.max(0, Math.min(300, Math.round(v * 10) / 10)) }))}
+            style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 5, padding: "7px 10px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} />
+          <div style={{ ...note }}>How far before each contact point the edge starts easing out of the arc, so it runs straight along the ski at the contact and flows smoothly into the tip and tail. The contact point is then the widest point. 0 = no transition: the arc meets the tip and tail at a slight angle. The sidecut radius shown is the arc's, not counting these short transitions.</div>
+        </div>)}
+      {shape === "single" && derived.waistSplit > 0.5 && <div style={{ ...note, marginTop: -4, marginBottom: 8 }}>The two edges are shaped differently, so each edge's narrowest point sits in a slightly different spot ({derived.waistSplit.toFixed(1)} mm apart). The waist line is drawn midway.</div>}
     </div>
   );
 }
 
 // ══════════════ SIDECUT RADIUS FIELD ══════════════
 // Two-way sidecut radius (m). Displays the live derived radius and, when you type one, solves back
-// for it. The "adjusts" selector chooses the FREE VARIABLE that flexes to hit the radius:
+// for it. The "R adjusts" selector chooses the FREE VARIABLE that flexes to hit the radius:
 //   • Waist  — hold contacts, move the waist width (design-from-scratch feel; original behavior).
 //   • Tip/Tail — hold ALL widths (incl. waist), move the contact span via tip/tail lengths. This is
 //     the one for MATCHING A SPEC SHEET: enter the published length + widths + radius and they all
 //     stay, with the contacts settling where they must. Choice persists in the save (ski.radiusTarget).
-function SidecutRadiusField({ ski, setSki, WAIST_MIN, WAIST_MAX }) {
+function SidecutRadiusField({ ski, setSki, C, WAIST_MIN, WAIST_MAX }) {
   const derived = computeDerived(ski);
   const liveR = isFinite(derived.sidecutRadius) ? derived.sidecutRadius : null;
   const target = ski.radiusTarget || "waist";
-  const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
+  const [editing, setEditing] = useState(false);
   const isRev = liveR != null && liveR < 0;   // reverse sidecut: the box shows the size of the radius, labeled reverse
   const shown = editing ? text : (liveR != null ? Math.abs(liveR).toFixed(1) : "flat");
 
@@ -8697,26 +8599,56 @@ function SidecutRadiusField({ ski, setSki, WAIST_MIN, WAIST_MAX }) {
 
   const setTarget = (t) => setSki(s => ({ ...s, radiusTarget: t }));
   const shape = sidecutShapeOf(ski);
+  const note = { color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", lineHeight: 1.4, marginTop: 3 };
+  const segBtn = (t, lbl) => (
+    <button onClick={() => setTarget(t)}
+      style={{ flex: 1, padding: "3px 4px", fontSize: 9, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.3,
+        background: target === t ? C.heading : "transparent", color: target === t ? C.bgDeep : C.labelDim,
+        border: `1px solid ${target === t ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer", textTransform: "uppercase" }}>
+      {lbl}
+    </button>
+  );
+
   return (
-    <>
-      <Row label={isRev ? "Radius, reverse" : "Radius"}><span className="len"><input
+    <div style={{ marginBottom: 7 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
+        <span style={{ color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Sidecut R (m){isRev ? " · reverse" : ""}{shape === "dual" ? " · shortcut formula" : ""}</span>
+        <span style={{ display: "flex", gap: 3, alignItems: "center" }}>
+          <span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>adjusts</span>
+          {segBtn("waist", "Waist")}
+          {segBtn("tiptail", "Tip/Tail")}
+        </span>
+      </div>
+      <input
         type="number" min={4} max={60} step={0.5}
         value={shown === "flat" ? "" : shown}
         placeholder={shown === "flat" ? "flat" : undefined}
-        onFocus={() => { setEditing(true); setText(liveR != null ? Math.abs(liveR).toFixed(1) : ""); }}
+        onFocus={e => { setEditing(true); setText(liveR != null ? Math.abs(liveR).toFixed(1) : ""); e.target.style.borderColor = C.inputFocus; }}
         onChange={e => setText(e.target.value)}
-        onBlur={e => commit(e.target.value)}
+        onBlur={e => { commit(e.target.value); e.target.style.borderColor = C.inputBorder; }}
         onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
-      /><span className="unit">m</span></span></Row>
-      <Choice label="Typing a radius changes the" value={target} options={[["waist", "Waist width"], ["tiptail", "Tip and tail length"]]} onChange={setTarget} />
-      <Tip>To match a published ski, enter its length and widths, choose Tip and tail length, then type its radius: all the numbers hold. Choose Waist width when you're designing from scratch.</Tip>
-      {derived.asymmetric && <p className="note">Front <b>{fmtR(derived.frontRadius)}</b>, back <b>{fmtR(derived.backRadius)}</b></p>}
-      {derived.asymmetric && shape === "blended" && <Tip>With the waist off center, the front and the back turn at different radii.</Tip>}
-      {shape === "dual" && <Tip>Front and back are the actual radii of the two arcs. The box above uses the usual shortcut formula, from the tip, waist and tail widths and the running edge.</Tip>}
-      {isRev && <p className="note">Reverse sidecut: the waist is wider than the tip and tail, so the edges bow outward by this radius.</p>}
-      {shape === "single" && !derived.apexOK && <p className="note warn">One arc can't fit. The waist has to be narrower than both the tip and the tail, or wider than both. For now each side of the waist gets its own arc, and the radius is the usual shortcut formula.</p>}
-      {derived.widestMismatch && <p className="note warn">A point on the tip or tail curve sits outside the contact, so the ski is wider than the width you entered. The outline shows the real shape.</p>}
-    </>
+        style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 9px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }}
+      />
+      {derived.asymmetric && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+          <span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.3 }}>
+            front / back R
+          </span>
+          <span style={{ color: C.contactLabel || "#f0895c", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fontWeight: 600 }}>
+            {fmtR(derived.frontRadius)} / {fmtR(derived.backRadius)}
+          </span>
+        </div>
+      )}
+      {derived.asymmetric && shape === "blended" && (
+        <div style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", lineHeight: 1.4, marginTop: 2 }}>
+          Waist off-center → each side turns at a different radius (highlighted on the plan view).
+        </div>
+      )}
+      {shape === "dual" && <div style={note}>Front and back are the actual radii of the two arcs. The number in the box is the usual shortcut formula (from the tip, waist and tail widths and the running edge), and typing a radius there adjusts the design to match that formula.</div>}
+      {isRev && <div style={note}>Reverse sidecut: the waist is wider than the tip and the tail, so the edges bow out and the ski is widest underfoot. The radius is the size of that outward curve. Type a radius to adjust it; it stays a reverse sidecut.</div>}
+      {shape === "single" && !derived.apexOK && <div style={{ ...note, color: C.amber }}>One arc can't fit: the waist has to be narrower than both the tip and the tail (a normal sidecut) or wider than both (a reverse sidecut). Yours is in between, so the app draws a separate arc on each side of your waist position. The radius box shows the usual shortcut formula (from the tip, waist and tail widths and the running edge).</div>}
+      {derived.widestMismatch && <div style={{ ...note, color: C.amber }}>The tip or tail curve reaches wider than the width you entered (a point on the curve sits outside the contact), so the ski's widest point is wider than that number. The outline shows the real shape.</div>}
+    </div>
   );
 }
 
@@ -8724,7 +8656,7 @@ function SidecutRadiusField({ ski, setSki, WAIST_MIN, WAIST_MAX }) {
 // Editable running (contact-to-contact) edge in mm. Typing a value splits the change across tip &
 // tail lengths (keeping their ratio) so the contact points move to give that running edge, then
 // re-syncs the core contact nodes. Displays live and mirrors any other dimension change.
-function RunningEdgeField({ ski, setSki }) {
+function RunningEdgeField({ ski, setSki, C }) {
   const liveEE = ski.length - ski.tipLength - ski.tailLength;
   const [text, setText] = useState("");
   const [editing, setEditing] = useState(false);
@@ -8743,15 +8675,22 @@ function RunningEdgeField({ ski, setSki }) {
       return next;
     });
   };
+
   return (
-    <Row label="Running edge"><span className="len"><input
-      type="number" min={200} max={2000} step={5}
-      value={shown}
-      onFocus={() => { setEditing(true); setText(String(Math.round(liveEE))); }}
-      onChange={e => setText(e.target.value)}
-      onBlur={e => commit(e.target.value)}
-      onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
-    /><span className="unit">mm</span></span></Row>
+    <div style={{ marginBottom: 7 }}>
+      <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>
+        Running Edge (mm)
+      </div>
+      <input
+        type="number" min={200} max={2000} step={5}
+        value={shown}
+        onFocus={e => { setEditing(true); setText(String(Math.round(liveEE))); e.target.style.borderColor = C.inputFocus; }}
+        onChange={e => setText(e.target.value)}
+        onBlur={e => { commit(e.target.value); e.target.style.borderColor = C.inputBorder; }}
+        onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
+        style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 9px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }}
+      />
+    </div>
   );
 }
 
@@ -8764,7 +8703,7 @@ function RunningEdgeField({ ski, setSki }) {
 //     moves ONLY the rocker takeoff (the side-profile lift point); the contacts, widths, and sidecut
 //     radius are untouched. This lets you match a published rocker % AND a published radius at once —
 //     which is impossible when they're linked, because on a real ski those are different locations.
-function RockerProfileField({ ski, setSki }) {
+function RockerProfileField({ ski, setSki, C }) {
   const linked = ski.rockerLinked !== false;
   const live = linked ? rockerPercents(ski) : rockerProfilePercents(ski);
   const tk = rockerTakeoffLens(ski);
@@ -8813,22 +8752,53 @@ function RockerProfileField({ ski, setSki }) {
     // Re-linking: snap takeoff back to the contacts.
     return { ...s, rockerLinked: true, tipRockerLen: s.tipLength, tailRockerLen: s.tailLength };
   });
-  const unit = linked ? "%" : "mm";
-  const cell = (which, label, value, setText) => (
-    <Row label={label}><span className="len"><input type="number" min={0} max={linked ? 45 : 900} step={1} value={value}
-      onFocus={() => { setEditing(which); setText(linked ? live[which].toFixed(0) : String(liveMm[which])); }}
-      onChange={e => setText(e.target.value)}
-      onBlur={e => commit(which, e.target.value)}
-      onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }} /><span className="unit">{unit}</span></span></Row>
-  );
+
+  const cellStyle = { flex: 1, minWidth: 0 };
+  const inputStyle = { width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 6px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box", textAlign: "center" };
+  const subLabel = { color: C.labelDim, fontSize: 10.5, textAlign: "center", marginTop: 2, fontFamily: "'JetBrains Mono', monospace" };
+
   return (
-    <>
-      <Switch label="Early rise" checked={!linked} onChange={toggleLink} />
-      <Tip>With early rise off, the rocker starts at the contact points, so changing it moves the contacts and the sidecut radius. Turn it on to lift the tip and tail earlier without moving either: then you can match a published rocker and a published radius at once.</Tip>
-      {cell("tip", "Tip rocker", tipShown, setTipT)}
-      {cell("tail", "Tail rocker", tailShown, setTailT)}
-      <p className="note">Camber between them: <b>{linked ? camberShown.toFixed(0) + "%" : camberShown + " mm"}</b>{linked ? " of the length." : `. Tip ${live.tip.toFixed(0)}%, tail ${live.tail.toFixed(0)}% of the length.`}</p>
-    </>
+    <div style={{ marginBottom: 7 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
+        <span style={{ color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>
+          {linked ? "Rocker Profile (% of length)" : "Early Rise (mm from ends)"}
+        </span>
+        <button onClick={toggleLink} title={linked ? "Early Rise is OFF: the rocker takeoff is locked to the contact points. Tap to turn it ON and set where the tip/tail lifts on its own, in mm." : "Early Rise is ON: the lift point is independent of the contacts and camber. Tap to turn it OFF (relink to the contacts)."}
+          style={{ background: linked ? C.inputBg : (C.contactLine || "#e8552a"), border: `1px solid ${linked ? C.inputBorder : (C.contactLine || "#e8552a")}`, borderRadius: 4, padding: "3px 10px", color: linked ? C.label : "#fff", fontSize: 9.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5, cursor: "pointer", textTransform: "uppercase" }}>
+          {linked ? "Early Rise: Off" : "⚡ Early Rise: On"}
+        </button>
+      </div>
+      <div style={{ display: "flex", gap: 5 }}>
+        <div style={cellStyle}>
+          <input type="number" min={0} max={linked ? 45 : 900} step={1} value={tipShown}
+            onFocus={e => { setEditing('tip'); setTipT(linked ? live.tip.toFixed(0) : String(liveMm.tip)); e.target.style.borderColor = C.inputFocus; }}
+            onChange={e => setTipT(e.target.value)}
+            onBlur={e => { commit('tip', e.target.value); e.target.style.borderColor = C.inputBorder; }}
+            onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
+            style={inputStyle} />
+          <div style={subLabel}>TIP {linked ? "%" : "mm"}</div>
+        </div>
+        <div style={cellStyle}>
+          <input type="number" value={linked ? camberShown.toFixed(0) : camberShown} disabled readOnly
+            style={{ ...inputStyle, color: C.labelDim, cursor: "default", opacity: 0.8 }} />
+          <div style={subLabel}>CAMBER {linked ? "%" : "mm"}</div>
+        </div>
+        <div style={cellStyle}>
+          <input type="number" min={0} max={linked ? 45 : 900} step={1} value={tailShown}
+            onFocus={e => { setEditing('tail'); setTailT(linked ? live.tail.toFixed(0) : String(liveMm.tail)); e.target.style.borderColor = C.inputFocus; }}
+            onChange={e => setTailT(e.target.value)}
+            onBlur={e => { commit('tail', e.target.value); e.target.style.borderColor = C.inputBorder; }}
+            onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
+            style={inputStyle} />
+          <div style={subLabel}>TAIL {linked ? "%" : "mm"}</div>
+        </div>
+      </div>
+      <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 4, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+        {linked
+          ? "Linked: % sets tip/tail length (moves the contacts + radius). Tap Early Rise to lift the tip/tail before the contact, independent of the outline and camber."
+          : `Early Rise: mm from each end to where the base lifts off (the takeoff dots in the side profile). Contacts, radius, and camber stay put. ≈ ${live.tip.toFixed(0)}% tip / ${live.tail.toFixed(0)}% tail of length.`}
+      </div>
+    </div>
   );
 }
 
@@ -8924,7 +8894,7 @@ function Ski3DModal({ ski, topsheet, baseArt, pairView, onClose }) {
       const mount = mountRef.current;
       const W = mount.clientWidth, H = mount.clientHeight;
       scene = new THREE.Scene();
-      scene.background = _THEME === "light" ? makeGradientTex(THREE, "#ffffff", "#e3e7ec") : makeGradientTex(THREE, "#2a3037", "#14171b");
+      scene.background = _THEME === "light" ? makeGradientTex(THREE, "#f7f3ec", "#d6cdbf") : makeGradientTex(THREE, "#26221c", "#0b0a08");
       camera = new THREE.PerspectiveCamera(42, W / H, 0.05, 1000);
       renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -9091,25 +9061,25 @@ function Ski3DModal({ ski, topsheet, baseArt, pairView, onClose }) {
   }, [ski, topsheet, baseArt, pairView]);
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: _THEME === "light" ? "rgba(255,255,255,0.98)" : "rgba(20,23,27,0.97)", zIndex: 1000, display: "flex", flexDirection: "column" }}
+    <div style={{ position: "fixed", inset: 0, background: _THEME === "light" ? "rgba(244,240,232,0.97)" : "rgba(0,0,0,0.86)", zIndex: 1000, display: "flex", flexDirection: "column" }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", borderBottom: `1px solid ${C.panelBorder}` }}>
-        <div style={{ color: C.heading, fontSize: 13, fontFamily: FONT }}>
-          3D view, {(ski.designName || "Untitled")}
+        <div style={{ color: C.heading, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 1 }}>
+          3D PREVIEW · {(ski.designName || "Untitled")}{topsheet && topsheet.src ? " · topsheet mapped" : ""}
         </div>
-        <button onClick={onClose} style={{ background: "transparent", border: `1px solid ${C.panelBorder}`, color: C.value, padding: "6px 14px", borderRadius: 7, cursor: "pointer", fontSize: 13, fontFamily: FONT }}>Close</button>
+        <button onClick={onClose} style={{ background: "transparent", border: `1px solid ${C.panelBorder}`, color: C.value, padding: "6px 14px", borderRadius: 4, cursor: "pointer", fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>Close ✕</button>
       </div>
       <div ref={mountRef} style={{ flex: 1, position: "relative", cursor: "grab", minHeight: 0 }}>
         {status !== "ok" && (
-          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: status === "error" ? C.torch : C.label, fontSize: 13, fontFamily: FONT, textAlign: "center", padding: 20 }}>
+          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: status === "error" ? C.torch : C.label, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", textAlign: "center", padding: 20 }}>
             {status === "error"
               ? "Couldn't load the 3D preview (the 3D library may be blocked on your network). Everything else works normally."
               : "Loading 3D preview\u2026"}
           </div>
         )}
       </div>
-      <div style={{ padding: "8px 16px", borderTop: `1px solid ${C.panelBorder}`, color: C.labelDim, fontSize: 12, fontFamily: FONT, textAlign: "center" }}>
-        Drag to turn it, scroll to zoom
+      <div style={{ padding: "8px 16px", borderTop: `1px solid ${C.panelBorder}`, color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", textAlign: "center" }}>
+        Drag to rotate · scroll to zoom · topsheet is mapped onto the top surface with rocker &amp; camber
       </div>
     </div>
   );
@@ -9167,7 +9137,7 @@ function ExploreChart({ list, onApply, onGhost }) {
     const W = size.w, H = size.h;
     canvas.width = W * dpr; canvas.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
-    if (!list.length) { ctx.fillStyle = C.labelDim; ctx.font = `12px ${FONT}`; ctx.textAlign = "center"; ctx.fillText("No skis match those filters.", W / 2, H / 2); ptsRef.current = []; return; }
+    if (!list.length) { ctx.fillStyle = C.labelDim; ctx.font = "12px 'JetBrains Mono', monospace"; ctx.textAlign = "center"; ctx.fillText("No skis match those filters.", W / 2, H / 2); ptsRef.current = []; return; }
     const padL = 46, padR = 14, padT = 14, padB = 34;
     const plotW = W - padL - padR, plotH = H - padT - padB;
     const waists = list.map(s => s.waist), rads = list.map(s => midR(s).r);
@@ -9175,12 +9145,12 @@ function ExploreChart({ list, onApply, onGhost }) {
     const rMin = Math.max(0, Math.min(...rads) - 2), rMax = Math.max(...rads) + 2;
     const xOf = (w) => padL + ((w - wMin) / (wMax - wMin || 1)) * plotW;
     const yOf = (r) => padT + plotH - ((r - rMin) / (rMax - rMin || 1)) * plotH;
-    ctx.strokeStyle = C.inputBorder; ctx.lineWidth = 1; ctx.fillStyle = C.labelDim; ctx.font = `11px ${FONT}`;
+    ctx.strokeStyle = C.inputBorder; ctx.lineWidth = 1; ctx.fillStyle = C.labelDim; ctx.font = "9px 'JetBrains Mono', monospace";
     ctx.textAlign = "center"; ctx.textBaseline = "top";
     for (let w = Math.ceil(wMin / 10) * 10; w <= wMax; w += 10) { const x = xOf(w); ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke(); ctx.globalAlpha = 1; ctx.fillText(String(w), x, padT + plotH + 5); }
     ctx.textAlign = "right"; ctx.textBaseline = "middle";
     for (let r = Math.ceil(rMin / 5) * 5; r <= rMax; r += 5) { const y = yOf(r); ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke(); ctx.globalAlpha = 1; ctx.fillText(r + "m", padL - 6, y); }
-    ctx.fillStyle = C.label; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.font = `11px ${FONT}`;
+    ctx.fillStyle = C.label; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.font = "10px 'JetBrains Mono', monospace";
     ctx.fillText("waist (mm)", padL + plotW / 2, H - 13);
     ctx.save(); ctx.translate(13, padT + plotH / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("sidecut radius (m)", 0, 0); ctx.restore();
     const pts = [];
@@ -9202,26 +9172,26 @@ function ExploreChart({ list, onApply, onGhost }) {
   return (
     <div>
       <div ref={wrapRef} style={{ width: "100%" }}>
-        <canvas ref={canvasRef} onPointerDown={pick} style={{ width: size.w, height: size.h, display: "block", cursor: "pointer", touchAction: "none", borderRadius: 7 }} />
+        <canvas ref={canvasRef} onPointerDown={pick} style={{ width: size.w, height: size.h, display: "block", cursor: "pointer", touchAction: "none", borderRadius: 4 }} />
       </div>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 8 }}>
         {[...new Set(list.map(s => s.category))].map(cat => (
-          <span key={cat} style={{ display: "flex", alignItems: "center", gap: 4, color: C.labelDim, fontSize: 12, fontFamily: FONT }}>
+          <span key={cat} style={{ display: "flex", alignItems: "center", gap: 4, color: C.labelDim, fontSize: 10, fontFamily: "'JetBrains Mono', monospace" }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: CAT_COLORS[cat] || C.heading, display: "inline-block" }} />{cat}
           </span>
         ))}
       </div>
       {sel && (
-        <div style={{ marginTop: 10, padding: "10px 12px", border: `1px solid ${C.inputBorder}`, borderRadius: 7, background: C.inputBg }}>
-          <div style={{ color: C.value, fontSize: 13, fontWeight: 600, fontFamily: FONT }}>{sel.brand} {sel.model} <span style={{ color: C.labelDim, fontSize: 12.5 }}>{sel.year}</span></div>
-          <div style={{ color: C.heading, fontSize: 13, marginTop: 4, fontFamily: FONT }}>{sel.tip}–{sel.waist}–{sel.tail} mm · R{sel._rad} @ {sel._len}cm</div>
+        <div style={{ marginTop: 10, padding: "10px 12px", border: `1px solid ${C.inputBorder}`, borderRadius: 6, background: C.inputBg }}>
+          <div style={{ color: C.value, fontSize: 13, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>{sel.brand} {sel.model} <span style={{ color: C.labelDim, fontSize: 11 }}>{sel.year}</span></div>
+          <div style={{ color: C.heading, fontSize: 12, marginTop: 4, fontFamily: "'JetBrains Mono', monospace" }}>{sel.tip}–{sel.waist}–{sel.tail} mm · R{sel._rad} @ {sel._len}cm</div>
           <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-            <button onClick={() => onApply({ brand: sel.brand, model: sel.model, tip: sel.tip, waist: sel.waist, tail: sel.tail, length: sel._len, radius: sel._rad })} style={{ flex: 1, background: C.accent, border: "none", color: C.onAccent, padding: "8px", borderRadius: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 600, fontFamily: FONT }}>Use dimensions</button>
-            <button onClick={() => onGhost({ brand: sel.brand, model: sel.model, tip: sel.tip, waist: sel.waist, tail: sel.tail, length: sel._len })} style={{ flex: 1, background: "transparent", border: `1px solid ${C.accent}`, color: C.accentText, padding: "8px", borderRadius: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 600, fontFamily: FONT }}>Ghost overlay</button>
+            <button onClick={() => onApply({ brand: sel.brand, model: sel.model, tip: sel.tip, waist: sel.waist, tail: sel.tail, length: sel._len, radius: sel._rad })} style={{ flex: 1, background: C.heading, border: "none", color: C.bgDeep, padding: "8px", borderRadius: 4, cursor: "pointer", fontSize: 11, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>Use dimensions</button>
+            <button onClick={() => onGhost({ brand: sel.brand, model: sel.model, tip: sel.tip, waist: sel.waist, tail: sel.tail, length: sel._len })} style={{ flex: 1, background: "transparent", border: `1px solid ${C.heading}`, color: C.heading, padding: "8px", borderRadius: 4, cursor: "pointer", fontSize: 11, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>Ghost overlay</button>
           </div>
         </div>
       )}
-      <div style={{ color: C.labelDim, fontSize: 11.5, marginTop: 8, lineHeight: 1.4, fontFamily: FONT }}>Each dot = one ski at its mid length. Tap to select. Powder skis trend top-right (wide, long radius); carvers bottom-left.</div>
+      <div style={{ color: C.labelDim, fontSize: 9.5, marginTop: 8, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>Each dot = one ski at its mid length. Tap to select. Powder skis trend top-right (wide, long radius); carvers bottom-left.</div>
     </div>
   );
 }
@@ -9229,7 +9199,7 @@ function ExploreChart({ list, onApply, onGhost }) {
 function SkiDatabaseModal({ kind = "ski", onClose, onApply, onGhost }) {
   const isBoard = kind === "snowboard";
   const bandsDef = isBoard ? WAIST_BANDS_BOARD : WAIST_BANDS_SKI;
-  const dbTitle = isBoard ? "Snowboard database" : "Ski database";
+  const dbTitle = isBoard ? "SNOWBOARD DATABASE" : "SKI DATABASE";
   const dimsWord = isBoard ? "nose\u00b7waist\u00b7tail" : "tip\u00b7waist\u00b7tail";
   const dbFile = isBoard ? "snowboard-database.json" : "ski-database.json";
   const [mode, setMode] = useState("list");   // list | explore
@@ -9257,9 +9227,9 @@ function SkiDatabaseModal({ kind = "ski", onClose, onApply, onGhost }) {
 
   const chip = (active, label, onClick, key) => (
     <button key={key} onClick={onClick} style={{
-      background: active ? C.accentSoft : C.inputBg, color: active ? C.accentText : C.label,
-      border: `1px solid ${active ? C.accentSoft : C.inputBorder}`, borderRadius: 7, padding: "5px 10px",
-      cursor: "pointer", fontSize: 12.5, fontWeight: active ? 600 : 500, fontFamily: FONT, whiteSpace: "nowrap",
+      background: active ? C.heading : C.inputBg, color: active ? C.bgDeep : C.label,
+      border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, padding: "5px 10px",
+      cursor: "pointer", fontSize: 11, fontWeight: active ? 700 : 400, fontFamily: "'JetBrains Mono', monospace", whiteSpace: "nowrap",
     }}>{label}</button>
   );
 
@@ -9269,76 +9239,76 @@ function SkiDatabaseModal({ kind = "ski", onClose, onApply, onGhost }) {
       <div style={{ background: C.bg, margin: "auto", width: "min(920px, 94vw)", height: "min(88vh, 900px)", border: `1px solid ${C.panelBorder}`, borderRadius: 8, display: "flex", flexDirection: "column", overflow: "hidden" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 18px", borderBottom: `1px solid ${C.panelBorder}` }}>
           <div>
-            <div style={{ color: C.heading, fontSize: 14, fontWeight: 600, fontFamily: FONT }}>{dbTitle}</div>
-            <div style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>Pick a size to load its dimensions</div>
+            <div style={{ color: C.heading, fontSize: 14, fontWeight: 700, letterSpacing: 1, fontFamily: "'JetBrains Mono', monospace" }}>{dbTitle}</div>
+            <div style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>Reference shapes from the industry · tap a size to load its dimensions</div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{ display: "flex", gap: 4 }}>
               {[["list", "List"], ["explore", "Explore"]].map(([k, l]) => (
-                <button key={k} onClick={() => setMode(k)} style={{ background: mode === k ? C.accentSoft : C.inputBg, color: mode === k ? C.accentText : C.label, border: `1px solid ${mode === k ? C.accentSoft : C.inputBorder}`, borderRadius: 7, padding: "5px 12px", cursor: "pointer", fontSize: 12.5, fontWeight: mode === k ? 600 : 500, fontFamily: FONT }}>{l}</button>
+                <button key={k} onClick={() => setMode(k)} style={{ background: mode === k ? C.heading : C.inputBg, color: mode === k ? C.bgDeep : C.label, border: `1px solid ${mode === k ? C.heading : C.inputBorder}`, borderRadius: 3, padding: "5px 12px", cursor: "pointer", fontSize: 11, fontWeight: mode === k ? 700 : 400, fontFamily: "'JetBrains Mono', monospace" }}>{l}</button>
               ))}
             </div>
-            <button onClick={onClose} style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.value, padding: "6px 14px", borderRadius: 7, cursor: "pointer", fontSize: 13, fontFamily: FONT }}>Close</button>
+            <button onClick={onClose} style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.value, padding: "6px 14px", borderRadius: 4, cursor: "pointer", fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>Close ✕</button>
           </div>
         </div>
 
         {status === "ok" && (
           <div style={{ padding: "12px 18px", borderBottom: `1px solid ${C.panelBorder}`, display: "flex", flexDirection: "column", gap: 10 }}>
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search brand or model…"
-              style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "8px 10px", color: C.value, fontSize: 13, fontFamily: FONT, outline: "none", boxSizing: "border-box" }} />
+              style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: "8px 10px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} />
             <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
               {cats.map(c => chip(cat === c, c, () => setCat(c), c))}
             </div>
             <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
               {bandsDef.map(b => chip(band === b.key, b.label, () => setBand(b.key), b.key))}
               <div style={{ flex: 1 }} />
-              <span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>Sort</span>
+              <span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>sort</span>
               {[["brand", "A\u2013Z"], ["waist", "Waist"], ["year", "Year"]].map(([k, l]) => chip(sort === k, l, () => setSort(k), k))}
             </div>
           </div>
         )}
 
         <div style={{ flex: 1, overflowY: "auto", padding: "12px 18px", minHeight: 0 }}>
-          {status === "loading" && <div style={{ color: C.labelDim, fontSize: 13, textAlign: "center", padding: 40, fontFamily: FONT }}>Loading database…</div>}
+          {status === "loading" && <div style={{ color: C.labelDim, fontSize: 13, textAlign: "center", padding: 40, fontFamily: "'JetBrains Mono', monospace" }}>Loading database…</div>}
           {status === "error" && (
-            <div style={{ color: C.torch, fontSize: 13, lineHeight: 1.6, padding: 24, fontFamily: FONT, textAlign: "center" }}>
+            <div style={{ color: C.torch, fontSize: 12.5, lineHeight: 1.6, padding: 24, fontFamily: "'JetBrains Mono', monospace", textAlign: "center" }}>
               Couldn't load <b>{dbFile}</b>. Make sure the file is in your site's <b>public/</b> folder (served at <b>/ski-database.json</b>), then hard-refresh.
             </div>
           )}
-          {status === "ok" && mode === "list" && list.length === 0 && <div style={{ color: C.labelDim, fontSize: 13, textAlign: "center", padding: 40, fontFamily: FONT }}>No skis match those filters.</div>}
+          {status === "ok" && mode === "list" && list.length === 0 && <div style={{ color: C.labelDim, fontSize: 13, textAlign: "center", padding: 40, fontFamily: "'JetBrains Mono', monospace" }}>No skis match those filters.</div>}
           {status === "ok" && mode === "list" && list.map((s, i) => (
-            <div key={`${s.brand}-${s.model}-${i}`} style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "12px 14px", marginBottom: 10, background: C.panel }}>
+            <div key={`${s.brand}-${s.model}-${i}`} style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 6, padding: "12px 14px", marginBottom: 10, background: C.inputBg }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
                 <div>
-                  <span style={{ color: C.value, fontSize: 14, fontWeight: 600, fontFamily: FONT }}>{s.brand} {s.model}</span>
-                  <span style={{ color: C.labelDim, fontSize: 12.5, marginLeft: 8, fontFamily: FONT }}>{s.year}</span>
+                  <span style={{ color: C.value, fontSize: 14, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>{s.brand} {s.model}</span>
+                  <span style={{ color: C.labelDim, fontSize: 11, marginLeft: 8, fontFamily: "'JetBrains Mono', monospace" }}>{s.year}</span>
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                  {s.shape && <span style={{ background: C.inputBg, color: C.label, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "2px 8px", fontSize: 12, fontFamily: FONT }}>{s.shape}</span>}
-                  <span style={{ background: C.inputBg, color: C.label, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "2px 8px", fontSize: 12, fontWeight: 500, fontFamily: FONT }}>{s.category}</span>
+                  {s.shape && <span style={{ background: C.inputBg, color: C.label, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "2px 8px", fontSize: 10, fontFamily: "'JetBrains Mono', monospace" }}>{s.shape}</span>}
+                  <span style={{ background: C.heading + "22", color: C.heading, border: `1px solid ${C.heading}55`, borderRadius: 3, padding: "2px 8px", fontSize: 10, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>{s.category}</span>
                 </div>
               </div>
-              <div style={{ color: C.brass || C.heading, fontSize: 13, marginTop: 6, fontFamily: FONT }}>
-                {s.tip}–{s.waist}–{s.tail} <span style={{ color: C.labelDim, fontSize: 12.5 }}>mm ({dimsWord})</span>
+              <div style={{ color: C.brass || C.heading, fontSize: 13, marginTop: 6, fontFamily: "'JetBrains Mono', monospace" }}>
+                {s.tip}–{s.waist}–{s.tail} <span style={{ color: C.labelDim, fontSize: 11 }}>mm ({dimsWord})</span>
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
                 {s.lengths.map(len => (
                   <button key={len.l} onClick={() => onApply({ brand: s.brand, model: s.model, tip: s.tip, waist: s.waist, tail: s.tail, length: len.l, radius: len.r })}
                     title={`Load ${s.brand} ${s.model} ${len.l}cm dimensions into the designer`}
-                    style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.accentText, borderRadius: 7, padding: "6px 10px", cursor: "pointer", fontSize: 12.5, fontFamily: FONT, fontWeight: 600 }}>
-                    {len.l} cm <span style={{ color: C.labelDim, fontWeight: 400 }}>R {len.r} m</span>
+                    style={{ background: "transparent", border: `1px solid ${C.heading}`, color: C.heading, borderRadius: 4, padding: "6px 10px", cursor: "pointer", fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
+                    {len.l}cm <span style={{ color: C.labelDim, fontWeight: 400 }}>· R{len.r}</span>
                   </button>
                 ))}
               </div>
               <button onClick={() => onGhost({ brand: s.brand, model: s.model, tip: s.tip, waist: s.waist, tail: s.tail, length: s.lengths[Math.floor(s.lengths.length / 2)].l })}
-                style={{ marginTop: 8, background: "transparent", border: 0, color: C.accentText, padding: "4px 0", cursor: "pointer", fontSize: 12.5, fontFamily: FONT }}>Draw its outline over your design</button>
+                style={{ marginTop: 8, background: "transparent", border: `1px dashed ${C.inputBorder}`, color: C.label, borderRadius: 4, padding: "6px 10px", cursor: "pointer", fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>Ghost overlay (compare)</button>
             </div>
           ))}
           {status === "ok" && mode === "explore" && <ExploreChart list={list} onApply={onApply} onGhost={onGhost} />}
         </div>
 
-        <div style={{ padding: "10px 18px", borderTop: `1px solid ${C.panelBorder}`, color: C.labelDim, fontSize: 11.5, lineHeight: 1.4, fontFamily: FONT }}>
-          {status === "ok" ? `${list.length} of ${skis.length} ${isBoard ? "boards" : "skis"}. ` : ""}Specs are approximate, so check them with the maker. Not affiliated with any manufacturer.
+        <div style={{ padding: "10px 18px", borderTop: `1px solid ${C.panelBorder}`, color: C.labelDim, fontSize: 9.5, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+          {status === "ok" ? `${list.length} of ${skis.length} ${isBoard ? "boards" : "skis"} \u00b7 ` : ""}Reference specs are approximate \u2014 verify against manufacturer sources. Not affiliated with any manufacturer.
         </div>
       </div>
     </div>
@@ -9358,20 +9328,20 @@ const TOPSHEET_PRINTERS = [
 
 // Feeds & speeds helper: chip-load calculator (material + tool Ø + flutes + RPM -> feed/plunge).
 // Consistent branded header for full-screen sections (CAM, Topsheet) — logo + title + back.
-function BrandBar({ title, subtitle, info, onClose, C }) {
+function BrandBar({ title, subtitle, onClose, C }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 14px", borderBottom: `1px solid ${C.panelBorder}`, background: C.panel, flexShrink: 0 }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "11px 18px", borderBottom: `1px solid ${C.panelBorder}`, background: C.panel, flexShrink: 0, boxShadow: "0 1px 0 rgba(0,0,0,0.25)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
         <a href="https://blackchapelstudios.com" target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", lineHeight: 0, flexShrink: 0 }}>
-          <img className="logo" src="/blackchapel-logo.png" alt="Black Chapel Studios" style={{ filter: C.logoFilter }} />
+          <img src="/blackchapel-logo.png" alt="Black Chapel Studios" style={{ height: 34, width: "auto", display: "block", filter: C.logoFilter }} />
         </a>
         <div style={{ width: 1, height: 24, background: C.panelBorder, flexShrink: 0 }} />
         <div style={{ minWidth: 0 }}>
-          <div style={{ color: C.heading, fontSize: 13, fontWeight: 600, fontFamily: FONT, whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 4 }}>{title}{info && <InfoBubble about={title}>{info}</InfoBubble>}</div>
-          {subtitle && <div style={{ color: C.labelDim, fontSize: 12.5, fontFamily: FONT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{subtitle}</div>}
+          <div style={{ color: C.heading, fontSize: 12.5, fontWeight: 700, letterSpacing: "0.18em", textTransform: "uppercase", fontFamily: "'JetBrains Mono', monospace", whiteSpace: "nowrap" }}>{title}</div>
+          {subtitle && <div style={{ color: C.labelDim, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{subtitle}</div>}
         </div>
       </div>
-      <button onClick={onClose} className="btn" style={{ flexShrink: 0 }}>Back to the design</button>
+      <button onClick={onClose} style={{ background: "transparent", border: `1px solid ${C.heading}`, color: C.heading, padding: "8px 15px", borderRadius: 6, cursor: "pointer", fontSize: 12, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", flexShrink: 0, letterSpacing: 0.5 }}>← Back to Design</button>
     </div>
   );
 }
@@ -9387,13 +9357,13 @@ function FeedsHelper({ toolDiaMM, C, uu, uf, onApply }) {
   const feedMM = Math.round(rpm * flutes * chip), plungeMM = Math.round(feedMM * 0.35);
   const toU = v => uu === "in" ? +(v / 25.4).toFixed(1) : Math.round(v);
   const feedD = toU(feedMM), plungeD = toU(plungeMM);
-  const mono = { fontFamily: FONT };
-  const inp = { background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "5px 7px", color: C.value, fontSize: 13, outline: "none", ...mono };
-  const sm = { color: C.label, fontSize: 12, marginBottom: 2, ...mono };
+  const mono = { fontFamily: "'JetBrains Mono', monospace" };
+  const inp = { background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "5px 7px", color: C.value, fontSize: 12, outline: "none", ...mono };
+  const sm = { color: C.label, fontSize: 10, marginBottom: 2, ...mono };
   return (
-    <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, marginBottom: 8, overflow: "hidden" }}>
-      <div onClick={() => setOpen(o => !o)} style={{ padding: "7px 9px", cursor: "pointer", display: "flex", justifyContent: "space-between", color: C.label, fontSize: 12.5, ...mono }}>
-        <span>Feeds and speeds helper</span><span style={{ color: C.heading }}>{open ? "−" : "+"}</span>
+    <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, marginBottom: 8, overflow: "hidden" }}>
+      <div onClick={() => setOpen(o => !o)} style={{ padding: "7px 9px", cursor: "pointer", display: "flex", justifyContent: "space-between", color: C.label, fontSize: 11.5, ...mono }}>
+        <span>⚙ Feeds &amp; speeds helper</span><span style={{ color: C.heading }}>{open ? "−" : "+"}</span>
       </div>
       {open && (
         <div style={{ padding: 9, borderTop: `1px solid ${C.inputBorder}` }}>
@@ -9402,12 +9372,12 @@ function FeedsHelper({ toolDiaMM, C, uu, uf, onApply }) {
             <div><div style={sm}>Flutes</div><input type="number" min={1} max={6} value={flutes} onChange={e => setFlutes(Math.max(1, parseInt(e.target.value) || 1))} style={{ ...inp, width: "100%", boxSizing: "border-box" }} /></div>
             <div><div style={sm}>RPM</div><input type="number" step={500} value={rpm} onChange={e => setRpm(parseInt(e.target.value) || 0)} style={{ ...inp, width: "100%", boxSizing: "border-box" }} /></div>
           </div>
-          <div style={{ marginTop: 8, padding: 8, background: C.inputBg, borderRadius: 7, fontSize: 12.5, color: C.value, lineHeight: 1.6, ...mono }}>
+          <div style={{ marginTop: 8, padding: 8, background: C.inputBg, borderRadius: 3, fontSize: 11.5, color: C.value, lineHeight: 1.6, ...mono }}>
             For a {uu === "in" ? +(toolDiaMM / 25.4).toFixed(3) : Math.round(toolDiaMM * 10) / 10} {uu} bit · chip load ≈ {(uu === "in" ? chip / 25.4 : chip).toFixed(uu === "in" ? 4 : 3)} {uu}/tooth<br />
             → <b style={{ color: C.heading }}>Feed {feedD} {uf}</b> · Plunge {plungeD} {uf} · {rpm} rpm
           </div>
-          <button onClick={() => onApply(feedD, plungeD, rpm)} style={{ marginTop: 7, width: "100%", background: C.accent, color: C.onAccent, border: "none", borderRadius: 7, padding: "7px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", ...mono }}>Use these numbers</button>
-          <div style={{ color: C.labelDim, fontSize: 11.5, marginTop: 6, lineHeight: 1.4, ...mono }}>Starting points only. Check the chip load against your bit maker's numbers, and slow down if you hear chatter or see burning.</div>
+          <button onClick={() => onApply(feedD, plungeD, rpm)} style={{ marginTop: 7, width: "100%", background: C.heading, color: C.bgDeep, border: "none", borderRadius: 3, padding: "7px", fontSize: 11.5, fontWeight: 700, cursor: "pointer", ...mono }}>Apply to this op</button>
+          <div style={{ color: C.labelDim, fontSize: 9.5, marginTop: 6, lineHeight: 1.4, ...mono }}>Starting points, not gospel — verify chip load against your bit maker's data, and slow down if you hear chatter or see burning.</div>
         </div>
       )}
     </div>
@@ -9507,7 +9477,7 @@ function TopsheetDesigner({ ski, C, onClose, onApply, layers, setLayers }) {
     for (const l of layers) {
       ctx.save(); ctx.globalAlpha = l.opacity != null ? l.opacity : 1;
       if (l.type === "img" && l.img) { const w = l.wmm, h = w * (l.img.height / l.img.width); ctx.translate(l.x, l.y); ctx.rotate((l.rot || 0) * Math.PI / 180); ctx.drawImage(l.img, -w / 2, -h / 2, w, h); }
-      else if (l.type === "text") { ctx.fillStyle = l.color; ctx.font = `${l.bold ? "600 " : ""}${l.size}px ${l.font}`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.translate(l.x, l.y); ctx.rotate((l.rot || 0) * Math.PI / 180); const _ln = String(l.text).split("\n"), _lh = l.size * 1.2, _y0 = -(_ln.length - 1) * _lh / 2; _ln.forEach((tx, i) => ctx.fillText(tx, 0, _y0 + i * _lh)); }
+      else if (l.type === "text") { ctx.fillStyle = l.color; ctx.font = `${l.bold ? "bold " : ""}${l.size}px ${l.font}`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.translate(l.x, l.y); ctx.rotate((l.rot || 0) * Math.PI / 180); const _ln = String(l.text).split("\n"), _lh = l.size * 1.2, _y0 = -(_ln.length - 1) * _lh / 2; _ln.forEach((tx, i) => ctx.fillText(tx, 0, _y0 + i * _lh)); }
       else if (l.type === "shape") {
         ctx.translate(l.x, l.y); ctx.rotate((l.rot || 0) * Math.PI / 180);
         if (l.shape === "line") { ctx.strokeStyle = l.color; ctx.lineWidth = Math.max(0.5, l.thick || 6); ctx.lineCap = "round"; shapePath(ctx, l); ctx.stroke(); }
@@ -9673,59 +9643,58 @@ function TopsheetDesigner({ ski, C, onClose, onApply, layers, setLayers }) {
   const closeDesigner = () => { const content = layers.some(l => l.type !== "bg"); const ready = layers.every(l => l.type !== "img" || l.img); if (content && ready) applyToSki(true); else onClose(); };
 
   const s = layers.find(l => l.id === sel);
-  const inp = { width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "6px 9px", color: C.value, fontSize: 13, fontFamily: FONT, outline: "none", boxSizing: "border-box" };
-  const numInp = { width: 62, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "4px 6px", color: C.value, fontSize: 13, fontFamily: FONT, outline: "none" };
-  const lab = { color: C.label, fontSize: 12, marginBottom: 2, marginTop: 6, fontFamily: FONT };
-  const btn = on => ({ padding: "6px 10px", fontSize: 12.5, fontFamily: FONT, background: on ? C.accentSoft : C.panel, color: on ? C.accentText : C.label, border: `1px solid ${on ? C.accentSoft : C.inputBorder}`, borderRadius: 7, cursor: "pointer", fontWeight: on ? 600 : 500 });
+  const inp = { width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 9px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" };
+  const numInp = { width: 62, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 6px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none" };
+  const lab = { color: C.label, fontSize: 10, marginBottom: 2, marginTop: 6, fontFamily: "'JetBrains Mono', monospace" };
+  const btn = on => ({ padding: "6px 10px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: on ? C.heading : C.inputBg, color: on ? C.bgDeep : C.label, border: `1px solid ${on ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer", fontWeight: on ? 700 : 400 });
   const numField = (label, val, min, max, step, on) => (<div><div style={lab}>{label}</div><div style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="range" min={min} max={max} step={step} value={val} onChange={e => on(+e.target.value)} style={{ flex: 1 }} /><input type="number" min={min} max={max} step={step} value={+(+val).toFixed(2)} onChange={e => on(+e.target.value)} style={numInp} /></div></div>);
-  const colorField = (label, val, on) => (<div><div style={lab}>{label}</div><div style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="color" value={val} onChange={e => on(e.target.value)} style={{ width: 40, height: 30, padding: 1, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7 }} /><input value={val} onChange={e => on(e.target.value)} style={{ ...numInp, width: 80 }} /></div></div>);
+  const colorField = (label, val, on) => (<div><div style={lab}>{label}</div><div style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="color" value={val} onChange={e => on(e.target.value)} style={{ width: 40, height: 30, padding: 1, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3 }} /><input value={val} onChange={e => on(e.target.value)} style={{ ...numInp, width: 80 }} /></div></div>);
   const outPx = { w: Math.round(tL / 25.4 * dpi), h: Math.round(tW / 25.4 * dpi) };
   const drawing = mode !== "select";
 
   return (
     <div style={{ position: "fixed", inset: 0, background: C.bgDeep, zIndex: 1200, display: "flex", flexDirection: "column" }}>
-      <BrandBar title="Topsheet designer" subtitle={`${isBoard ? "One board" : "The pair"}, ${(tL / 25.4).toFixed(1)}" × ${(tW / 25.4).toFixed(1)}" sheet with ${bleed} mm bleed`} onClose={closeDesigner} C={C} />
-      <div className="workbench" style={{ flex: 1, display: "flex", minHeight: 0 }}>
+      <BrandBar title="Topsheet Designer" subtitle={`${isBoard ? "board" : "pair"} · ${(tL / 25.4).toFixed(1)}" × ${(tW / 25.4).toFixed(1)}" sheet, incl. ${bleed} mm bleed`} onClose={closeDesigner} C={C} />
+      <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
         <div style={{ width: 322, flexShrink: 0, overflowY: "auto", padding: 14, borderRight: `1px solid ${C.panelBorder}` }}>
-          <div style={{ ...lab, marginTop: 0, marginBottom: 6, color: C.heading, fontWeight: 600 }}>Add</div>
           <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
-            <label style={{ ...btn(false), textAlign: "center" }}>Image<input type="file" accept="image/*" style={{ display: "none" }} onChange={e => e.target.files[0] && addImage(e.target.files[0])} /></label>
-            <button onClick={addText} style={btn(false)}>Text</button>
-            <button onClick={() => setMode("rect")} style={btn(mode === "rect")}>Rectangle</button>
-            <button onClick={() => setMode("ellipse")} style={btn(mode === "ellipse")}>Ellipse</button>
-            <button onClick={() => setMode("line")} style={btn(mode === "line")}>Line</button>
-            <button onClick={() => { setMode("pen"); setPenAnchors([]); }} style={btn(mode === "pen")}>Pen</button>
+            <label style={{ ...btn(false), textAlign: "center" }}>+ Image<input type="file" accept="image/*" style={{ display: "none" }} onChange={e => e.target.files[0] && addImage(e.target.files[0])} /></label>
+            <button onClick={addText} style={btn(false)}>+ Text</button>
+            <button onClick={() => setMode("rect")} style={btn(mode === "rect")}>▭ Rect</button>
+            <button onClick={() => setMode("ellipse")} style={btn(mode === "ellipse")}>◯ Ellipse</button>
+            <button onClick={() => setMode("line")} style={btn(mode === "line")}>╱ Line</button>
+            <button onClick={() => { setMode("pen"); setPenAnchors([]); }} style={btn(mode === "pen")}>✎ Pen</button>
           </div>
           <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
-            <button onClick={addBootLine} style={btn(false)}>Boot marks</button>
-            <button onClick={() => addDims(false)} style={btn(false)}>Specs in a line</button>
-            <button onClick={() => addDims(true)} style={btn(false)}>Specs stacked</button>
+            <button onClick={addBootLine} style={btn(false)}>+ Boot marks</button>
+            <button onClick={() => addDims(false)} style={btn(false)}>+ Specs line</button>
+            <button onClick={() => addDims(true)} style={btn(false)}>+ Specs stack</button>
           </div>
-          {drawing && <div style={{ background: C.inputBg, border: `1px solid ${C.accent}`, borderRadius: 7, padding: "7px 9px", marginBottom: 8, fontSize: 12.5, fontFamily: FONT, color: C.heading, display: "flex", gap: 8, alignItems: "center" }}>
+          {drawing && <div style={{ background: C.inputBg, border: `1px solid ${C.heading}`, borderRadius: 4, padding: "7px 9px", marginBottom: 8, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", color: C.heading, display: "flex", gap: 8, alignItems: "center" }}>
             <span style={{ flex: 1 }}>{mode === "pen" ? `Pen: click to place points, drag for curves (${penAnchors.length}). Click the first point or Finish to close.` : `Drag to draw the ${mode}.${mode === "ellipse" ? " Hold Shift for a circle." : mode === "rect" ? " Hold Shift for a square." : ""}`}</span>
             {mode === "pen" && <button onClick={() => finishPen(true)} style={{ ...btn(true), padding: "4px 8px" }}>Finish</button>}
             <button onClick={() => { setMode("select"); setPenAnchors([]); setPenCur(null); setDraw(null); }} style={{ ...btn(false), padding: "4px 8px" }}>Cancel</button>
           </div>}
-          <div style={{ ...lab, marginTop: 14, marginBottom: 4, color: C.heading, fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>Layers <InfoBubble about="layers">Pick a layer here or on the sheet. Drag it to move it, and use its handles to turn or resize it. The arrows change what is on top.</InfoBubble></div>
-          <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, marginBottom: 10, maxHeight: 140, overflowY: "auto" }}>
+          <div style={{ ...lab, marginTop: 0 }}>LAYERS (drag to move · handles to rotate / resize)</div>
+          <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, marginBottom: 10, maxHeight: 140, overflowY: "auto" }}>
             {layers.slice().reverse().map(l => (
-              <div key={l.id} onClick={() => { setSel(l.id); setMode("select"); }} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 8px", cursor: "pointer", background: sel === l.id ? C.inputBg : "transparent", borderBottom: `1px solid ${C.inputBorder}`, fontSize: 12.5, fontFamily: FONT, color: sel === l.id ? C.accentText : C.label }}>
+              <div key={l.id} onClick={() => { setSel(l.id); setMode("select"); }} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 8px", cursor: "pointer", background: sel === l.id ? C.inputBg : "transparent", borderBottom: `1px solid ${C.inputBorder}`, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", color: sel === l.id ? C.heading : C.label }}>
                 <span style={{ flex: 1 }}>{l.type === "bg" ? "Background" : l.type === "img" ? "Image" : l.type === "bootline" ? "Boot marks" : l.type === "shape" ? l.shape : `"${String(l.text).split("\n")[0].slice(0, 12)}"`}</span>
-                {l.type !== "bg" && <><span onClick={e => { e.stopPropagation(); moveL(l.id, 1); }} style={{ cursor: "pointer" }}>▲</span><span onClick={e => { e.stopPropagation(); moveL(l.id, -1); }} style={{ cursor: "pointer" }}>▼</span><span onClick={e => { e.stopPropagation(); del(l.id); }} style={{ cursor: "pointer", color: C.labelDim }}>✕</span></>}
+                {l.type !== "bg" && <><span onClick={e => { e.stopPropagation(); moveL(l.id, 1); }} style={{ cursor: "pointer" }}>▲</span><span onClick={e => { e.stopPropagation(); moveL(l.id, -1); }} style={{ cursor: "pointer" }}>▼</span><span onClick={e => { e.stopPropagation(); del(l.id); }} style={{ cursor: "pointer", color: "#e8552a" }}>✕</span></>}
               </div>
             ))}
           </div>
-          {s && s.type !== "bg" && <button onClick={dup} style={{ ...btn(false), width: "100%", marginBottom: 10 }}>Duplicate (Ctrl+D)</button>}
+          {s && s.type !== "bg" && <button onClick={dup} style={{ ...btn(false), width: "100%", marginBottom: 10 }}>⧉  Duplicate (Ctrl+D)</button>}
           {s && s.type === "bg" && (<>
             <div style={{ display: "flex", gap: 4, marginBottom: 4 }}>{[["solid", "Solid"], ["gradient", "Gradient"]].map(([v, t]) => <button key={v} onClick={() => upd("bg", { kind: v })} style={{ ...btn(s.kind === v), flex: 1 }}>{t}</button>)}</div>
             {colorField("Color", s.color, v => upd("bg", { color: v }))}
-            {s.kind === "gradient" && (<>{colorField("Color 2", s.c2, v => upd("bg", { c2: v }))}{numField("Angle°", s.angle, 0, 360, 1, v => upd("bg", { angle: v }))}<div style={{ color: C.labelDim, fontSize: 12, marginTop: 4, fontFamily: FONT }}>Drag the dot on the canvas to move the gradient.</div></>)}
+            {s.kind === "gradient" && (<>{colorField("Color 2", s.c2, v => upd("bg", { c2: v }))}{numField("Angle°", s.angle, 0, 360, 1, v => upd("bg", { angle: v }))}<div style={{ color: C.labelDim, fontSize: 10, marginTop: 4, fontFamily: "'JetBrains Mono', monospace" }}>Drag the dot on the canvas to move the gradient.</div></>)}
           </>)}
           {s && s.type === "img" && (<>{numField("Size in", s.wmm / 25.4, 1, tL / 25.4, 0.1, v => upd(s.id, { wmm: v * 25.4 }))}{numField("Rotate°", s.rot || 0, -180, 180, 1, v => upd(s.id, { rot: v }))}{numField("Opacity", s.opacity != null ? s.opacity : 1, 0, 1, 0.05, v => upd(s.id, { opacity: v }))}</>)}
           {s && s.type === "shape" && s.shape === "line" && (<>{colorField("Color", s.color, v => upd(s.id, { color: v }))}{numField("Thickness mm", s.thick || 6, 1, 60, 1, v => upd(s.id, { thick: v }))}{numField("Length mm", s.w, 10, tL, 1, v => upd(s.id, { w: v }))}{numField("Rotate°", s.rot || 0, -180, 180, 1, v => upd(s.id, { rot: v }))}{numField("Opacity", s.opacity != null ? s.opacity : 1, 0, 1, 0.05, v => upd(s.id, { opacity: v }))}</>)}
           {s && s.type === "shape" && s.shape !== "line" && (<>
             {colorField("Fill", s.color, v => upd(s.id, { color: v }))}
-            <label style={{ display: "flex", gap: 5, alignItems: "center", color: C.label, fontSize: 12.5, marginTop: 6, fontFamily: FONT, cursor: "pointer" }}><input type="checkbox" checked={s.fill !== false} onChange={e => upd(s.id, { fill: e.target.checked })} /> Filled</label>
+            <label style={{ display: "flex", gap: 5, alignItems: "center", color: C.label, fontSize: 11, marginTop: 6, fontFamily: "'JetBrains Mono', monospace", cursor: "pointer" }}><input type="checkbox" checked={s.fill !== false} onChange={e => upd(s.id, { fill: e.target.checked })} /> Filled</label>
             {numField("Outline mm", s.stroke || 0, 0, 30, 1, v => upd(s.id, { stroke: v }))}
             {s.stroke > 0 && colorField("Outline color", s.strokeColor || "#000000", v => upd(s.id, { strokeColor: v }))}
             {s.shape !== "path" && numField("Width mm", s.w, 10, tL, 1, v => upd(s.id, { w: v }))}
@@ -9747,40 +9716,40 @@ function TopsheetDesigner({ ski, C, onClose, onApply, layers, setLayers }) {
             {colorField("Color", s.color || "#ffffff", v => upd(s.id, { color: v }))}
             {numField("Line weight mm", s.weight || 1.5, 0.2, 8, 0.1, v => upd(s.id, { weight: v }))}
             {numField("Mark width %", Math.round((s.span != null ? s.span : 1) * 100), 10, 100, 5, v => upd(s.id, { span: Math.max(0.1, Math.min(1, v / 100)) }))}
-            <label style={{ display: "flex", gap: 5, alignItems: "center", color: C.label, fontSize: 12.5, marginTop: 8, fontFamily: FONT, cursor: "pointer" }}><input type="checkbox" checked={s.showTicks !== false} onChange={e => upd(s.id, { showTicks: e.target.checked })} /> Fore/aft ticks</label>
+            <label style={{ display: "flex", gap: 5, alignItems: "center", color: C.label, fontSize: 11, marginTop: 8, fontFamily: "'JetBrains Mono', monospace", cursor: "pointer" }}><input type="checkbox" checked={s.showTicks !== false} onChange={e => upd(s.id, { showTicks: e.target.checked })} /> Fore/aft ticks</label>
             {s.showTicks !== false && numField("Tick spacing mm", s.tickSpacing || 20, 5, 60, 1, v => upd(s.id, { tickSpacing: v }))}
             {numField("Position mm from tail", Math.round((s.pos != null ? s.pos : bootPos) * L), 0, Math.round(L), 1, v => upd(s.id, { pos: Math.max(0, Math.min(1, v / L)) }))}
-            <div style={{ color: C.labelDim, fontSize: 12, marginTop: 6, lineHeight: 1.4, fontFamily: FONT }}>Placed at the narrowest point (boot center) and drawn on both skis. The ticks mark steps forward and back for lining up the bindings.</div>
+            <div style={{ color: C.labelDim, fontSize: 10, marginTop: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>Auto-placed at the narrowest point (boot center) and drawn on both skis. Ticks mark ±spacing fore/aft for binding alignment. Mark width narrows them in from the edges for a subtler look.</div>
           </>)}
         </div>
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", padding: 14, gap: 10 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: 5, color: C.label, fontSize: 13, fontFamily: FONT, cursor: "pointer" }}><input type="checkbox" checked={guides} onChange={e => setGuides(e.target.checked)} /> {isBoard ? "Board" : "Ski"} and bleed guides</label>
-            <label style={{ display: "flex", alignItems: "center", gap: 5, color: C.label, fontSize: 13, fontFamily: FONT, cursor: "pointer" }}><input type="checkbox" checked={crop} onChange={e => setCrop(e.target.checked)} /> Crop marks</label>
+            <label style={{ display: "flex", alignItems: "center", gap: 5, color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", cursor: "pointer" }}><input type="checkbox" checked={guides} onChange={e => setGuides(e.target.checked)} /> Ski + bleed guides</label>
+            <label style={{ display: "flex", alignItems: "center", gap: 5, color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", cursor: "pointer" }}><input type="checkbox" checked={crop} onChange={e => setCrop(e.target.checked)} /> Crop marks</label>
             <div style={{ display: "flex", gap: 4, marginLeft: "auto", alignItems: "center" }}>
               <button onClick={() => setZoom(z => Math.max(1, z / 1.3))} style={btn(false)}>−</button>
-              <span style={{ color: C.labelDim, fontSize: 12.5, fontFamily: FONT, minWidth: 46, textAlign: "center" }}>{Math.round(zoom * 100)}%</span>
+              <span style={{ color: C.labelDim, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", minWidth: 46, textAlign: "center" }}>{Math.round(zoom * 100)}%</span>
               <button onClick={() => setZoom(z => Math.min(12, z * 1.3))} style={btn(false)}>+</button>
               <button onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} style={btn(false)}>Fit</button>
             </div>
           </div>
-          <div ref={wrapRef} style={{ flex: 1, minHeight: 260, background: C.bgDeep, borderRadius: 7, border: `1px solid ${C.panelBorder}`, overflow: "hidden" }}>
+          <div ref={wrapRef} style={{ flex: 1, minHeight: 260, background: C.bgDeep, borderRadius: 6, border: `1px solid ${C.panelBorder}`, overflow: "hidden" }}>
             <canvas ref={cvRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onWheel={onWheel} onDoubleClick={() => mode === "pen" && finishPen(true)} style={{ display: "block", cursor: drawing ? "crosshair" : (mode !== "select" ? "crosshair" : cur), touchAction: "none" }} />
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
-            <div><div style={lab}>Resolution (dpi)</div><div style={{ display: "flex", gap: 4 }}>{[150, 200, 300].map(d => <button key={d} onClick={() => setDpi(d)} style={btn(dpi === d)}>{d}</button>)}</div></div>
-            <label title="Adds the ski outline as a solid black 0.5 mm line to trim along, plus blue alignment ticks if alignment holes are on" style={{ display: "flex", alignItems: "center", gap: 5, color: C.label, fontSize: 12.5, fontFamily: FONT, paddingBottom: 6, cursor: "pointer" }}><input type="checkbox" checked={cutLines} onChange={e => setCutLines(e.target.checked)} /> Include cut lines</label>
-            <span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT, paddingBottom: 4 }}>{outPx.w.toLocaleString()} × {outPx.h.toLocaleString()} px</span>
-            <button disabled={!!busy} onClick={() => exportImg("png")} style={{ background: C.accent, color: C.onAccent, border: "none", padding: "9px 16px", borderRadius: 7, cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: FONT }}>{busy || "Export PNG to print"}</button>
-            <button disabled={!!busy} onClick={() => exportImg("jpg")} style={{ background: "transparent", color: C.label, border: `1px solid ${C.inputBorder}`, padding: "9px 14px", borderRadius: 7, cursor: "pointer", fontSize: 13, fontFamily: FONT }}>JPG</button>
-            <button disabled={!!busy} onClick={() => applyToSki(true)} title="Use this design as the ski's topsheet. It shows in the plan view, 3D, build card and design study" className="btn soft">Put it on the {isBoard ? "board" : "ski"}</button>
+            <div><div style={lab}>Export DPI</div><div style={{ display: "flex", gap: 4 }}>{[150, 200, 300].map(d => <button key={d} onClick={() => setDpi(d)} style={btn(dpi === d)}>{d}</button>)}</div></div>
+            <label title="Adds the ski outline as a solid black 0.5 mm line to trim along, plus blue alignment ticks if alignment holes are on" style={{ display: "flex", alignItems: "center", gap: 5, color: C.label, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace", paddingBottom: 6, cursor: "pointer" }}><input type="checkbox" checked={cutLines} onChange={e => setCutLines(e.target.checked)} /> Include cut lines</label>
+            <span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", paddingBottom: 4 }}>{outPx.w.toLocaleString()} × {outPx.h.toLocaleString()} px</span>
+            <button disabled={!!busy} onClick={() => exportImg("png")} style={{ background: C.heading, color: C.bgDeep, border: "none", padding: "9px 16px", borderRadius: 4, cursor: "pointer", fontSize: 12.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>{busy || "Export PNG (print-ready)"}</button>
+            <button disabled={!!busy} onClick={() => exportImg("jpg")} style={{ background: "transparent", color: C.label, border: `1px solid ${C.inputBorder}`, padding: "9px 14px", borderRadius: 4, cursor: "pointer", fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>JPG</button>
+            <button disabled={!!busy} onClick={() => applyToSki(true)} title="Use this design as the ski's topsheet — shows in the plan view, 3D, build card and design study" style={{ background: C.torch, color: "#fff", border: "none", padding: "9px 16px", borderRadius: 4, cursor: "pointer", fontSize: 12.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>✓ Apply to ski</button>
           </div>
-          <details style={{ fontFamily: FONT, fontSize: 12.5, color: C.value, lineHeight: 1.5 }}>
-            <summary style={{ color: C.heading, fontWeight: 600, marginBottom: 4, cursor: "pointer" }}>Getting it printed</summary>
+          <div style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 5, padding: 10, fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: C.value, lineHeight: 1.5 }}>
+            <div style={{ color: C.heading, fontWeight: 700, marginBottom: 4 }}>PRINT & SEND OUT</div>
             <div style={{ color: C.labelDim, marginBottom: 6 }}>Your export is <b style={{ color: C.value }}>{(tL / 25.4).toFixed(1)}" × {(tW / 25.4).toFixed(1)}"</b> including a {bleed} mm ({(bleed / 25.4).toFixed(2)}") bleed outside the trim box and a {margin} mm ({(margin / 25.4).toFixed(2)}") margin between each ski and the trim box. Check what resolution and color mode your print shop wants. The file is RGB; if a shop needs CMYK, convert it in an image editor.</div>
-            <div style={{ color: C.labelDim, marginBottom: 6,}}>A few shops that print custom topsheets, as examples and not endorsements:</div>
-            {TOPSHEET_PRINTERS.map(p => (<div key={p.name} style={{ marginBottom: 4 }}><a href={p.url} target="_blank" rel="noreferrer" style={{ color: C.heading, textDecoration: "none" }}>{p.name} ↗</a><span style={{ color: C.labelDim }}>: {p.note}</span></div>))}
-          </details>
+            <div style={{ color: C.labelDim, marginBottom: 6, fontStyle: "italic" }}>A few shops that print custom topsheets (examples, not endorsements):</div>
+            {TOPSHEET_PRINTERS.map(p => (<div key={p.name} style={{ marginBottom: 4 }}><a href={p.url} target="_blank" rel="noreferrer" style={{ color: C.heading, textDecoration: "none" }}>{p.name} ↗</a><span style={{ color: C.labelDim }}> — {p.note}</span></div>))}
+          </div>
         </div>
       </div>
     </div>
@@ -9796,12 +9765,12 @@ function InsertDiagram({ C, prof }) {
   const cone = prof === "cone", flange = prof !== "none";
   const wood = "rgba(200,147,90,0.22)", metal = "rgba(160,166,172,0.9)", dim = C.heading, txt = C.label;
   const fTop = cone ? 96 : 98, bBot = flange ? fTop : 110;
-  const T = (x, y, s, a) => <text x={x} y={y} fill={txt} fontSize={a ? 12 : 10} fontWeight={a ? 600 : 500} textAnchor="middle" fontFamily={FONT}>{s}</text>;
+  const T = (x, y, s, a) => <text x={x} y={y} fill={txt} fontSize={a ? 12 : 10} fontWeight={a ? 700 : 400} textAnchor="middle" fontFamily="'JetBrains Mono', monospace">{s}</text>;
   return (
     <svg viewBox="0 0 300 150" style={{ width: "100%", maxWidth: 330, display: "block", margin: "4px auto 2px" }} role="img" aria-label="Insert cross-section with dimensions A to D">
       <rect x="20" y="30" width="260" height="80" rx="3" fill={wood} stroke={C.inputBorder} />
-      <text x="24" y="25" fill={C.labelDim} fontSize="9" fontFamily={FONT}>top face</text>
-      <text x="24" y="124" fill={C.labelDim} fontSize="9" fontFamily={FONT}>bottom face</text>
+      <text x="24" y="25" fill={C.labelDim} fontSize="9" fontFamily="'JetBrains Mono', monospace">top face</text>
+      <text x="24" y="124" fill={C.labelDim} fontSize="9" fontFamily="'JetBrains Mono', monospace">bottom face</text>
       <rect x="138" y="42" width="24" height={bBot - 42} fill={metal} />
       {flange && !cone && <rect x="110" y="98" width="80" height="12" fill={metal} />}
       {cone && <polygon points="130,96 170,96 190,110 110,110" fill={metal} />}
@@ -9849,7 +9818,7 @@ function CoreStripTopView({ ski, width, height }) {
   const coreAt = xx => { let pos = -1e9, neg = 1e9; for (let i = 0; i < core.length; i++) { const a = core[i], b = core[(i + 1) % core.length]; if ((a.x - xx) * (b.x - xx) <= 0 && a.x !== b.x) { const t = (xx - a.x) / (b.x - a.x), y = a.y + t * (b.y - a.y); pos = Math.max(pos, y); neg = Math.min(neg, y); } } return pos > -1e8 ? [neg, pos] : [-bw / 2, bw / 2]; };
   const [cNeg, cPos] = coreAt(xc), [eNeg, ePos] = coreAt(x1 - 0.01);
   const sw = sidewallProps(ski.layup && ski.layup.sidewall);
-  const txt = C.value, dim = C.labelDim, brass = C.heading, edgeCol = "#a9b0b7", swCol = "#6b7580";
+  const txt = C.value, dim = C.labelDim, brass = C.heading, edgeCol = "#a9b0b7", swCol = "#3d3b44";
   const id = "cstv" + Math.round(xc);
   // strip labels on the right, pushed apart so they never overlap
   const vis = bands.map(q => ({ ...q, ya: Math.max(q.a, eNeg), yb: Math.min(q.b, ePos), atWaist: Math.max(0, Math.min(q.b, cPos) - Math.max(q.a, cNeg)) })).filter(q => q.yb > q.ya);
@@ -9857,14 +9826,14 @@ function CoreStripTopView({ ski, width, height }) {
   const nm = k => (CORE_MATERIALS[k] || CORE_MATERIALS.poplar).name;
   const f = v => (Math.round(v * 10) / 10).toString();
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ display: "block", background: C.canvasBg, borderRadius: 7 }} role="img" aria-label="Top view of a section of the core">
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ display: "block", background: C.canvasBg, borderRadius: 4 }} role="img" aria-label="Top view of a section of the core">
       <defs>
         <clipPath id={id + "s"}><rect x={X(x0)} y={0} width={S * sc} height={height} /></clipPath>
         <clipPath id={id + "o"}><polygon points={oPts} /></clipPath>
         <clipPath id={id + "c"}><polygon points={cPts} /></clipPath>
       </defs>
-      <text x={16} y={24} fill={brass} fontSize="13" fontWeight="600" fontFamily={FONT}>{st ? "Core strips" : "Core"} from above</text>
-      <text x={16} y={42} fill={dim} fontSize="11.5" fontFamily={FONT}>{Math.round(S)} mm section at the waist (narrowest point between the contacts) {"\u00b7"} tip {"\u2192"}</text>
+      <text x={16} y={24} fill={brass} fontSize="13" fontFamily="'JetBrains Mono', monospace" letterSpacing="2">{st ? "CORE STRIPS" : "CORE"} {"\u00b7"} TOP VIEW</text>
+      <text x={16} y={42} fill={dim} fontSize="11.5" fontFamily="'JetBrains Mono', monospace">{Math.round(S)} mm section at the waist (narrowest point between the contacts) {"\u00b7"} tip {"\u2192"}</text>
       <g clipPath={`url(#${id}s)`}>
         <polygon points={oPts} fill={swCol} />
         <g clipPath={`url(#${id}o)`}><polygon points={oPts} fill="none" stroke={edgeCol} strokeWidth={2 * EDGE_W * sc} /></g>
@@ -9878,25 +9847,25 @@ function CoreStripTopView({ ski, width, height }) {
       <line x1={X(x1)} x2={X(x1)} y1={padT - 8} y2={height - padB + 8} stroke={dim} strokeDasharray="5 4" />
       <line x1={X(x0) - 26} x2={X(x0) - 26} y1={Y(cNeg)} y2={Y(cPos)} stroke={brass} strokeWidth={1.2} />
       <line x1={X(x0) - 31} x2={X(x0) - 21} y1={Y(cNeg)} y2={Y(cNeg)} stroke={brass} /><line x1={X(x0) - 31} x2={X(x0) - 21} y1={Y(cPos)} y2={Y(cPos)} stroke={brass} />
-      <text x={X(x0) - 34} y={midY} fill={txt} fontSize="12" fontFamily={FONT} textAnchor="middle" transform={`rotate(-90 ${X(x0) - 34} ${midY})`}>core {f(cPos - cNeg)} mm</text>
+      <text x={X(x0) - 34} y={midY} fill={txt} fontSize="12" fontFamily="'JetBrains Mono', monospace" textAnchor="middle" transform={`rotate(-90 ${X(x0) - 34} ${midY})`}>core {f(cPos - cNeg)} mm</text>
       {labs.map((q, i) => (<g key={"l" + i}>
         <line x1={X(x1) + 3} y1={Y((q.ya + q.yb) / 2)} x2={X(x1) + 14} y2={q.ly} stroke={dim} />
         <rect x={X(x1) + 17} y={q.ly - 6} width={11} height={11} fill={coreWoodColor(q.mat)} />
-        <text x={X(x1) + 33} y={q.ly + 4} fill={txt} fontSize="12.5" fontFamily={FONT}>{q.n ? `${q.n}  ${nm(q.mat)}  ${f(q.w)} mm` + (q.atWaist < q.w - 0.1 ? `, ${f(q.atWaist)} at the waist` : "") : `${nm(q.mat)} (one piece)`}</text>
+        <text x={X(x1) + 33} y={q.ly + 4} fill={txt} fontSize="12.5" fontFamily="'JetBrains Mono', monospace">{q.n ? `${q.n}  ${nm(q.mat)}  ${f(q.w)} mm` + (q.atWaist < q.w - 0.1 ? `, ${f(q.atWaist)} at the waist` : "") : `${nm(q.mat)} (one piece)`}</text>
       </g>))}
-      <rect x={16} y={height - 26} width={11} height={11} fill={edgeCol} /><text x={32} y={height - 16} fill={dim} fontSize="11" fontFamily={FONT}>steel edge</text>
-      <rect x={130} y={height - 26} width={11} height={11} fill={swCol} stroke={dim} strokeWidth={0.5} /><text x={146} y={height - 16} fill={dim} fontSize="11" fontFamily={FONT}>{sw ? "sidewall" : "space outside the core (no sidewall set)"}</text>
-      {st && <text x={width - 12} y={height - 16} fill={dim} fontSize="11" fontFamily={FONT} textAnchor="end">strip 1 = left edge, looking down with the tip away</text>}
+      <rect x={16} y={height - 26} width={11} height={11} fill={edgeCol} /><text x={32} y={height - 16} fill={dim} fontSize="11" fontFamily="'JetBrains Mono', monospace">steel edge</text>
+      <rect x={130} y={height - 26} width={11} height={11} fill={swCol} stroke={dim} strokeWidth={0.5} /><text x={146} y={height - 16} fill={dim} fontSize="11" fontFamily="'JetBrains Mono', monospace">{sw ? "sidewall" : "space outside the core (no sidewall set)"}</text>
+      {st && <text x={width - 12} y={height - 16} fill={dim} fontSize="11" fontFamily="'JetBrains Mono', monospace" textAnchor="end">strip 1 = left edge, looking down with the tip away</text>}
     </svg>
   );
 }
-function NumberInput({ value, min, max, step, onCommit, style, onFocus, onBlur, label }) {
+function NumberInput({ value, min, max, step, onCommit, style, onFocus, onBlur }) {
   const [txt, setTxt] = useState(value == null ? "" : String(value));
   const focused = useRef(false);
   useEffect(() => { if (!focused.current) setTxt(value == null ? "" : String(value)); }, [value]);
   const clampV = v => { if (min != null) v = Math.max(min, v); if (max != null) v = Math.min(max, v); return v; };
   return (
-    <input type="number" value={txt} min={min} max={max} step={step} style={style} aria-label={label}
+    <input type="number" value={txt} min={min} max={max} step={step} style={style}
       onFocus={e => { focused.current = true; if (onFocus) onFocus(e); }}
       onChange={e => {
         setTxt(e.target.value);
@@ -10399,7 +10368,7 @@ function ClassDesigner() {
     </>)),
   };
   return (
-    <div className="classpage" style={{ height: "100vh", overflowY: "auto", WebkitOverflowScrolling: "touch", background: C.bg, color: C.value, fontFamily: font }}>
+    <div style={{ height: "100vh", overflowY: "auto", WebkitOverflowScrolling: "touch", background: C.bg, color: C.value, fontFamily: font }}>
       <VeneerDefs veneers={cfg.veneers} />
       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12, padding: "12px 16px", borderBottom: `1px solid ${C.panelBorder}` }}>
         <img src={cfg.logoSrc} alt={cfg.brandName} style={{ height: 34, width: "auto", filter: C.logoFilter || "none" }} />
@@ -10429,9 +10398,9 @@ function ClassDesigner() {
     </div>);
 }
 
-export default function App() {
+export default function App({ handoff, bridge }) {
   if (CLASS_MODE) return <ClassDesigner />;   // the class design page has its own layout
-  const [ski, setSki] = useState(DEFAULT_SKI);
+  const [ski, setSki] = useState((handoff && handoff.ski) || DEFAULT_SKI);
   const [printOpts, setPrintOpts] = useState({ core: true, profile: true, rocker: true, align: true });
   const [stepBusy, setStepBusy] = useState(false);
   const doStepExport = async () => {
@@ -10499,6 +10468,30 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  // One cohesive stylesheet for the whole UI: consistent hover/active feedback on every button, a focus
+  // ring on inputs, smooth transitions, and themed thin scrollbars. Injected once so the look is uniform
+  // across every panel regardless of the inline styles each control was built with.
+  useEffect(() => {
+    if (document.getElementById("bcs-ui-polish")) return;
+    const st = document.createElement("style"); st.id = "bcs-ui-polish";
+    st.textContent = `
+      button { transition: filter .13s ease, background-color .13s ease, border-color .13s ease, box-shadow .13s ease; }
+      button:not(:disabled):hover { filter: brightness(1.14) saturate(1.03); }
+      button:not(:disabled):active { filter: brightness(.94); transform: translateY(.5px); }
+      button:disabled { opacity: .55; }
+      input, select, textarea { transition: border-color .13s ease, box-shadow .13s ease, background-color .13s ease; }
+      input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 2px rgba(200,147,90,.30); }
+      select { -webkit-appearance: none; appearance: none; background-image:
+        linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+        background-position: right 9px center, right 5px center; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat; padding-right: 20px !important; }
+      * { scrollbar-width: thin; scrollbar-color: rgba(200,147,90,.4) transparent; }
+      *::-webkit-scrollbar { width: 9px; height: 9px; }
+      *::-webkit-scrollbar-track { background: transparent; }
+      *::-webkit-scrollbar-thumb { background: rgba(160,120,80,.32); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+      *::-webkit-scrollbar-thumb:hover { background: rgba(200,147,90,.55); background-clip: padding-box; }
+    `;
+    document.head.appendChild(st);
+  }, []);
   // The layer stack is the only layup editor now — seed it from the (triax/poplar) default the first time a
   // design lacks one, covering both new designs and older saved files.
   useEffect(() => {
@@ -10506,19 +10499,23 @@ export default function App() {
   }, [ski.layup && ski.layup.stack]);
   // Per-mode in-memory stash: when you toggle away from a mode, its design is parked here so toggling
   // back restores it (rather than mutating one shared design). Keyed "ski" / "snowboard".
-  const modeStash = useRef({});
-  // Which design step is open, and which views are on screen: null follows the step, otherwise the views picked
-  // in the Show menu.
-  const [stage, setStageRaw] = useState(() => { try { const v = localStorage.getItem("bcs_stage"); if (STAGES.some(x => x.id === v)) return v; } catch (e) { /* storage unavailable */ } return "shape"; });
-  const [pickedViews, setPickedViews] = useState(null);
-  const [bigDrawing, setBigDrawing] = useState(false);     // phones: the drawing fills the screen
-  const [help, setHelp] = useState(null);                  // "start" | "links"
-  const [planTools, setPlanTools] = useState(null);        // the plan view's header, where its buttons go
-  const areaRef = useRef(null);
-  const [area, setArea] = useState({ w: 0, h: 0 });
-  // The drawings are canvases, so they are drawn again once the typeface has loaded.
-  const [fontsReady, setFontsReady] = useState(0);
-  useEffect(() => { try { document.fonts.ready.then(() => setFontsReady(1)); } catch (e) { /* no font loading API */ } }, []);
+  const modeStash = useRef((handoff && handoff.stash) || {});
+  // Default view depends on viewport at mount: mobile/tablet → "plan" (interactive rotated
+  // ski is the primary experience), desktop → "all" (see everything at once).
+  const [activeView, setActiveView] = useState(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) return "plan";
+    return "all";
+  });
+  // Desktop: which of the five canvas views are visible. Default all; clicking one from All isolates it,
+  // then each further click adds/removes a view, so you can see any 1–5 at once (e.g. Layup + Core).
+  const [activeViews, setActiveViews] = useState(() => new Set(SKI_VIEWS));
+  const toggleView = (v) => setActiveViews(prev => {
+    if (prev.size >= SKI_VIEWS.length) return new Set([v]);   // from All, a click isolates that view
+    const next = new Set(prev);
+    next.has(v) ? next.delete(v) : next.add(v);
+    return next.size === 0 ? new Set(SKI_VIEWS) : next;        // never blank — empty reverts to All
+  });
+  const showAllViews = () => setActiveViews(new Set(SKI_VIEWS));
   const containerRef = useRef(null);
   const [size, setSize] = useState({ w: 1200, h: 800 });
   const derived = useMemo(() => computeDerived(ski), [ski]);
@@ -10529,10 +10526,13 @@ export default function App() {
   const [themeName, setThemeName] = useState(_THEME);
   const toggleTheme = useCallback(() => {
     const next = _THEME === "light" ? "dark" : "light";
-    _THEME = next; Object.assign(C, THEMES[next]); applyThemeVars();
+    _THEME = next; Object.assign(C, THEMES[next]);
     try { localStorage.setItem("bcs-theme", next); } catch (e) {}
     setThemeName(next);
   }, []);
+  useEffect(() => {
+    try { document.body.style.background = C.bg; document.documentElement.style.colorScheme = themeName; } catch (e) {}
+  }, [themeName]);
   const flex = useMemo(() => computeFlexProfile(ski), [ski, constV]);
   // Design Study: capture up to four full designs side by side to compare flex, weight and core, then export
   // one report — the trade-study workflow (titanal vs carbon, etc.) instead of one build card per design.
@@ -10597,16 +10597,16 @@ export default function App() {
 
   // ── Topsheet artwork overlay ──────────────────────────────────
   // Kept in component state (not the saved ski JSON) so large base64 images don't bloat design files.
-  const [topsheet, setTopsheet] = useState({
+  const [topsheet, setTopsheet] = useState((handoff && handoff.topsheet) || {
     src: null, name: null, opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 0, fit: "cover",
   });
   // Full editable Topsheet Designer layer stack — lifted here so it survives closing the designer and saves
   // with the file (durable, re-editable). Image layers carry a data-URL `src`; the designer decodes `img`.
-  const [tsLayers, setTsLayers] = useState(DEFAULT_TS_LAYERS);
+  const [tsLayers, setTsLayers] = useState((handoff && handoff.tsLayers) || DEFAULT_TS_LAYERS);
   const topsheetFileRef = useRef(null);
   // Base graphics : an image for the base, laid out as you see the base from
   // underneath (tail at the left). Shown on the underside in the 3D view, with its own print template.
-  const [baseArt, setBaseArt] = useState(BASE_ART_BLANK);
+  const [baseArt, setBaseArt] = useState((handoff && handoff.baseArt) || BASE_ART_BLANK);
   const baseFileRef = useRef(null);
   const setBaseArtField = useCallback((k, v) => setBaseArt(t => ({ ...t, [k]: v })), []);
   const baseShown = useMemo(() => baseArt.src && !baseArt.hidden ? baseArt : null, [baseArt]);
@@ -10809,7 +10809,27 @@ export default function App() {
   const toggleCamSec = k => setCamSec(s => ({ ...s, [k]: !s[k] }));
   const setAllCamSec = v => setCamSec({ setup: v, materials: v, operation: v, tools: v, output: v });
   const [topsheetOpen, setTopsheetOpen] = useState(false);
+  useEffect(() => {
+    let st = document.getElementById("bcs-polish");
+    if (!st) { st = document.createElement("style"); st.id = "bcs-polish"; document.head.appendChild(st); }
+    st.textContent = `
+      button { transition: filter .13s ease, transform .05s ease, box-shadow .15s ease; }
+      button:hover:not(:disabled) { filter: brightness(1.1); }
+      button:active:not(:disabled) { transform: translateY(1px); }
+      button:disabled { opacity: .5; cursor: default; }
+      input, select, textarea { transition: border-color .13s ease, box-shadow .13s ease; }
+      input:focus, select:focus, textarea:focus { border-color: ${C.heading} !important; box-shadow: 0 0 0 2px ${C.heading}33; }
+      input[type=range] { accent-color: ${C.heading}; }
+      input[type=checkbox], input[type=radio] { accent-color: ${C.heading}; }
+      a { transition: opacity .13s ease; } a:hover { opacity: .82; }
+      *::-webkit-scrollbar { width: 11px; height: 11px; }
+      *::-webkit-scrollbar-track { background: transparent; }
+      *::-webkit-scrollbar-thumb { background: ${C.panelBorder}; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+      *::-webkit-scrollbar-thumb:hover { background: ${C.heading}99; background-clip: padding-box; }
+    `;
+  }, [themeName]);
   const [preview3D, setPreview3D] = useState(false);
+  const [asymOpen, setAsymOpen] = useState(false);
   const openSpecPreview = useCallback(() => {
     const run = (logoDims) => setPreviewSvg(buildSpecSheetSVG(ski, derived, flex, bom, { name: builderBrand.name, logoSrc: builderBrand.logoSrc, logoDims }, { artwork: bcArtwork, topsheet }));
     if (builderBrand.logoSrc) { const lg = new Image(); lg.onload = () => run({ w: lg.naturalWidth, h: lg.naturalHeight }); lg.onerror = () => run(null); lg.src = builderBrand.logoSrc; } else run(null);
@@ -11327,10 +11347,10 @@ export default function App() {
     const w = window.open("", "_blank");
     if (w) { w.document.write(html); w.document.close(); } else downloadFile(html, `setup-${CAM_FILE_SLUGS[camOpt.op] || camOpt.op}-${ski.length}mm.html`, "text/html");
   }, [camResult, camOpt, camMachine, ski, alignDrillOp]);
-  const camLabel = { color: C.label, fontSize: 12.5, marginBottom: 3, fontFamily: FONT };
-  const camSmall = { color: C.labelDim, fontSize: 12, marginBottom: 2, fontFamily: FONT };
-  const camInput = { width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "5px 7px", color: C.value, fontSize: 13, fontFamily: FONT, outline: "none", boxSizing: "border-box" };
-  const camSeg = on => ({ flex: 1, padding: "6px 4px", fontSize: 12, fontFamily: FONT, background: on ? C.accentSoft : C.panel, color: on ? C.accentText : C.label, border: `1px solid ${on ? C.accentSoft : C.inputBorder}`, borderRadius: 7, cursor: "pointer", fontWeight: on ? 600 : 500 });
+  const camLabel = { color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 };
+  const camSmall = { color: C.labelDim, fontSize: 10, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" };
+  const camInput = { width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "5px 7px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" };
+  const camSeg = on => ({ flex: 1, padding: "6px 4px", fontSize: 10, fontFamily: "'JetBrains Mono', monospace", background: on ? C.heading : C.inputBg, color: on ? C.bgDeep : C.label, border: `1px solid ${on ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer", fontWeight: on ? 700 : 400 });
 
   // ── Save / Load state ─────────────────────────────────────────
   const fileInputRef = useRef(null);
@@ -11339,6 +11359,7 @@ export default function App() {
 
   // On mount: restore the last-active mode's autosave if it differs from that mode's default.
   useEffect(() => {
+    if (handoff) return;   // the design came across from the other layout: nothing to restore
     const lastMode = readLastMode();
     const saved = readAutosave(lastMode);
     const baseline = lastMode === "snowboard" ? SNOWBOARD_PRESETS[0] : DEFAULT_SKI;
@@ -11346,6 +11367,15 @@ export default function App() {
       setRecoverBanner({ ...saved, mode: lastMode });
     }
   }, []);
+
+  // What the other layout needs when someone switches with this design open (see main.jsx).
+  useEffect(() => {
+    if (!bridge) return;
+    bridge.current = () => {
+      writeAutosave(ski);
+      return { ski, stash: modeStash.current, topsheet, baseArt, tsLayers: tsLayers.map(l => (l.type === "img" ? { ...l, img: undefined } : l)) };
+    };
+  });
 
   // Debounced autosave: write to localStorage 1 second after the last edit.
   useEffect(() => {
@@ -11480,24 +11510,70 @@ export default function App() {
 
   // ── Accordion section state ──────────────────────────────────
   // Persisted in localStorage so user's preferred layout sticks across sessions.
-  const ACCORDION_KEY = "bcs_groups";
+  const ACCORDION_KEY = "bcs_sections_open";
   const defaultSectionsOpen = {
-    presets: true, dimensions: true, sidecut: true, splitboard: true,
-    sideProfile: true, camber: true,
-    coreThick: true, edges: true,
-    layup: true,
-    snowboard: true, bindingMount: true,
-    flex: true,
-    topsheet: true, baseArt: true,
-    printExport: true, cam: true,
+    gettingStarted: false, // brief onboarding, collapsed by default so main controls show first
+    file: true,
+    views: true,
+    presets: true,
+    splitboard: true,     // only shown in splitboard mode; relevant section, open there
+    symmetry: false, bindingMount: false,
+    dimensions: true,
+    snowboard: true,
+    coreFill: false,
+    sideProfile: false,
+    symmetry: false, bindingMount: false,
+    layup: false,
+    inserts: false,
+    topsheet: false,
+    flex: true,           // open by default so the rating chip is visible
+    materials: false,
+    buildCard: false,
+    printExport: false,
+    cncExport: false,
+    cam: false,
+    designStudy: false,
+    externalTools: false,
+    suppliers: false,
+    beta: true,
   };
   const [sectionsOpen, setSectionsOpen] = useState(() => {
-    try { const raw = localStorage.getItem(ACCORDION_KEY); if (raw) return { ...defaultSectionsOpen, ...JSON.parse(raw) }; } catch (e) { /* storage unavailable */ }
+    try {
+      const raw = localStorage.getItem(ACCORDION_KEY);
+      if (raw) return { ...defaultSectionsOpen, ...JSON.parse(raw) };
+    } catch (e) {}
     return defaultSectionsOpen;
   });
-  const saveSections = next => { try { localStorage.setItem(ACCORDION_KEY, JSON.stringify(next)); } catch (e) { /* storage unavailable */ } return next; };
-  const toggleSection = useCallback(key => setSectionsOpen(prev => saveSections({ ...prev, [key]: !prev[key] })), []);
-  const openSections = useCallback((...keys) => setSectionsOpen(prev => saveSections({ ...prev, ...Object.fromEntries(keys.map(k => [k, true])) })), []);
+  // One-panel-at-a-time: opening a panel auto-collapses the others. Opt-in, persisted.
+  const [singleOpen, setSingleOpen] = useState(() => { try { return localStorage.getItem("bcs_single_open") === "1"; } catch (e) { return false; } });
+  const singleOpenRef = useRef(singleOpen);
+  useEffect(() => { singleOpenRef.current = singleOpen; try { localStorage.setItem("bcs_single_open", singleOpen ? "1" : "0"); } catch (e) {} }, [singleOpen]);
+  const [sidebarQuery, setSidebarQuery] = useState("");
+  const toggleSection = useCallback((key) => {
+    setSectionsOpen(prev => {
+      const opening = !prev[key];
+      let next;
+      if (opening && singleOpenRef.current) { next = {}; for (const k of Object.keys(prev)) next[k] = false; next[key] = true; }
+      else next = { ...prev, [key]: !prev[key] };
+      try { localStorage.setItem(ACCORDION_KEY, JSON.stringify(next)); } catch (e) {}
+      return next;
+    });
+  }, []);
+  const setAllSections = useCallback((open) => {
+    setSectionsOpen(prev => {
+      const next = {}; for (const k of Object.keys(prev)) next[k] = open;
+      try { localStorage.setItem(ACCORDION_KEY, JSON.stringify(next)); } catch (e) {}
+      return next;
+    });
+  }, []);
+  const toggleGroup = useCallback((keys) => {
+    setSectionsOpen(prev => {
+      const allOpen = keys.every(k => !!prev[k]);
+      const next = { ...prev }; keys.forEach(k => next[k] = !allOpen);
+      try { localStorage.setItem(ACCORDION_KEY, JSON.stringify(next)); } catch (e) {}
+      return next;
+    });
+  }, []);
 
   // Feedback modal state. `feedbackTrigger` records WHY the modal was opened (for analytics
   // in the form submission payload — "manual" vs "first-export-prompt").
@@ -11544,130 +11620,271 @@ export default function App() {
   // Desktop: ≥ 1024   (iPad landscape, laptops, monitors) — original layout
   const isMobile = size.w < 768;
   const isTablet = size.w >= 768 && size.w < 1024;
-  const isCompact = isMobile || isTablet;  // both put the drawing above the settings
-  const [panelW, setPanelW] = useState(() => { try { const v = parseInt(localStorage.getItem("bcs_sidebar_w")); if (v >= 280 && v <= 560) return v; } catch (e) { /* storage unavailable */ } return 316; });
-  useEffect(() => { try { localStorage.setItem("bcs_sidebar_w", String(panelW)); } catch (e) { /* storage unavailable */ } }, [panelW]);
+  const isCompact = isMobile || isTablet;  // both use drawer sidebar
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  // ── Resizable sidebar + navigation refs ──
+  const [panelW, setPanelW] = useState(() => { try { const v = parseInt(localStorage.getItem("bcs_sidebar_w")); if (v >= 240 && v <= 560) return v; } catch (e) {} return 290; });
+  useEffect(() => { try { localStorage.setItem("bcs_sidebar_w", String(panelW)); } catch (e) {} }, [panelW]);
+  const [barH, setBarH] = useState(96);
   const sidebarScrollRef = useRef(null);
+  const groupRefs = useRef({});
+  const barRef = useRef(null);
   const startResize = useCallback((e) => {
-    const left = e.currentTarget.previousElementSibling.getBoundingClientRect().left;
-    const onMove = (ev) => setPanelW(Math.max(280, Math.min(560, ev.clientX - left)));
+    const onMove = (ev) => setPanelW(Math.max(240, Math.min(560, ev.clientX)));
     const onUp = () => { document.removeEventListener("mousemove", onMove); document.removeEventListener("mouseup", onUp); document.body.style.userSelect = ""; };
     document.addEventListener("mousemove", onMove); document.addEventListener("mouseup", onUp);
     document.body.style.userSelect = "none"; e.preventDefault();
   }, []);
-  const setStage = id => {
-    setStageRaw(id); setBigDrawing(false);
-    if (isCompact) setPickedViews(null);   // a phone shows one view, the step's own
-    try { localStorage.setItem("bcs_stage", id); } catch (e) { /* storage unavailable */ }
-    if (sidebarScrollRef.current) sidebarScrollRef.current.scrollTop = 0;
-  };
-  // "Find a setting": go to the step, open the group and bring it into view.
-  const pickSetting = s => {
-    if (s.help === "feedback") { openFeedback(); return; }
-    if (s.help) { setHelp(s.help); return; }
-    setStage(s.stage); openSections(s.k);
-    setTimeout(() => { const el = document.querySelector(`[data-group="${s.k}"]`); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
-  };
-
-  const board = (ski.mode || "ski") === "snowboard";
+  const scrollToGroup = useCallback((id) => { const el = groupRefs.current[id]; if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, []);
+  const runSearch = useCallback((q) => {
+    setSidebarQuery(q);
+    const ql = q.trim().toLowerCase(); if (!ql) return;
+    for (const g of SIDEBAR_GROUPS) {
+      for (const s of g.sections) {
+        if (s.mode && s.mode !== (ski.mode || "ski")) continue;
+        if (s.title.toLowerCase().includes(ql) || s.terms.includes(ql)) {
+          setSectionsOpen(prev => { const n = singleOpenRef.current ? Object.fromEntries(Object.keys(prev).map(k => [k, false])) : { ...prev }; n[s.key] = true; try { localStorage.setItem(ACCORDION_KEY, JSON.stringify(n)); } catch (e) {} return n; });
+          setTimeout(() => scrollToGroup(g.id), 60);
+          return;
+        }
+      }
+    }
+  }, [ski.mode, scrollToGroup]);
+  // Keep the sticky-header offset in sync with the top bar's real height (it grows when search wraps).
+  useEffect(() => { const el = barRef.current; if (!el || typeof ResizeObserver === "undefined") return; const ro = new ResizeObserver(() => setBarH(el.offsetHeight)); ro.observe(el); setBarH(el.offsetHeight); return () => ro.disconnect(); }, []);
+  // Restore the sidebar scroll position from last visit, and save it as you scroll.
+  useEffect(() => { const el = sidebarScrollRef.current; if (!el) return; try { const t = parseInt(localStorage.getItem("bcs_sidebar_scroll")); if (t > 0) setTimeout(() => { if (sidebarScrollRef.current) sidebarScrollRef.current.scrollTop = t; }, 30); } catch (e) {} }, []);
+  const scrollSaveTimer = useRef(null);
+  const onSidebarScroll = useCallback(() => { if (scrollSaveTimer.current) return; scrollSaveTimer.current = setTimeout(() => { scrollSaveTimer.current = null; const el = sidebarScrollRef.current; if (el) { try { localStorage.setItem("bcs_sidebar_scroll", String(el.scrollTop)); } catch (e) {} } }, 350); }, []);
+  // Close the drawer if the viewport grows back to desktop while it was open,
+  // to prevent a lingering overlay when someone rotates or resizes a window.
   useEffect(() => {
-    const el = areaRef.current; if (!el) return undefined;
-    const ro = new ResizeObserver(() => setArea({ w: Math.floor(el.clientWidth), h: Math.floor(el.clientHeight) }));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  // The views on screen and how tall each one is. A lone view gets all the room; the layup drawing takes its
-  // natural height beside others, and the plan view a bigger share than the graphs.
-  const shownViews = pickedViews || STAGES.find(x => x.id === stage).views;
-  const drawViews = isCompact ? shownViews.slice(0, 1) : pickedViews ? SKI_VIEWS.filter(v => shownViews.includes(v)) : shownViews;
-  const toggleView = v => { const next = shownViews.includes(v) ? shownViews.filter(x => x !== v) : [...shownViews, v]; setPickedViews(next.length ? next : null); };
-  const viewH = {};
-  {
-    let room = Math.max(0, area.h - drawViews.length * (isCompact ? 34 : 39));
-    const others = drawViews.filter(v => v !== "layers" || drawViews.length === 1);
-    if (others.length < drawViews.length) { viewH.layers = Math.min(buildLayerStackSVG(ski, { w: 460 }).height + 30, Math.floor(room * (drawViews.length === 2 ? 0.52 : 0.42))); room -= viewH.layers; }
-    const share = v => v === "plan" ? 1.8 : 1, sum = others.reduce((a, v) => a + share(v), 0) || 1;
-    others.forEach(v => { viewH[v] = Math.floor(room * share(v) / sum); });
+    if (!isCompact && drawerOpen) setDrawerOpen(false);
+  }, [isCompact, drawerOpen]);
+
+  // Coerce activeView when transitioning across the compact/desktop boundary:
+  // - Desktop views (all/profile/core/flex) collapse to "analysis" on compact.
+  // - The compact "analysis" value collapses to "all" on desktop.
+  // "plan" is valid in both modes and passes through unchanged.
+  useEffect(() => {
+    if (isCompact && activeView !== "plan" && activeView !== "analysis") {
+      setActiveView("analysis");
+    } else if (!isCompact && activeView === "analysis") {
+      setActiveView("all");
+    }
+  }, [isCompact, activeView]);
+
+  const mobileHeaderH = 52;
+  const desktopHeaderH = 56;
+  const headerH = isCompact ? mobileHeaderH : desktopHeaderH;
+  // The persistent top header takes a fixed slice of height on all screen sizes.
+  // On compact, the sidebar becomes a drawer so the canvas also gets full width.
+  const canvasW = isCompact ? size.w : (size.w - panelW - 5);
+  const canvasAreaH = Math.max(0, size.h - headerH - 40);   // 40 = the view-switcher bar at the top of the main panel
+  let planH = 0, profH = 0, coreH = 0, flexH = 0, layersH = 0, camH = 0;
+  // On compact viewports, we simplify the view options down to two: "plan" (the interactive
+  // rotated vertical ski) and "analysis" (a compact stack of Profile + Core + Flex). Any legacy
+  // activeView value that isn't "plan" collapses into "analysis". This avoids the terrible
+  // stretched look of, say, "profile" alone on a phone.
+  //
+  // Reserve ~34px at the top of "analysis" mode for a small "expand these on desktop" banner.
+  const analysisNoticeH = isCompact ? 34 : 0;
+  let effectiveActiveView = "all";
+  if (isCompact) {
+    effectiveActiveView = (activeView === "plan") ? "plan" : "analysis";
+    if (effectiveActiveView === "plan") planH = canvasAreaH;
+    else {
+      const available = canvasAreaH - analysisNoticeH;
+      profH = Math.floor(available / 3);
+      coreH = Math.floor(available / 3);
+      flexH = available - profH - coreH;
+    }
+  } else {
+    // Desktop: draw whichever views are in the active set.
+    const sel = activeViews, n = sel.size;
+    if (n >= SKI_VIEWS.length) {
+      // "All" — give the layup band its natural height (capped) and compress the rest to fit.
+      const stackNatH = buildLayerStackSVG(ski, { w: 460 }).height + 70;
+      layersH = Math.min(stackNatH, Math.floor(canvasAreaH * 0.42));
+      const rest = canvasAreaH - layersH;
+      planH = Math.floor(rest * 0.50);
+      profH = Math.floor(rest * 0.16);
+      coreH = Math.floor(rest * 0.17);
+      flexH = rest - planH - profH - coreH;
+    } else if (n === 1) {
+      const v = [...sel][0];
+      if (v === "plan") planH = canvasAreaH; else if (v === "profile") profH = canvasAreaH; else if (v === "core") coreH = canvasAreaH; else if (v === "flex") flexH = canvasAreaH; else if (v === "layers") layersH = canvasAreaH;
+    } else {
+      // A subset of 2–4: give the layup its natural height (capped) if shown, split the rest by weight.
+      let remaining = canvasAreaH;
+      if (sel.has("layers")) { const nat = buildLayerStackSVG(ski, { w: 460 }).height + 70; layersH = Math.min(nat, Math.floor(canvasAreaH * (n === 2 ? 0.52 : 0.42))); remaining -= layersH; }
+      const WT = { plan: 3, profile: 1, core: 1, flex: 1 };
+      const others = SKI_VIEWS.filter(v => v !== "layers" && sel.has(v));
+      const sumW = others.reduce((a, v) => a + WT[v], 0) || 1;
+      let used = 0;
+      others.forEach((v, i) => { const h = (i === others.length - 1) ? (remaining - used) : Math.floor(remaining * WT[v] / sumW); used += h; if (v === "plan") planH = h; else if (v === "profile") profH = h; else if (v === "core") coreH = h; else if (v === "flex") flexH = h; });
+    }
   }
 
   const setLayup = (key, val) => setSki(s => ({ ...s, layup: { ...s.layup, [key]: val } }));
 
-  const inputField = (label, param, min, max, step, unit = "mm", unset) => (   // unset: what the design uses until a value is typed
-    <Num label={label} unit={unit} value={ski[param] != null ? ski[param] : unset} min={min} max={max} step={step || 1}
-      onCommit={v => setSki(s => {
-        const next = { ...s, [param]: v };
-        // Contact positions depend on length / tipLength / tailLength — keep the contact-pinned
-        // core nodes sitting on the contacts when any of those change.
-        if (param === "length" || param === "tipLength" || param === "tailLength") {
-          next.coreProfile = syncCoreContacts(next);
-          // When rocker is linked to the contacts, the takeoff follows the tip/tail length.
-          if (next.rockerLinked !== false) {
-            next.tipRockerLen = next.tipLength;
-            next.tailRockerLen = next.tailLength;
+  const inputField = (label, param, min, max, step) => (
+    <div style={{ marginBottom: 7 }}>
+      <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>{label}</div>
+      <NumberInput
+        value={ski[param]} min={min} max={max} step={step || 1}
+        onCommit={v => setSki(s => {
+          const next = { ...s, [param]: v };
+          // Contact positions depend on length / tipLength / tailLength — keep the contact-pinned
+          // core nodes sitting on the contacts when any of those change.
+          if (param === "length" || param === "tipLength" || param === "tailLength") {
+            next.coreProfile = syncCoreContacts(next);
+            // When rocker is linked to the contacts, the takeoff follows the tip/tail length.
+            if (next.rockerLinked !== false) {
+              next.tipRockerLen = next.tipLength;
+              next.tailRockerLen = next.tailLength;
+            }
           }
-        }
-        return next;
-      })} />
+          return next;
+        })}
+        style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 5, padding: "7px 10px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }}
+        onFocus={e => e.target.style.borderColor = C.inputFocus}
+        onBlur={e => e.target.style.borderColor = C.inputBorder}
+      />
+    </div>
   );
-  const asymField = (param, label) => <Row label={label}><span className="len"><input type="number" value={ski[param]} step={1} onChange={e => setSki(s => ({ ...s, [param]: parseFloat(e.target.value) || 0 }))} /><span className="unit">mm</span></span></Row>;
-  const stat = (label, value) => <div><span>{label}</span><span>{value}</span></div>;
+  const selectField = (label, value, options, onChange) => (
+    <div style={{ marginBottom: 7 }}>
+      <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>{label}</div>
+      <select value={value} onChange={e => onChange(e.target.value)}
+        style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 5, padding: "7px 10px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box", cursor: "pointer" }}>
+        {Object.entries(options).map(([k, v]) => (
+          <option key={k} value={k}>
+            {v.name}{v.E > 0 ? ` (${(v.E / 1000).toFixed(v.E > 50000 ? 0 : 1)}GPa)` : ""}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+  const stat = (label, value, color) => (
+    <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", borderBottom: `1px solid ${C.panelBorder}` }}>
+      <span style={{ color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}>{label}</span>
+      <span style={{ color: color || C.heading, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: 600 }}>{value}</span>
+    </div>
+  );
+  const viewBtn = (label, val) => (
+    <button onClick={() => setActiveView(val)} style={{
+      flex: 1, padding: "6px 0", fontSize: 10, fontFamily: "'JetBrains Mono', monospace",
+      background: effectiveActiveView === val ? C.heading : C.inputBg,
+      color: effectiveActiveView === val ? C.bgDeep : C.label,
+      border: `1px solid ${effectiveActiveView === val ? C.heading : C.inputBorder}`,
+      borderRadius: 5, cursor: "pointer",
+      fontWeight: effectiveActiveView === val ? 700 : 400, textTransform: "uppercase", letterSpacing: 0.7
+    }}>{label}</button>
+  );
+  // Desktop multi-select view buttons: each toggles its view in/out of the visible set.
+  const viewToggle = (label, val) => {
+    const on = activeViews.has(val) && activeViews.size < SKI_VIEWS.length;   // in All mode, only the All button lights
+    return (
+      <button onClick={() => toggleView(val)} style={{
+        flex: 1, padding: "6px 0", fontSize: 10, fontFamily: "'JetBrains Mono', monospace",
+        background: on ? C.heading : C.inputBg, color: on ? C.bgDeep : C.label,
+        border: `1px solid ${on ? C.heading : C.inputBorder}`,
+        borderRadius: 5, cursor: "pointer", fontWeight: on ? 700 : 400, textTransform: "uppercase", letterSpacing: 0.7
+      }}>{label}</button>
+    );
+  };
+  const allViewsBtn = () => {
+    const on = activeViews.size >= SKI_VIEWS.length;
+    return (
+      <button onClick={showAllViews} style={{
+        flex: 1, padding: "6px 0", fontSize: 10, fontFamily: "'JetBrains Mono', monospace",
+        background: on ? C.heading : C.inputBg, color: on ? C.bgDeep : C.label,
+        border: `1px solid ${on ? C.heading : C.inputBorder}`,
+        borderRadius: 5, cursor: "pointer", fontWeight: on ? 700 : 400, textTransform: "uppercase", letterSpacing: 0.7
+      }}>All</button>
+    );
+  };
+  // Section-group header. Carries a ref for jump-to scrolling and a click target that collapses /
+  // expands every panel in the group at once. The info bubble keeps the one-line guidance a tap away.
+  const groupHeader = (group) => {
+    const keys = group.sections.filter(s => !s.mode || s.mode === (ski.mode || "ski")).map(s => s.key);
+    const allOpen = keys.length > 0 && keys.every(k => !!sectionsOpen[k]);
+    return (
+      <div ref={el => { groupRefs.current[group.id] = el; }} style={{ display: "flex", alignItems: "center", gap: 7, margin: "16px 2px 5px", scrollMarginTop: (barH + 6) + "px" }}>
+        <button onClick={() => toggleGroup(keys)} title={allOpen ? "Collapse this group" : "Expand this group"}
+          style={{ display: "flex", alignItems: "center", gap: 6, background: "transparent", border: "none", padding: 0, cursor: "pointer" }}>
+          <span style={{ color: C.heading, fontSize: 9, lineHeight: 1, width: 8, textAlign: "center" }}>{allOpen ? "\u25BC" : "\u25B6"}</span>
+          <span style={{ color: C.heading, fontSize: 10, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 1.5, whiteSpace: "nowrap" }}>{group.num} · {t("grp." + group.id + ".label", group.label)}</span>
+        </button>
+        {group.caption && <InfoBubble C={C} width={230}>{t("grp." + group.id + ".caption", group.caption)}</InfoBubble>}
+        <div style={{ flex: 1, height: 1, background: C.panelBorder }} />
+      </div>
+    );
+  };
   const toggleBtn = (label, key) => (
-    <Switch label={label} checked={ski[key]} onChange={nv => {
-      const u = { [key]: nv };
-      if (nv) {
-        if (key === "tipSymmetric")  u.tipNodesL  = JSON.parse(JSON.stringify(ski.tipNodesR));
-        if (key === "tailSymmetric") u.tailNodesL = JSON.parse(JSON.stringify(ski.tailNodesR));
-      }
-      setSki(s => ({ ...s, ...u }));
-    }} />
+    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+      <button onClick={() => {
+        const nv = !ski[key]; const u = { [key]: nv };
+        if (nv) {
+          if (key === "tipSymmetric")  u.tipNodesL  = JSON.parse(JSON.stringify(ski.tipNodesR));
+          if (key === "tailSymmetric") u.tailNodesL = JSON.parse(JSON.stringify(ski.tailNodesR));
+        }
+        setSki(s => ({ ...s, ...u }));
+      }} style={{ width: 30, height: 14, borderRadius: 7, border: "none", cursor: "pointer", position: "relative", background: ski[key] ? C.heading : C.inputBorder }}>
+        <div style={{ width: 10, height: 10, borderRadius: 5, background: "#F0EDE4", position: "absolute", top: 2, left: ski[key] ? 18 : 2, transition: "left 0.2s" }} />
+      </button>
+      <span style={{ color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.3 }}>{label}</span>
+    </div>
   );
-  const setSwallow = val => setSki(s => {
-    if (!val) return { ...s, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() };
-    const patch = { ...s, swallowtail: true, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: makeSwallowtail(), tailNodesL: makeSwallowtail() };
-    // A swallowtail is centerline-symmetric — clear any advanced L/R asymmetry so you don't have to hunt for a toggle.
-    if (s.asymSidecut) { patch.asymSidecut = false; patch.waistWidth = Math.round(((s.waistOutside ?? s.waistWidth) + (s.waistInside ?? s.waistWidth)) / 2); }
-    if (s.asymContact) { patch.asymContact = false; patch.tipLength = Math.round(((s.tipLengthOutside ?? s.tipLength) + (s.tipLengthInside ?? s.tipLength)) / 2); patch.tailLength = Math.round(((s.tailLengthOutside ?? s.tailLength) + (s.tailLengthInside ?? s.tailLength)) / 2); }
-    return patch;
-  });
-  const wMax = board ? 340 : 260;      // widths: boards run ~250-300mm; ski cap raised for monoskis
-  const waistMin = board ? 60 : 50, waistMax = board ? 320 : 260;   // board floor lowered for narrow single-plank / SKWAL boards; ski cap raised for monoskis
-  const lenMin = board ? 1000 : 1200;
-  // Fit, position and visibility of the topsheet or base image.
-  const artControls = (art, set, reset, remove, showLabel) => (<>
-    <Switch label={showLabel} checked={!art.hidden} onChange={v => set("hidden", !v)} />
-    <Choice label="Fit" value={art.fit} options={[["cover", "Fill"], ["contain", "Fit inside"], ["stretch", "Stretch"]]} onChange={v => set("fit", v)} />
-    {[
-      ["opacity", "Opacity", 0.1, 1, 0.05, v => `${Math.round(v * 100)}%`],
-      ["scale", "Size", 0.2, 3, 0.02, v => `${v.toFixed(2)}×`],
-      ["offsetX", "Move ↔", -0.5, 0.5, 0.01, v => `${Math.round(v * 100)}%`],
-      ["offsetY", "Move ↕", -0.5, 0.5, 0.01, v => `${Math.round(v * 100)}%`],
-      ["rotation", "Turn", -180, 180, 1, v => `${Math.round(v)}°`],
-    ].map(([key, label, min, max, step, fmt]) => (
-      <label key={key} style={{ display: "block", margin: "7px 0" }}>
-        <span style={{ display: "flex", justifyContent: "space-between" }}><span>{label}</span><span style={{ color: C.labelDim }}>{fmt(art[key])}</span></span>
-        <input type="range" min={min} max={max} step={step} value={art[key]} onChange={e => set(key, parseFloat(e.target.value))} />
-      </label>
-    ))}
-    <div className="btns"><button type="button" className="btn small" onClick={reset}>Reset position</button><button type="button" className="btn small danger" onClick={remove}>Remove image</button></div>
-  </>);
-  const alignShift = <Row label="Move the holes, + toward the tip"><span className="len"><input type="number" step={5} value={ski.alignOffset || 0} onChange={e => { const v = parseFloat(e.target.value); if (isFinite(v)) setSki(s => ({ ...s, alignOffset: Math.round(v) })); }} /><span className="unit">mm</span></span></Row>;
-  const planUp = planOrient === "vertical" || (planOrient === "auto" && isCompact);
-  const planMenu = (<>
-    <div className="mh">Plan view</div>
-    <Seg label="Plan view direction" value={planOrient} options={[["auto", "Fit screen"], ["horizontal", "Lying flat"], ["vertical", "Standing up"]]} onChange={v => setPlanView(o => ({ ...o, orient: v }))} />
-    <div className="mh">Tip on the (only turns the view)</div>
-    <Seg label="Tip side" value={planFlip} options={[[false, planUp ? "Top" : "Right"], [true, planUp ? "Bottom" : "Left"]]} onChange={v => setPlanView(o => ({ ...o, flip: v }))} />
-  </>);
 
-  // Shared by the CAM workspace.
-  const primaryBtn = { width: "100%", border: "none", borderRadius: 8, padding: "9px 12px", background: C.accent, color: C.onAccent, fontSize: 13, fontWeight: 500, fontFamily: FONT, cursor: "pointer" };
-  const secondaryBtn = { border: `1px solid ${C.panelBorder}`, borderRadius: 8, padding: "7px 10px", background: C.panel, color: C.value, fontSize: 13, fontWeight: 500, fontFamily: FONT, cursor: "pointer" };
+  const btnGrad = themeName === "light" ? "linear-gradient(180deg, #9c6a34 0%, #7f5224 100%)" : "linear-gradient(180deg, #d6a46d 0%, #bd854c 100%)";   // brass, top-lit for depth (deeper in light mode so the light label reads)
+  const btnShadow = "0 1px 2px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.22)";
+  const expBtn = {
+    background: btnGrad, border: "none", borderRadius: 5, padding: "8px 0",
+    color: C.bgDeep, fontSize: 11, fontFamily: "'JetBrains Mono', monospace",
+    cursor: "pointer", fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", width: "100%", boxShadow: btnShadow
+  };
+  // One primary action button — brass, raised, uppercase — for the prominent openers (database, 3D, cards)
+  // that were previously the stray red "torch" color and read as accidental warnings.
+  const primaryBtn = {
+    width: "100%", border: "none", borderRadius: 5, padding: "9px 12px", background: btnGrad,
+    color: C.bgDeep, fontSize: 11.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace",
+    letterSpacing: 1, textTransform: "uppercase", cursor: "pointer", boxShadow: btnShadow,
+  };
+  // Quieter counterpart: outlined, uppercase, same rhythm — for the in-panel actions (add / reset / export
+  // / print) that were each hand-styled differently. Spread {...secondaryBtn} and override only color when
+  // an action should read dimmer (a reset) rather than as an accent (an add).
+  const secondaryBtn = {
+    border: `1px solid ${C.inputBorder}`, borderRadius: 5, padding: "7px 10px", background: C.inputBg,
+    color: C.heading, fontSize: 10.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace",
+    letterSpacing: 0.8, textTransform: "uppercase", cursor: "pointer",
+  };
+  const headerBtn = {
+    background: C.bgLight, color: C.value, border: `1px solid ${C.panelBorder}`,
+    padding: "7px 12px", borderRadius: 6, cursor: "pointer", fontSize: 12, fontWeight: 600,
+    letterSpacing: "0.02em", fontFamily: "'Inter', 'Segoe UI', sans-serif",
+  };
+  const headerBtnPrimary = {
+    background: C.heading, color: C.bgDeep, border: `1px solid ${C.heading}`,
+    padding: "7px 14px", borderRadius: 6, cursor: "pointer", fontSize: 12, fontWeight: 700,
+    letterSpacing: "0.02em", fontFamily: "'Inter', 'Segoe UI', sans-serif",
+  };
   const rating = flexRating(flex.underfootK);
+
+  const viewLabelChip = (text) => (
+    <div style={{
+      position: "absolute", top: 6, left: 8,
+      color: C.heading, fontSize: 8, fontFamily: "'JetBrains Mono', monospace", fontWeight: 700,
+      background: `rgba(${C.forgeRGB},0.85)`, padding: "2px 8px", borderRadius: 2,
+      border: `1px solid ${C.panelBorder}`, textTransform: "uppercase", letterSpacing: 1, pointerEvents: "none",
+    }}>{text}</div>
+  );
 
   // ── What's new: once per release, for people who have used the app before (first-time visitors skip it). ──
   // Decide during the first render, before any effect writes its own keys (which would make everyone look like a
   // returning user).
-  const [wnReturning] = useState(() => { try { return ["bcs_sections_open", "bcs_groups", "bcs_cam", "bcs_autosave", "bcs_autosave_ski", "bcs_autosave_board", "bcs_last_mode", "bcs-lang", "bcs-theme", "bcs_study"].some(k => localStorage.getItem(k) != null); } catch (e) { return false; } });
+  const [wnReturning] = useState(() => { try { return ["bcs_sections_open", "bcs_cam", "bcs_autosave", "bcs_autosave_ski", "bcs_autosave_board", "bcs_last_mode", "bcs-lang", "bcs-theme", "bcs_study"].some(k => localStorage.getItem(k) != null); } catch (e) { return false; } });
   const [wnOpen, setWnOpen] = useState(false);
   const [wnStep, setWnStep] = useState(null);      // index into WHATS_NEW.items while the guided tour runs
   const [wnRect, setWnRect] = useState(null);      // live screen rect of the highlighted element (null = not found)
@@ -11680,12 +11897,14 @@ export default function App() {
       else localStorage.setItem(WHATS_NEW_KEY, WHATS_NEW.id);
     } catch (e) {}
   }, []);
-  // "Edit core thickness" in the layup: core thickness is set in the Core step (and by clicking the Core view), so
+  // "Edit core thickness" in the layup: core thickness is set in Edges & Core (and by clicking the Core view), so
   // this opens that section, makes sure the Core view is showing, and scrolls to the thickness points with a brief outline.
   const [coreFlash, setCoreFlash] = useState(0);
   const jumpToCoreThickness = () => {
-    setCamOpen(false); setStage("core"); openSections("coreThick");
-    if (!isCompact && pickedViews && !pickedViews.includes("core")) setPickedViews([...pickedViews, "core"]);
+    setCamOpen(false); setSidebarQuery("");
+    if (isCompact) setDrawerOpen(true);
+    else setActiveViews(prev => (prev.size >= SKI_VIEWS.length || prev.has("core")) ? prev : new Set([...prev, "core"]));
+    setSectionsOpen(prev => { const next = { ...prev, coreFill: true }; try { localStorage.setItem(ACCORDION_KEY, JSON.stringify(next)); } catch (e) {} return next; });
     setCoreFlash(Date.now());
   };
   useEffect(() => {
@@ -11703,9 +11922,14 @@ export default function App() {
   const goTourStep = (i) => {
     const it = WHATS_NEW.items[i]; if (!it) { endTour(); return; }
     setWnOpen(false); markWhatsNewSeen(); setWnLost(false); setWnRect(null);
-    if (it.go === "dimensions") { setCamOpen(false); setStage(it.stage || "shape"); openSections("dimensions", "sidecut"); }
-    else if (it.go === "plan") { setCamOpen(false); setPickedViews(null); if (it.stage) setStage(it.stage); }
-    else if (it.go === "cam") {
+    if (it.go === "dimensions") {
+      setCamOpen(false); setSidebarQuery("");
+      if (isCompact) setDrawerOpen(true);
+      setSectionsOpen(prev => { const next = { ...prev, dimensions: true }; try { localStorage.setItem(ACCORDION_KEY, JSON.stringify(next)); } catch (e) {} return next; });
+    } else if (it.go === "plan") {
+      setCamOpen(false); if (isCompact) setDrawerOpen(false);
+    } else if (it.go === "cam") {
+      if (isCompact) setDrawerOpen(false);
       setCamOpen(true);
       if (camOpt.job !== "core" && camOpt.job !== "coreInserts") setCamMany(camJobPatch("core", camOpt));
       // Some spots live inside one step (the cut-out, the top-face carve): open that step, on a job that has it.
@@ -11738,326 +11962,970 @@ export default function App() {
   }, [wnStep]);
 
   const themeBtn = (
-    <button type="button" data-wn="theme" className="btn icon" onClick={toggleTheme} aria-label={themeName === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={themeName === "dark" ? "Light mode" : "Dark mode"}>
-      {themeName === "dark"
-        ? <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" /></svg>
-        : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>}
+    <button data-wn="theme" onClick={toggleTheme} aria-label={themeName === "light" ? "Switch to dark mode" : "Switch to light mode"} title={themeName === "light" ? "Switch to dark mode" : "Switch to light mode"}
+      style={{ flexShrink: 0, width: isCompact ? 36 : 32, height: isCompact ? 36 : 30, display: "flex", alignItems: "center", justifyContent: "center", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 5, color: C.heading, cursor: "pointer", padding: 0 }}>
+      {themeName === "light"
+        ? <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="currentColor" /></svg>
+        : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none" /><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></svg>}
     </button>
   );
-  const viewTitle = { plan: "Plan view", profile: "Side profile", core: "Core", flex: "Flex", layers: "Layup, top to base" };
-  const viewBody = {
-    plan: h => <PlanView key={themeName + fontsReady} ski={ski} setSki={setSki} width={area.w} height={h} orientation={planUp ? "vertical" : "horizontal"} flip={planFlip} topsheet={tsShown} pairView={pairView && !board} refGhost={refGhost} toolHost={planTools} />,
-    profile: h => <ProfileView key={themeName + fontsReady} ski={ski} setSki={setSki} width={area.w} height={h} />,
-    core: h => <CoreView key={themeName + fontsReady} ski={ski} setSki={setSki} width={area.w} height={h} />,
-    flex: h => <FlexView key={themeName + fontsReady} ski={ski} flex={flex} width={area.w} height={h} />,
-    layers: h => {
-      const w = Math.min(560, Math.max(280, area.w - 40));
-      // The core top view only appears for a mixed-wood core (strips of more than one wood).
-      const coreLyr = ((ski.layup && ski.layup.stack) || []).find(l => l.kind === "core");
-      const stq = coreLyr ? coreStrips(coreLyr) : null;
-      const showTop = !!stq && new Set(stq.map(s => s.mat)).size > 1;
-      const sideBySide = showTop && area.w - w - 40 >= 420;   // room for the core top view beside the cross-section
-      const topW = sideBySide ? area.w - w - 40 : Math.max(280, area.w - 24), topH = sideBySide ? Math.max(280, Math.min(h - 24, 480)) : 320;
-      const r = buildLayerStackSVG(ski, { x: 1, y: 1, w: w - 2, maxH: Math.max(120, h - 40), screen: true });
-      return (
-        <div style={{ height: h, overflow: "auto", display: "flex", flexDirection: sideBySide ? "row" : "column", justifyContent: sideBySide ? "center" : "flex-start", alignItems: sideBySide ? "flex-start" : "center", gap: 12, padding: "12px 0" }}>
-          <svg viewBox={`0 0 ${w} ${r.height + 2}`} width={w} role="img" aria-label="Layup cross-section" style={{ maxWidth: "calc(100% - 24px)", height: "auto", flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: r.svg }} />
-          {showTop && <CoreStripTopView ski={ski} width={topW} height={topH} />}
-        </div>
-      );
-    },
-  };
-  const nextStage = STAGES[STAGES.findIndex(s => s.id === stage) + 1], prevStage = STAGES[STAGES.findIndex(s => s.id === stage) - 1];
-  const notice = loadMessage || shareMsg;
   return (
-    <div ref={containerRef} className="app">
-      <input type="file" ref={fileInputRef} onChange={handleFileSelected} accept=".bcski,.bcboard,.json,application/json" style={{ display: "none" }} />
-      <header className="top">
-        <a className="logolink" href="https://blackchapelstudios.com" target="_blank" rel="noopener noreferrer"><img className="logo" src="/blackchapel-logo.png" alt="Black Chapel Studios" style={{ filter: C.logoFilter }} /></a>
-        <Seg label="Design a ski or a snowboard" value={ski.mode || "ski"} options={[["ski", "Ski"], ["snowboard", isMobile ? "Board" : "Snowboard"]]} onChange={switchMode} />
-        <Menu label={t("sec.file", "File")}>
-          <button type="button" onClick={handleNewDesign}>{t("btn.newDesign", "New design")}</button>
-          <button type="button" onClick={handleLoadClick}>{t("btn.load", "Open")}…</button>
-          <button type="button" onClick={() => setShowDb(true)}>{board ? "Snowboard" : "Ski"} database…</button>
-          <div className="sep" />
-          <button type="button" onClick={handleSave}>{t("btn.save", "Save")}<small>A {board ? ".bcboard" : ".bcski"} file on your computer</small></button>
-          <button type="button" onClick={handleCopyShareLink}>{t("file.shareLink", "Copy a share link")}<small>{t("file.shareNote", "Opens this design in any browser, without the artwork")}</small></button>
-        </Menu>
-        <input className="name" type="text" value={ski.designName || ""} aria-label={t("file.designName", "Design name")} placeholder={t("file.untitled", "Untitled design")} onChange={e => setSki(s => ({ ...s, designName: e.target.value }))} />
-        <span className="pair deskonly">
-          <button type="button" className="btn icon" onClick={undoDesign} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3M2.5 6h7a4 4 0 0 1 0 8H7" /></svg></button>
-          <button type="button" className="btn icon" onClick={redoDesign} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10.5 3 3 3-3 3M13.5 6h-7a4 4 0 0 0 0 8H9" /></svg></button>
-        </span>
-        <span className="fill deskonly" />
-        <a className="btn wideonly deskonly" href="https://forum.buildskis.com/" target="_blank" rel="noopener noreferrer">Forum</a>
-        <Menu label="Show" keep className="right deskonly">
-          <div className="mh">Views on screen</div>
-          {SKI_VIEWS.map(v => <label key={v} className="check"><input type="checkbox" checked={shownViews.includes(v)} onChange={() => toggleView(v)} />{viewTitle[v]}</label>)}
-          <button type="button" onClick={() => setPickedViews(null)} disabled={!pickedViews}>Follow the design step</button>
-          <button type="button" onClick={() => setPickedViews([...SKI_VIEWS])}>Show all five</button>
-          <div className="sep" />
-          {!board && <label className="check"><input type="checkbox" checked={pairView} onChange={e => setPairView(e.target.checked)} />Both skis of the pair</label>}
-          {planMenu}
-        </Menu>
-        <button type="button" className="btn deskonly" onClick={() => setShow3D(true)}>3D</button>
-        <Menu label={isMobile ? "Menu" : "Help"} className="right">
-          {isMobile && (<>
-            <button type="button" onClick={undoDesign} disabled={!canUndo}>Undo</button>
-            <button type="button" onClick={redoDesign} disabled={!canRedo}>Redo</button>
-            <button type="button" onClick={() => setShow3D(true)}>View in 3D</button>
-            {!board && <button type="button" onClick={() => setPairView(v => !v)}>{pairView ? "Show one ski" : "Show both skis"}</button>}
-            <div onClick={e => e.stopPropagation()}>{planMenu}</div>
-            <div className="sep" />
-          </>)}
-          <button type="button" onClick={() => setHelp("start")}>{t("sec.gettingStarted", "Getting started")}</button>
-          <button type="button" onClick={() => setWnOpen(true)}>What's new</button>
-          <button type="button" onClick={() => setHelp("links")}>Suppliers and resources</button>
-          <a className="item" href="https://forum.buildskis.com/" target="_blank" rel="noopener noreferrer">Ski building forum</a>
-          <button type="button" onClick={openFeedback}>Send feedback</button>
-          <div className="mh">Version {APP_VERSION} ({APP_BUILD})</div>
-        </Menu>
-        <select className="deskonly" value={_LANG} onChange={e => { _LANG = e.target.value; try { localStorage.setItem("bcs-lang", _LANG); } catch (err) {} setLangV(v => v + 1); }}
-          aria-label="Language" title="Language (beta): much of the text is still in English">
-          {LANGS.map(([code, lbl]) => <option key={code} value={code}>{lbl}</option>)}
-        </select>
-        {themeBtn}
-        <button type="button" className="btn primary deskonly" onClick={() => setStage("export")}>Export</button>
-      </header>
+    <div ref={containerRef} style={{
+      display: "flex",
+      flexDirection: "column",
+      height: "100%", width: "100%",
+      background: C.bg, fontFamily: "'Inter', 'Segoe UI', sans-serif", overflow: "hidden",
+      position: "relative",
+    }}>
+      {/* Persistent top header (all screen sizes) — matches Black Chapel fretboard designer */}
+      <div style={{
+        height: isCompact ? mobileHeaderH : 56, minHeight: isCompact ? mobileHeaderH : 56,
+        background: `linear-gradient(180deg, ${C.panel}, ${C.bg})`,
+        borderBottom: `1px solid ${C.panelBorder}`,
+        display: "flex", alignItems: "center", padding: isCompact ? "0 12px" : "0 18px",
+        gap: isCompact ? 10 : 16, flexShrink: 0,
+      }}>
+        {/* Hamburger (compact only) */}
+        {isCompact && (
+          <button
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Open menu"
+            style={{
+              width: 36, height: 36, background: "transparent",
+              border: `1px solid ${C.panelBorder}`, borderRadius: 4,
+              color: C.heading, cursor: "pointer", display: "flex",
+              alignItems: "center", justifyContent: "center", flexShrink: 0,
+            }}
+          >
+            <svg width="18" height="14" viewBox="0 0 18 14" fill="none" aria-hidden="true">
+              <path d="M0 1h18M0 7h18M0 13h18" stroke="currentColor" strokeWidth="1.6" />
+            </svg>
+          </button>
+        )}
 
-      <div className={"main" + (bigDrawing && isCompact ? " big" : "")}>
-        <nav className="stages" aria-label="Design steps">
-          {STAGES.map(s => (
-            <button key={s.id} type="button" className={s.id === stage ? "on" : ""} aria-current={s.id === stage ? "step" : undefined} onClick={() => setStage(s.id)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d={s.icon} /></svg><span>{stageName(s, board)}</span>
+        {/* Brand: logo + divider + tool name + divider + mode switch. Logo/divider/title match BrandBar
+            (CAM + Topsheet) exactly, so only the type to the right of the logo changes between screens. */}
+        <div style={{ display: "flex", alignItems: "center", gap: isCompact ? 10 : 14, flex: 1, overflow: "hidden" }}>
+          <a href="https://blackchapelstudios.com" target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", lineHeight: 0, flexShrink: 0 }}>
+            <img src="/blackchapel-logo.png" alt="Black Chapel Studios" style={{ height: isCompact ? 30 : 34, width: "auto", display: "block", filter: C.logoFilter }} />
+          </a>
+          {!isCompact && <div style={{ width: 1, height: 24, background: C.panelBorder, flexShrink: 0 }} />}
+          <div style={{ minWidth: 0, overflow: "hidden" }}>
+            <div style={{ color: C.heading, fontSize: 12.5, fontWeight: 700, letterSpacing: "0.18em", textTransform: "uppercase", fontFamily: "'JetBrains Mono', monospace", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {(ski.mode === "snowboard" ? t("designer.board", "Snowboard Designer") : t("designer.ski", "Ski Designer"))}
+              {ski.designName && ski.designName !== "Untitled Design" && ski.designName !== "Untitled Board" ? <span style={{ color: C.labelDim }}> · {ski.designName}</span> : null}
+            </div>
+          </div>
+          {!isCompact && <div style={{ width: 1, height: 24, background: C.panelBorder, flexShrink: 0 }} />}
+          {!isCompact && (
+            <button onClick={() => switchMode(ski.mode === "snowboard" ? "ski" : "snowboard")}
+              style={{ flexShrink: 0, whiteSpace: "nowrap", background: "transparent", border: `1px solid ${C.heading}`, color: C.heading, padding: "7px 13px", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 700, letterSpacing: 0.7, textTransform: "uppercase", fontFamily: "'JetBrains Mono', monospace" }}>
+              {ski.mode === "snowboard" ? t("goto.ski", "Go to Ski Designer") : t("goto.board", "Go to Snowboard Designer")}
             </button>
-          ))}
-        </nav>
-        <aside className="panel" aria-label="Settings" style={{ width: panelW }}>
-          <div className="phead"><h2>{stageName(STAGES.find(s => s.id === stage), board)}</h2><FindSetting board={board} onPick={pickSetting} /></div>
-          <div className="scroll" ref={sidebarScrollRef}>
-            {recoverBanner && (
-              <div className="card" style={{ margin: "4px 16px 10px" }}>
-                <b>Unsaved design</b>
-                <p className="note" style={{ marginTop: 2 }}>"{recoverBanner.meta?.designName || "Untitled"}" was still open last time.{recoverBanner.study && recoverBanner.study.variants && recoverBanner.study.variants.length ? ` It has ${recoverBanner.study.variants.length} saved comparison${recoverBanner.study.variants.length > 1 ? "s" : ""}.` : ""}</p>
-                <div className="btns"><button type="button" className="btn primary small" onClick={acceptRecover}>Bring it back</button><button type="button" className="btn small" onClick={dismissRecover}>Discard</button></div>
+          )}
+          {!isCompact && (
+            <select value={_LANG} onChange={e => { _LANG = e.target.value; try { localStorage.setItem("bcs-lang", _LANG); } catch (err) {} setLangV(v => v + 1); }}
+              title="Language (beta) — most text is still English while native translations are added"
+              style={{ flexShrink: 0, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 5, padding: "6px 6px", color: C.label, fontSize: 10.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", cursor: "pointer" }}>
+              {LANGS.map(([code, lbl]) => <option key={code} value={code}>{lbl}</option>)}
+            </select>
+          )}
+          {!isCompact && themeBtn}
+        </div>
+
+        {/* Forum call-to-action — sits in the open space between the brand and the action buttons */}
+        {!isCompact && (
+          <a href="https://forum.buildskis.com/" target="_blank" rel="noopener noreferrer"
+            style={{ flexShrink: 0, whiteSpace: "nowrap", background: C.torch, color: "#fff", padding: "8px 16px", borderRadius: 6, textDecoration: "none", fontSize: 11.5, fontWeight: 700, letterSpacing: 0.4, fontFamily: "'JetBrains Mono', monospace", boxShadow: "0 1px 10px rgba(216,90,48,0.45)" }}>
+            Join the new ski building forum! ↗
+          </a>
+        )}
+
+        {/* Right-side actions */}
+        {isCompact ? (<div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>{themeBtn}
+          <button
+            onClick={handleSave}
+            style={{
+              height: 36, padding: "0 14px", background: C.heading,
+              border: "none", borderRadius: 4, color: C.bgDeep,
+              fontSize: 11, fontWeight: 700, letterSpacing: 0.7,
+              fontFamily: "'JetBrains Mono', monospace", cursor: "pointer",
+              textTransform: "uppercase", flexShrink: 0,
+            }}
+          >Save</button></div>
+        ) : (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+            <div style={{ display: "flex", gap: 2, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 5, padding: 2, marginRight: 2 }}>
+              {[["ski", "🎿 Ski"], ["snowboard", "🏂 Board"]].map(([m, lbl]) => {
+                const active = (ski.mode || "ski") === m;
+                return (
+                  <button key={m} onClick={() => switchMode(m)} style={{
+                    padding: "5px 10px", fontSize: 11, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace",
+                    letterSpacing: 0.3, borderRadius: 3, border: "none", cursor: "pointer",
+                    background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim,
+                  }}>{lbl}</button>
+                );
+              })}
+            </div>
+            <button onClick={undoDesign} disabled={!canUndo} title="Undo (Ctrl+Z)" style={{ ...headerBtn, padding: "6px 10px", opacity: canUndo ? 1 : 0.4, cursor: canUndo ? "pointer" : "default" }}>↶</button>
+            <button onClick={redoDesign} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" style={{ ...headerBtn, padding: "6px 10px", opacity: canRedo ? 1 : 0.4, cursor: canRedo ? "pointer" : "default" }}>↷</button>
+            <button onClick={handleSave} style={headerBtn}>{t("btn.save", "Save")}</button>
+            <button onClick={handleLoadClick} style={headerBtn}>{t("btn.load", "Load")}</button>
+            <button onClick={handleNewDesign} style={headerBtn}>{t("btn.new", "New")}</button>
+            <button onClick={openFeedback} style={headerBtnPrimary}>Send Feedback</button>
+          </div>
+        )}
+      </div>
+
+      {/* Body row: sidebar + canvas */}
+      <div style={{ display: "flex", flexDirection: "row", flex: 1, minHeight: 0, position: "relative" }}>
+
+      {/* Backdrop for mobile drawer */}
+      {isCompact && drawerOpen && (
+        <div
+          onClick={() => setDrawerOpen(false)}
+          style={{
+            position: "fixed", top: mobileHeaderH, left: 0, right: 0, bottom: 0,
+            background: "rgba(0,0,0,0.55)",
+            zIndex: 500,
+          }}
+        />
+      )}
+
+      <div ref={sidebarScrollRef} onScroll={onSidebarScroll} style={
+        isCompact
+          ? {
+              // Mobile / tablet: sidebar becomes a slide-in left drawer, below the top header
+              position: "fixed", top: mobileHeaderH, left: 0, bottom: 0,
+              width: Math.min(320, size.w - 40),
+              background: C.panel, borderRight: `1px solid ${C.panelBorder}`,
+              display: "flex", flexDirection: "column", overflowY: "auto",
+              zIndex: 501,
+              transform: drawerOpen ? "translateX(0)" : "translateX(-100%)",
+              transition: "transform 0.24s ease-out",
+              boxShadow: drawerOpen ? "4px 0 24px rgba(0,0,0,0.4)" : "none",
+              WebkitOverflowScrolling: "touch",
+              "--sb-bar-h": barH + "px",
+            }
+          : {
+              // Desktop: original inline sidebar
+              width: panelW, minWidth: panelW, background: C.panel,
+              borderRight: `1px solid ${C.panelBorder}`,
+              display: "flex", flexDirection: "column", overflowY: "auto",
+              "--sb-bar-h": barH + "px",
+            }
+      }>
+        {/* Hidden file input for Load Design */}
+        <input
+          type="file"
+          ref={fileInputRef}
+          onChange={handleFileSelected}
+          accept=".bcski,.bcboard,.json,application/json"
+          style={{ display: "none" }}
+        />
+
+        {/* Sticky navigation bar — pinned to the top of the sidebar. Collapse/expand all, a one-panel
+            mode, a search box that jumps to the matching panel, and jump-to-group chips. */}
+        <div ref={barRef} style={{
+          position: "sticky", top: 0, zIndex: 30, background: C.panel,
+          borderBottom: `1px solid ${C.panelBorder}`, padding: "7px 12px 6px",
+        }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <button onClick={() => setSingleOpen(v => !v)} title="Open only one panel at a time"
+              style={{
+                display: "flex", alignItems: "center", gap: 6, background: "transparent", border: "none",
+                cursor: "pointer", padding: 0, color: singleOpen ? C.heading : C.labelDim,
+                fontSize: 10, letterSpacing: 0.5, fontFamily: "'JetBrains Mono', monospace",
+              }}>
+              <span style={{ width: 26, height: 13, borderRadius: 7, position: "relative", background: singleOpen ? C.heading : C.inputBorder, flexShrink: 0 }}>
+                <span style={{ position: "absolute", top: 2, left: singleOpen ? 15 : 2, width: 9, height: 9, borderRadius: 5, background: "#F0EDE4", transition: "left 0.18s" }} />
+              </span>
+              ONE AT A TIME
+            </button>
+            {(() => {
+              const anyOpen = Object.values(sectionsOpen).some(Boolean);
+              return (
+                <button onClick={() => setAllSections(!anyOpen)} title={anyOpen ? "Collapse every panel" : "Open every panel"} style={{
+                  background: "transparent", border: `1px solid ${C.inputBorder}`, borderRadius: 3,
+                  padding: "3px 10px", color: C.label, fontSize: 10.5, fontWeight: 700, letterSpacing: 0.5,
+                  fontFamily: "'JetBrains Mono', monospace", cursor: "pointer", flexShrink: 0,
+                }}>{anyOpen ? "Collapse all" : "Expand all"}</button>
+              );
+            })()}
+          </div>
+          <div style={{ position: "relative", marginTop: 6 }}>
+            <input value={sidebarQuery} onChange={e => runSearch(e.target.value)}
+              placeholder="Search panels (radius, rocker, layup…)"
+              style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "5px 24px 5px 9px", color: C.value, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} />
+            {sidebarQuery && (
+              <button onClick={() => setSidebarQuery("")} aria-label="Clear search" style={{ position: "absolute", right: 4, top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", color: C.labelDim, cursor: "pointer", fontSize: 13, lineHeight: 1, padding: "0 4px" }}>{"\u2715"}</button>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 4, marginTop: 6, flexWrap: "wrap" }}>
+            {SIDEBAR_GROUPS.map(g => (
+              <button key={g.id} onClick={() => scrollToGroup(g.id)} title={g.caption}
+                style={{ flex: 1, minWidth: 22, background: "transparent", border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "2px 0", color: C.labelDim, fontSize: 10, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", cursor: "pointer" }}>{g.num}</button>
+            ))}
+          </div>
+        </div>
+
+        {isCompact && (
+          <div style={{ padding: "10px 12px 8px", borderBottom: `1px solid ${C.panelBorder}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <div style={{ color: C.heading, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 2, textTransform: "uppercase" }}>Menu</div>
+            <button
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Close menu"
+              style={{
+                width: 32, height: 32, background: "transparent",
+                border: `1px solid ${C.panelBorder}`, borderRadius: 4,
+                color: C.heading, cursor: "pointer", display: "flex",
+                alignItems: "center", justifyContent: "center",
+                fontSize: 16, lineHeight: 1, padding: 0, flexShrink: 0,
+              }}
+            >×</button>
+          </div>
+        )}
+
+        {/* Recover-session banner */}
+        {recoverBanner && (
+          <div style={{
+            margin: "10px 12px",
+            background: "rgba(200,147,90,0.10)", border: `1px solid ${C.heading}`, borderRadius: 4,
+            padding: "10px 12px",
+          }}>
+            <div style={{ color: C.heading, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 1.2, fontWeight: 700, marginBottom: 6 }}>UNSAVED SESSION</div>
+            <div style={{ color: C.value, fontSize: 12, lineHeight: 1.4, marginBottom: 8 }}>
+              "{recoverBanner.meta?.designName || "Untitled"}" was left in progress.{recoverBanner.study && recoverBanner.study.variants && recoverBanner.study.variants.length ? ` (+ ${recoverBanner.study.variants.length} study variant${recoverBanner.study.variants.length > 1 ? "s" : ""})` : ""}
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button onClick={acceptRecover} style={{ ...primaryBtn, flex: 1 }}>Recover</button>
+              <button onClick={dismissRecover} style={{ ...secondaryBtn, flex: 1, color: C.labelDim }}>Discard</button>
+            </div>
+          </div>
+        )}
+
+        {/* Load message toast */}
+        {loadMessage && (
+          <div style={{
+            margin: "0 12px 8px",
+            padding: "8px 12px", borderRadius: 4, fontSize: 12, lineHeight: 1.4,
+            background: loadMessage.type === "error" ? "rgba(216,90,48,0.15)" : loadMessage.type === "warn" ? "rgba(200,147,90,0.15)" : "rgba(159,184,168,0.15)",
+            border: `1px solid ${loadMessage.type === "error" ? C.torch : loadMessage.type === "warn" ? C.heading : "#9FB8A8"}`,
+            color: loadMessage.type === "error" ? C.torch : C.value,
+          }}>{loadMessage.text}</div>
+        )}
+
+        {/* ── Ski / Snowboard mode toggle ── on compact only; desktop shows it in the header. */}
+        {isCompact && (
+        <div style={{ display: "flex", gap: 5, margin: "8px 12px 10px" }}>
+          {[["ski", "🎿 Ski"], ["snowboard", "🏂 Snowboard"]].map(([m, lbl]) => {
+            const active = (ski.mode || "ski") === m;
+            return (
+              <button key={m}
+                onClick={() => switchMode(m)}
+                style={{
+                  flex: 1, padding: "7px 4px", fontSize: 12, fontFamily: "'JetBrains Mono', monospace",
+                  letterSpacing: 0.5, fontWeight: 700, cursor: "pointer", borderRadius: 4,
+                  background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim,
+                  border: `1px solid ${active ? C.heading : C.inputBorder}`,
+                }}>{lbl}</button>
+            );
+          })}
+        </div>
+        )}
+
+        {groupHeader(SIDEBAR_GROUPS[0])}
+        <AccordionSection isOpen={sectionsOpen.gettingStarted} onToggle={() => toggleSection("gettingStarted")} title={t("sec.gettingStarted", "Getting Started")}>
+          <div style={{ color: C.value, fontSize: 12.5, lineHeight: 1.6 }}>
+            <div style={{ color: C.heading, fontFamily: "'JetBrains Mono', monospace", fontSize: 11, letterSpacing: 0.5, marginBottom: 8, textTransform: "uppercase" }}>
+              {(ski.mode || "ski") === "snowboard" ? t("gs.buildFirstBoard", "Build your first snowboard") : t("gs.buildFirstSki", "Build your first ski")}
+            </div>
+            <p style={{ margin: "0 0 12px" }}>
+              {t("gs.intro", "Work top to bottom through the panels on the left. Each step below matches a panel.")}
+            </p>
+            {((ski.mode || "ski") === "snowboard" ? [
+              ["1", t("gs.t.preset", "Pick a Preset"), t("gs.sb1b", "Open Presets and choose a starting board — True Twin, Dir. Twin, or Directional — or Browse the Database for a reference. It fills in sensible dimensions to tweak.")],
+              ["2", t("gs.t.dims", "Set Dimensions"), t("gs.sb2b", "In Dimensions, set overall length and tip / waist / tail width. The plan view updates live.")],
+              ["3", t("gs.t.tipTailSb", "Tip & tail shape"), t("gs.sb3b", "In the Snowboard panel pick Symmetric (true twin, both ends match) or Asymmetric (directional). Shape the nose by dragging the nodes on the plan view; on a twin the tail follows. Both sides always mirror on a board.")],
+              ["4", t("gs.t.stance", "Stance, inserts & board type"), t("gs.sb4b", "Set stance width, setback, and the insert pattern (2x4 / 4x4 / channel). Choose Solid or Splitboard — Splitboard adds the two inner edges to the materials, plots the hardware layout (bindings, touring brackets, tip/tail hooks) on the plan, and shows a build checklist.")],
+              ["5", t("gs.t.sideProfile", "Side Profile"), t("gs.sb5b", "Set camber and tip / tail rise — the rocker line your press mold follows. Multi-zone camber is there for triple-camber boards.")],
+              ["6", t("gs.t.layupFlex", "Layup & Flex"), t("gs.layupFlexB", "In Layup / Materials the layer stack is your build top-to-bottom — change any layer's material from its own dropdown, reorder plies, set fabric weights, blend the core, or add foam and metal inserts. The Flex panel updates live; calibrate it to a real test bend if you have one.")],
+              ["7", t("gs.t.printCut", "Print or cut"), t("gs.printCutB", "No CNC? Print / Templates gives a 1:1 tiled plan + profile to build a jig by hand. With a CNC, use CNC Export (DXF / SVG / STL) or the CAM workspace for G-code.")],
+            ] : [
+              ["1", t("gs.t.preset", "Pick a Preset"), t("gs.sk1b", "Open Presets and choose a starting shape (All-Mtn is a safe first ski), or Browse the Database for a reference. It fills in sensible dimensions to tweak.")],
+              ["2", t("gs.t.dims", "Set Dimensions"), t("gs.sk2b", "In Dimensions, set overall length, tip / waist / tail width, tip / tail length, and sidecut. The plan view updates live.")],
+              ["3", t("gs.t.tipTailSki", "Shape the tip & tail"), t("gs.sk3b", "Drag the round nodes on the plan view to move contacts and widths; drag the diamond handles in the tip / tail zoom panels to fine-tune the curve. Scroll to zoom, drag to pan.")],
+              ["4", t("gs.t.sideProfile", "Side Profile"), t("gs.sk4b", "Set camber and tip / tail rise — the rocker line your press mold follows. Multi-zone camber is available too.")],
+              ["5", t("gs.t.layupFlex", "Layup & Flex"), t("gs.layupFlexB", "In Layup / Materials the layer stack is your build top-to-bottom — change any layer's material from its own dropdown, reorder plies, set fabric weights, blend the core, or add foam and metal inserts. The Flex panel updates live; calibrate it to a real test bend if you have one.")],
+              ["6", t("gs.t.checkFlex", "Check the Flex"), t("gs.sk6b", "Read the flex rating. Adjust core thickness, width, or materials until it rides right for the skier.")],
+              ["7", t("gs.t.printCut", "Print or cut"), t("gs.printCutB", "No CNC? Print / Templates gives a 1:1 tiled plan + profile to build a jig by hand. With a CNC, use CNC Export (DXF / SVG / STL) or the CAM workspace for G-code.")],
+            ]).map(([n, title, body]) => (
+              <div key={n} style={{ display: "flex", gap: 10, marginBottom: 11 }}>
+                <div style={{
+                  flexShrink: 0, width: 22, height: 22, borderRadius: 3,
+                  background: C.heading, color: C.bgDeep, fontWeight: 700, fontSize: 12,
+                  fontFamily: "'JetBrains Mono', monospace", display: "flex",
+                  alignItems: "center", justifyContent: "center",
+                }}>{n}</div>
+                <div>
+                  <div style={{ color: C.heading, fontWeight: 600, marginBottom: 2 }}>{title}</div>
+                  <div style={{ color: C.value, fontSize: 12, lineHeight: 1.5 }}>{body}</div>
+                </div>
+              </div>
+            ))}
+            <div style={{ borderTop: `1px solid ${C.panelBorder}`, marginTop: 4, paddingTop: 10 }}>
+              <div style={{ color: C.heading, fontFamily: "'JetBrains Mono', monospace", fontSize: 11, letterSpacing: 0.5, marginBottom: 6, textTransform: "uppercase" }}>
+                {(ski.mode || "ski") === "snowboard" ? t("gs.matchBoard", "Matching a published board") : t("gs.matchSki", "Matching a published ski")}
+              </div>
+              <div style={{ color: C.label, fontSize: 12, lineHeight: 1.55 }}>
+                {t("gs.matchIntro", "Two toggles let you reproduce a real ski from its spec sheet — because on a real ski the sidecut radius and the rocker profile describe different geometry, and can't both be matched with a single set of numbers.")}
+                <div style={{ marginTop: 8 }}>
+                  <b style={{ color: C.heading }}>{t("gs.sidecutLabel", 'Sidecut R "adjusts" (Dimensions):')}</b> {t("gs.sidecutDesc", "pick what flexes when you type a radius.")}
+                  <br />• <b>{t("gs.waist", "Waist")}</b> {t("gs.waistDesc", "— holds the contacts, moves the waist. Good for designing from scratch.")}
+                  <br />• <b>{t("gs.tipTailLbl", "Tip/Tail")}</b> {t("gs.tipTailD1", "— holds every width (incl. waist), moves the contact points to hit the radius. Use this to keep a published waist")} <i>{t("gs.and", "and")}</i> {t("gs.tipTailD2", "radius at the same time.")}
+                </div>
+                <div style={{ marginTop: 8 }}>
+                  <b style={{ color: C.heading }}>{t("gs.rockerLabel", "Rocker link (Side Profile):")}</b> {t("gs.rockerDesc", "controls whether the rocker takeoff follows the contact points.")}
+                  <br />• <b>🔗 {t("gs.linked", "Linked")}</b> {t("gs.linkedDesc", "— rocker begins at the contact (Snocad-style). Editing rocker % moves the contacts and the radius. Simple.")}
+                  <br />• <b>⛓ {t("gs.unlinked", "Unlinked")}</b> {t("gs.unlinkedDesc", "— rocker takeoff is independent and sits inboard of the contact. Editing rocker % changes only the side profile; contacts and radius stay put.")}
+                </div>
+                <div style={{ marginTop: 8, color: C.labelDim, fontStyle: "italic" }}>
+                  {t("gs.recipe", "Spec-match recipe: enter length + 3 widths, set R adjusts → Tip/Tail and type the radius, then set rocker → Unlinked and enter the published rocker %. All the numbers hold at once.")}
+                </div>
+              </div>
+            </div>
+            <div style={{ borderTop: `1px solid ${C.panelBorder}`, marginTop: 10, paddingTop: 10, color: C.label, fontSize: 12, lineHeight: 1.55 }}>
+              <b style={{ color: C.heading }}>{t("gs.saveOften", "Save often.")}</b> {t("gs.saveOften1", "Use Save in the header (or File panel) to keep a")} <span style={{ color: C.heading, fontFamily: "'JetBrains Mono', monospace" }}>{ski.mode === "snowboard" ? ".bcboard" : ".bcski"}</span> {t("gs.saveOften2", "file. Nothing is lost if you close the tab — auto-save keeps a copy in your browser.")}<br /><br />
+              <b style={{ color: C.heading }}>{t("gs.next", "What comes next?")}</b> {t("gs.next1", "Cut the outline and carve the core taper — on a CNC from the CAM workspace or the DXF/STL exports, or by hand from the 1:1 tiled print — then press it in a mold that follows your side profile.")}{(ski.mode || "ski") === "snowboard" ? " " + t("gs.nextSplit", "For a splitboard, rip the finished board down the centerline and mount the split hardware to the layout shown on the plan.") : ""} {t("gs.next2", "See External Resources for cutting and press notes.")}
+            </div>
+          </div>
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.file} onToggle={() => toggleSection("file")} title={t("sec.file", "File")}>
+          <div style={{ marginBottom: 10 }}>
+            <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>{t("file.designName", "Design Name")}</div>
+            <input
+              type="text" value={ski.designName || ""}
+              onChange={e => setSki(s => ({ ...s, designName: e.target.value }))}
+              placeholder={t("file.untitled", "Untitled Design")}
+              style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "7px 9px", color: C.value, fontSize: 13, fontFamily: "'Segoe UI', sans-serif", outline: "none", boxSizing: "border-box" }}
+              onFocus={e => e.target.style.borderColor = C.inputFocus}
+              onBlur={e => e.target.style.borderColor = C.inputBorder}
+            />
+          </div>
+          {/* Save/Load/New live in the top header on desktop; shown here only in the mobile drawer. */}
+          {isCompact && (
+            <>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 6 }}>
+                <button onClick={undoDesign} disabled={!canUndo} style={{ ...secondaryBtn, opacity: canUndo ? 1 : 0.4 }}>↶ Undo</button>
+                <button onClick={redoDesign} disabled={!canRedo} style={{ ...secondaryBtn, opacity: canRedo ? 1 : 0.4 }}>↷ Redo</button>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 6 }}>
+                <button onClick={handleSave} style={{ ...primaryBtn }}>{t("btn.save", "Save")}</button>
+                <button onClick={handleLoadClick} style={{ ...secondaryBtn }}>{t("btn.load", "Load")}</button>
+              </div>
+              <button onClick={handleNewDesign} style={{ ...secondaryBtn, width: "100%", color: C.labelDim }}>{t("btn.newDesign", "New Design")}</button>
+            </>
+          )}
+          <button onClick={handleCopyShareLink} style={{ ...secondaryBtn, width: "100%", marginTop: 10 }}>{t("file.shareLink", "Copy Share Link")}</button>
+          {shareMsg && (
+            <div style={{ marginTop: 6, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace",
+              color: shareMsg.type === "error" ? C.torch : shareMsg.type === "warn" ? C.heading : "#9FB8A8" }}>
+              {shareMsg.text}
+            </div>
+          )}
+          {shareMsg && shareMsg.type === "warn" && shareCopyUrl && (
+            <input readOnly value={shareCopyUrl} onFocus={e => e.target.select()}
+              style={{ width: "100%", marginTop: 6, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px", color: C.value, fontSize: 10, fontFamily: "'JetBrains Mono', monospace", boxSizing: "border-box" }} />
+          )}
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+            {t("file.shareNote", "A link that reopens this exact design in any browser. Artwork isn't included.")}
+          </div>
+          <div style={{ color: C.value, fontSize: 12, lineHeight: 1.5, marginTop: 10 }}>
+            {t("file.saveNote1", "Save to a")} <span style={{ color: C.heading, fontFamily: "'JetBrains Mono', monospace", borderBottom: `1px solid ${C.heading}` }}>{ski.mode === "snowboard" ? ".bcboard" : ".bcski"}</span> {t("file.saveNote2", "file on your computer. Files load back at any time, on any device. Auto-save keeps an unsaved copy in your browser.")}
+          </div>
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.views} onToggle={() => toggleSection("views")} title={t("sec.views", "Views")}
+          accent={
+            <InfoBubble C={C} width={250}>
+              <b style={{ color: C.heading }}>{t("view.editTitle", "Editing the shape")}</b><br />
+              • {t("view.edit1", "Drag the round nodes on the plan view to reshape and adjust dimensions.")}<br />
+              • {t("view.edit2", "Drag the diamond tangent handles in the tip/tail zoom panels for fine bezier control.")}<br />
+              • {t("view.edit3", "Drag the square width handles at the contacts to set tip/tail width.")}<br />
+              • Double-click the tip/tail curve to add a point; Alt-click a node to switch it smooth ↔ corner.<br />
+              • {t("view.edit4", "Scroll to zoom, drag empty space to pan; double-click to reset.")}
+            </InfoBubble>
+          }>
+          <div style={{ display: "flex", gap: 4 }}>
+            {isCompact ? (
+              <>
+                {viewBtn(t("view.plan", "Plan"), "plan")}{viewBtn(t("view.analysis", "Analysis"), "analysis")}
+              </>
+            ) : (
+              <>
+                {viewToggle(t("view.plan", "Plan"), "plan")}{viewToggle(t("view.prof", "Prof"), "profile")}{viewToggle(t("view.core", "Core"), "core")}{viewToggle(t("view.flex", "Flex"), "flex")}{viewToggle(t("view.layup", "Layup"), "layers")}{allViewsBtn()}
+              </>
+            )}
+          </div>
+          {ski.mode !== "snowboard" && (
+            <button onClick={() => setPairView(v => !v)}
+              style={{ ...secondaryBtn, width: "100%", marginTop: 8, ...(pairView ? { background: btnGrad, color: C.bgDeep, border: "none", boxShadow: btnShadow } : {}) }}>
+              {pairView ? t("view.pairOn", "Pair View: ON") : t("view.pairOff", "Pair View: OFF")}
+            </button>
+          )}
+          {(() => {
+            const seg = on => ({ flex: 1, padding: "5px 4px", borderRadius: 4, cursor: "pointer", fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", background: on ? C.heading : C.inputBg, color: on ? C.bgDeep : C.label, border: `1px solid ${on ? C.heading : C.inputBorder}` });
+            const lb = { color: C.label, fontSize: 11, margin: "10px 0 4px", fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 };
+            return (<>
+              <div style={lb}>Plan view</div>
+              <div style={{ display: "flex", gap: 4 }}>
+                {[["auto", "Fit screen"], ["horizontal", "Lying flat"], ["vertical", "Standing up"]].map(([v, l]) => <button key={v} onClick={() => setPlanView(o => ({ ...o, orient: v }))} style={seg(planOrient === v)}>{l}</button>)}
+              </div>
+              <div style={lb}>Tip on the</div>
+              <div style={{ display: "flex", gap: 4 }}>
+                {[[false, (planOrient === "vertical" || (planOrient === "auto" && isCompact)) ? "Top" : "Right"], [true, (planOrient === "vertical" || (planOrient === "auto" && isCompact)) ? "Bottom" : "Left"]].map(([v, l]) => <button key={l} onClick={() => setPlanView(o => ({ ...o, flip: v }))} style={seg(planFlip === v)}>{l}</button>)}
+              </div>
+              <div style={{ color: C.labelDim, fontSize: 10, marginTop: 5, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>Fit screen lays the plan view flat on a wide screen and stands it up on a phone. Turning the tip to the other side turns the whole view end for end, art included; the ski, its art and the exports don't change.</div>
+            </>);
+          })()}
+        </AccordionSection>
+
+        {groupHeader(SIDEBAR_GROUPS[1])}
+        <AccordionSection isOpen={sectionsOpen.presets} onToggle={() => toggleSection("presets")} title={t("sec.presets", "Presets")}>
+          <button onClick={() => setShowDb(true)} style={{ ...primaryBtn, marginBottom: 8 }}>{ski.mode === "snowboard" ? t("presets.browseBoard", "Browse Snowboard Database") : t("presets.browseSki", "Browse Ski Database")}</button>
+          {refGhost && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, padding: "6px 10px", background: C.inputBg, border: `1px dashed ${C.heading}`, borderRadius: 4 }}>
+              <span style={{ color: C.heading, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>{t("presets.ghost", "Ghost (dims only):")} {refGhost._label}</span>
+              <div style={{ flex: 1 }} />
+              <button onClick={() => setRefGhost(null)} style={{ background: "transparent", border: "none", color: C.controlHover, cursor: "pointer", fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>{t("presets.clear", "clear")} ✕</button>
+            </div>
+          )}
+          <div style={{ color: C.labelDim, fontSize: 10, margin: "0 0 7", lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>{t("presets.template", "Or start from a template:")}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+            {((ski.mode || "ski") === "snowboard" ? SNOWBOARD_PRESETS : PRESETS).map(p => (
+              <button key={p.name} onClick={() => setSki({ ...p, designName: p.name, layup: ski.layup })}
+                style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "5px 11px", color: C.label, fontSize: 12, cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}
+                onMouseOver={e => { e.currentTarget.style.borderColor = C.heading; e.currentTarget.style.color = C.heading; }}
+                onMouseOut={e => { e.currentTarget.style.borderColor = C.inputBorder; e.currentTarget.style.color = C.label; }}
+              >{p.name}</button>
+            ))}
+          </div>
+        </AccordionSection>
+
+        {(ski.mode || "ski") === "snowboard" && (
+          <AccordionSection isOpen={sectionsOpen.splitboard !== false} onToggle={() => toggleSection("splitboard")} title={t("sec.splitboard", "Splitboard")}>
+            <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
+              A solid board, or one split down the centerline into two touring skis for skinning uphill? This is the first call — it changes the edges, the hardware, and how you cut.
+            </div>
+            <div style={{ display: "flex", gap: 5 }}>
+              {[["Solid", false], ["Splitboard", true]].map(([lbl, on]) => {
+                const active = !!ski.splitboard === on;
+                return (
+                  <button key={lbl} onClick={() => setSki(s => ({ ...s, splitboard: on }))}
+                    style={{ flex: 1, padding: "6px 4px", fontSize: 11.5, fontWeight: active ? 700 : 400, fontFamily: "'JetBrains Mono', monospace",
+                      background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim,
+                      border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>
+                    {lbl}
+                  </button>
+                );
+              })}
+            </div>
+            {ski.splitboard && (
+              <div style={{ marginTop: 8, padding: 9, border: `1px solid ${C.inputBorder}`, borderRadius: 5, background: C.inputBg }}>
+                <div style={{ color: C.heading, fontSize: 10.5, fontWeight: 700, letterSpacing: 1, fontFamily: "'JetBrains Mono', monospace", marginBottom: 6 }}>SPLITBOARD BUILD</div>
+                <div style={{ color: C.labelDim, fontSize: 10.5, lineHeight: 1.55, fontFamily: "'JetBrains Mono', monospace" }}>
+                  Build the board whole, then rip it down the centerline into two touring skis. That center cut needs its own treatment and hardware:
+                  <ul style={{ margin: "7px 0 0", paddingLeft: 16 }}>
+                    <li style={{ marginBottom: 3 }}>Two inner steel edges along the split (active length only) — added to the edge total in Materials. Wood inner edges work but are weaker.</li>
+                    <li style={{ marginBottom: 3 }}>Solid wood core (no foam) wherever hardware mounts — foam won't hold the inserts.</li>
+                    <li style={{ marginBottom: 3 }}>Binding pucks on T-nuts / inserts for ride mode; touring brackets + heel risers for tour mode.</li>
+                    <li style={{ marginBottom: 3 }}>Tip and tail hooks ("Chinese hooks") plus center clips / slider pins to lock the halves together.</li>
+                    <li style={{ marginBottom: 3 }}>Seal the cut inner edges and every insert hole with slow epoxy (e.g. G/flex) — the exposed core soaks up water.</li>
+                    <li>Climbing skins to tour.</li>
+                  </ul>
+                  <div style={{ marginTop: 7 }}>The connecting hardware comes as a kit: Voile's Split Kit / Split Decision is the standard; Karakoram, Spark R&amp;D, and Prowder also sell systems. Buy the kit first and follow its template — its hole pattern drives where your inserts and hooks go.</div>
+                  <div style={{ marginTop: 7, color: C.label }}>On the plan view: blue boxes are the binding positions (exact, from your stance and setback in Stance &amp; Inserts below), green dots are the touring-bracket pivots at the balance point, and orange dots are the tip and tail hooks. These are layout positions to plan around — drill to the kit's own template for the exact M6 holes.</div>
+                  {splitHardware(ski).stanceTooNarrow && (
+                    <div style={{ marginTop: 7, color: C.torch, fontWeight: 700 }}>Stance is under 18 in ({splitHardware(ski).stanceIn.toFixed(1)} in) — Voile warns the pucks can interfere with the touring brackets below that. Consider widening the stance.</div>
+                  )}
+                </div>
               </div>
             )}
-            <GroupState.Provider value={{ open: sectionsOpen, toggle: toggleSection }}>
-            {stage === "shape" && (<>
-              <Group k="presets" title={t("sec.presets", "Starting point")}>
-                <button type="button" className="btn block" onClick={() => setShowDb(true)}>{board ? t("presets.browseBoard", "Browse snowboard database") : t("presets.browseSki", "Browse ski database")}</button>
-                {refGhost && (
-                  <div className="row">
-                    <span className="lb">{t("presets.ghost", "Ghost (dims only):")} <b>{refGhost._label}</b></span>
-                    <button type="button" className="btn small" onClick={() => setRefGhost(null)}>{t("presets.clear", "Clear")}</button>
-                  </div>
-                )}
-                <div className="mini">{t("presets.template", "Or start from a template")}</div>
-                <div className="chips">
-                  {(board ? SNOWBOARD_PRESETS : PRESETS).map(p => (
-                    <button key={p.name} type="button" className={ski.designName === p.name ? "on" : ""} onClick={() => setSki({ ...p, designName: p.name, layup: ski.layup })}>{p.name}</button>
-                  ))}
-                </div>
-                <Tip>Pick a template or a real {board ? "board" : "ski"} from the database, then change anything. A template replaces the shape and keeps your layup.</Tip>
-              </Group>
+          </AccordionSection>
+        )}
 
-              {board && (
-                <Group k="splitboard" title={t("sec.splitboard", "Board type")}>
-                  <Seg wide label="Board type" value={!!ski.splitboard} options={[[false, "Solid"], [true, "Splitboard"]]} onChange={on => setSki(s => ({ ...s, splitboard: on }))} />
-                  <Tip>Decide this first. A splitboard is cut down the centerline into two touring skis, which changes the edges, the hardware and how you cut it.</Tip>
-                  {ski.splitboard && (<>
-                    <Tip>On the plan view, blue boxes are the bindings (from your stance and setback), green dots are the touring-bracket pivots at the balance point, and orange dots are the tip and tail hooks. Drill to your kit's own template: these are positions to plan around.</Tip>
-                    {splitHardware(ski).stanceTooNarrow && (
-                      <p className="note warn">Stance is under 18 in ({splitHardware(ski).stanceIn.toFixed(1)} in). Voile warns that the pucks can hit the touring brackets below that, so consider a wider stance.</p>
-                    )}
-                    <details className="more">
-                      <summary>What a splitboard needs</summary>
-                      <div>
-                        Build the board whole, then rip it down the centerline.
-                        <ul style={{ margin: "6px 0", paddingLeft: 18 }}>
-                          <li>Buy the hardware kit first (Voile, Karakoram, Spark R&amp;D and Prowder sell them) and follow its template. Its hole pattern decides where your inserts and hooks go.</li>
-                          <li>Two inner steel edges along the split, contact to contact. They are added to the edge total in Materials and cost. Wood inner edges work but are weaker.</li>
-                          <li>Solid wood core, no foam, wherever hardware mounts.</li>
-                          <li>Binding pucks on T-nuts or inserts for riding; touring brackets and heel risers for climbing.</li>
-                          <li>Tip and tail hooks, plus center clips or slider pins, to lock the halves together.</li>
-                          <li>Seal the cut inner edges and every insert hole with slow epoxy. Exposed core soaks up water.</li>
-                          <li>Climbing skins to tour.</li>
-                        </ul>
-                      </div>
-                    </details>
-                  </>)}
-                </Group>
-              )}
-
-              <Group k="dimensions" title={t("sec.dimensions", "Dimensions")}>
-                {inputField(t("dim.length", "Length"), "length", lenMin, 2200)}
-                {inputField(board ? t("dim.noseW", "Nose width") : t("dim.tipW", "Tip width"), "tipWidth", 60, wMax)}
-                {!ski.asymSidecut && inputField(t("dim.waist", "Waist width"), "waistWidth", waistMin, waistMax)}
-                {inputField(t("dim.tailW", "Tail width"), "tailWidth", 60, wMax)}
-                {!ski.asymContact && inputField(board ? t("dim.noseLen", "Nose length") : t("dim.tipLen", "Tip length"), "tipLength", board ? 40 : 80, 500)}
-                {!ski.asymContact && inputField(t("dim.tailLen", "Tail length"), "tailLength", board ? 10 : 60, 400)}
-                <RunningEdgeField ski={ski} setSki={setSki} />
-                <Tip>{board ? "Nose" : "Tip"} and tail length run from each end to the contact point, where the edge starts. The running edge is what's left between them: type one and the tip and tail lengths change to match.</Tip>
-                <Tip>Or drag the round points on the plan view.</Tip>
-              </Group>
-
-              <Group k="sidecut" title="Sidecut">
-                <SidecutShapeField ski={ski} setSki={setSki} />
-                {!ski.asymSidecut && <SidecutRadiusField ski={ski} setSki={setSki} WAIST_MIN={waistMin} WAIST_MAX={waistMax} />}
-                {(() => {
-                  const fromTip = !!ski.waistFromTip, wp = ski.waistPosition != null ? ski.waistPosition : 0.48, lo = ski.waistFullLength ? 0.10 : 0.30, hi = ski.waistFullLength ? 0.90 : 0.70;
-                  let wmm = 0; try { wmm = resolveWaistY(ski); } catch (e) { wmm = 0; }
-                  const from = fromTip ? (ski.waistFullLength ? ski.length - wmm : (ski.length - ski.tipLength) - wmm) : (ski.waistFullLength ? wmm : wmm - ski.tailLength);
-                  // With one radius the arc decides the waist, so show where it lands instead of an input.
-                  const tC = ski.tailLength, pC = ski.length - ski.tipLength, f = ski.waistFullLength ? wmm / ski.length : (wmm - tC) / (pC - tC);
-                  return (<>
-                    {sidecutShapeOf(ski) === "single"
-                      ? <div className="row"><span className="lb">{t("dim.waistPos", "Waist position")}</span><span className="ctl"><span style={{ color: C.labelDim }}>set by the arc</span> {(fromTip ? 1 - f : f).toFixed(3)}</span></div>
-                      : <Num label={t("dim.waistPos", "Waist position")} unit="" value={+(fromTip ? 1 - wp : wp).toFixed(2)} min={lo} max={hi} step={0.01} onCommit={v => setSki(s => ({ ...s, waistPosition: Math.round((s.waistFromTip ? 1 - v : v) * 1000) / 1000 }))} />}
-                    <p className="note">{Math.round(from)} mm from the {fromTip ? (ski.waistFullLength ? "tip" : "tip contact") : (ski.waistFullLength ? "tail" : "tail contact")}</p>
-                    <div className="row"><span className="lb">Measured from the</span><Seg label="Measure the waist from" value={fromTip} options={[[false, "Tail"], [true, "Tip"]]} onChange={v => setSki(s => ({ ...s, waistFromTip: v }))} /></div>
-                    <div className="row"><span className="lb">As a share of</span><Seg label="Waist position as a share of" value={!!ski.waistFullLength} options={[[false, t("dim.span", "Running edge")], [true, t("dim.fullLength", "Full length")]]} onChange={val => setSki(s => {
-                      if (!!s.waistFullLength === val) return s;
-                      // Convert waistPosition so the waist stays at the same physical spot when the
-                      // reference frame changes (span ↔ full length).
-                      const tailC = s.tailLength, tipC = s.length - s.tipLength, wY = resolveWaistY(s);
-                      return { ...s, waistFullLength: val, waistPosition: Math.round((val ? wY / s.length : (wY - tailC) / (tipC - tailC)) * 100) / 100 };
-                    })} /></div>
-                    <Tip>Waist position 0.5 is the middle. Most published numbers measure from the tip back. With one radius, choose Two radii to set the waist yourself.</Tip>
-                  </>);
-                })()}
-              </Group>
-
-              <Group k="symmetry" title={t("sec.symmetry", "Tip and tail")}>
-                {board && (<>
-                  <Choice label="Nose and tail" value={!!ski.tipTailSym} options={[[true, "Same"], [false, "Different"]]} onChange={symVal => setSki(s => symVal
-                    ? { ...s, tipTailSym: true, tipSymmetric: true, tailSymmetric: true, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() }
-                    : { ...s, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: JSON.parse(JSON.stringify(s.tipNodesR)), tailNodesL: JSON.parse(JSON.stringify(s.tipNodesL)) })} />
-                  <Tip>Same makes a true twin: shape the nose and the tail follows. Different makes a directional board: drag the tail's own points. Left and right always mirror.</Tip>
-                </>)}
-                {(!board || !ski.tipTailSym) && <Choice label="Tail shape" value={!!ski.swallowtail} options={[[false, "Rounded"], [true, "Swallowtail"]]} onChange={setSwallow} />}
-                {ski.swallowtail && <Tip>For a swallowtail, drag the two points for the tail width and the notch on the centerline for its depth. The overall length stays fixed.</Tip>}
-                {!board && toggleBtn("Mirror the tip left to right", "tipSymmetric")}
-                {!board && toggleBtn("Mirror the tail left to right", "tailSymmetric")}
-                <Tip>Shape the curves in the tip and tail close-ups on the plan view: drag the round points and the diamond handles. Double-click a curve to add a point; Alt-click a point to switch it between smooth and corner.</Tip>
-              </Group>
-
-              <Group k="asym" title={t("dim.asymmetric", "Left and right edges")} accent={(ski.asymSidecut || ski.asymContact) ? <span className="hint">Different</span> : null}>
-                <Switch label={t("dim.diffRadii", "Different sidecut radii")} checked={ski.asymSidecut} onChange={() => setSki(s => s.asymSidecut
-                  ? { ...s, asymSidecut: false, waistWidth: Math.round(((s.waistOutside ?? s.waistWidth) + (s.waistInside ?? s.waistWidth)) / 2) }
-                  : { ...s, asymSidecut: true, waistOutside: s.waistWidth, waistInside: s.waistWidth })} />
-                {ski.asymSidecut && (<>
-                  {asymField("waistOutside", t("dim.waistOut", "Waist, outside edge"))}
-                  {asymField("waistInside", t("dim.waistIn", "Waist, inside edge"))}
-                  <p className="note">Radius: outside <b>{fmtR(derived.radiusOutside, "flat")}</b>, inside <b>{fmtR(derived.radiusInside, "flat")}</b></p>
-                </>)}
-                <Switch label={t("dim.diffEdges", "Different effective edges")} checked={ski.asymContact} onChange={() => setSki(s => s.asymContact
-                  ? { ...s, asymContact: false }
-                  : { ...s, asymContact: true, tipLengthOutside: s.tipLength, tipLengthInside: s.tipLength, tailLengthOutside: s.tailLength, tailLengthInside: s.tailLength })} />
-                {ski.asymContact && (<>
-                  <div className="mini">{t("dim.outEdge", "Outside edge")}</div>
-                  {asymField("tipLengthOutside", t("dim.tipLen", "Tip length"))}
-                  {asymField("tailLengthOutside", t("dim.tailLen", "Tail length"))}
-                  <p className="note">Effective edge <b>{derived.effectiveEdgeOutside} mm</b></p>
-                  <div className="mini">{t("dim.inEdge", "Inside edge")}</div>
-                  {asymField("tipLengthInside", t("dim.tipLen", "Tip length"))}
-                  {asymField("tailLengthInside", t("dim.tailLen", "Tail length"))}
-                  <p className="note">Effective edge <b>{derived.effectiveEdgeInside} mm</b></p>
-                </>)}
-                <Tip>For a {board ? "board" : "ski"} whose two edges differ. On the plan view the outside edge is marked ▲ and the inside edge ▼. The base cut follows each edge on its own.</Tip>
-              </Group>
-            </>)}
-
-            {stage === "profile" && (<>
-              <Group k="sideProfile" title={t("sec.sideProfile", "Rocker")}>
-                {inputField(board ? "Nose rise" : "Tip rise", "tipHeight", 5, 80)}
-                {inputField("Tail rise", "tailHeight", 5, 60)}
-                <RockerProfileField ski={ski} setSki={setSki} />
-                <Tip>Your press mold follows this line. You can also drag the points in the side profile view.</Tip>
-              </Group>
-              <Group k="camber" title="Camber">
-                {inputField("Camber height", "camberHeight", -10, 10, 0.5)}
-                <Tip>The gap under the middle when the {board ? "board" : "ski"} rests on the snow. A negative number makes reverse camber.</Tip>
-                {ski.camberHeight < 0 && <p className="note">Reverse camber: the middle sits {Math.abs(ski.camberHeight)} mm below the rocker start points.</p>}
-                {ski.camberHeight < 0 && <Tip>For one continuous curve from tip to tail with no flat spot, turn on early rise and set both rocker lengths to half the length so they meet in the middle.</Tip>}
-                {ski.camberHeight > 0 && (ski.camberZones || 1) <= 1 && (() => {
-                  const apex = camberApexX(ski), fromMid = Math.round(ski.length / 2 - apex);
-                  const set = ski.camberApexSet != null;
-                  return (<>
-                    <Choice label="High point" value={set} options={[[false, "Between the rockers"], [true, "Set its position"]]}
-                      onChange={on => setSki(s => ({ ...s, camberApexSet: on ? Math.round(s.length / 2 - camberApexX(s)) : null }))} />
-                    {set && <Row label="Back from the middle"><span className="len"><input type="number" value={ski.camberApexSet} step={5} onChange={e => { const v = parseFloat(e.target.value); setSki(s => ({ ...s, camberApexSet: isFinite(v) ? v : 0 })); }} /><span className="unit">mm</span></span></Row>}
-                    <p className="note">Now {Math.abs(fromMid) < 1 ? "at the middle" : Math.abs(fromMid) + " mm " + (fromMid > 0 ? "toward the tail from" : "toward the tip from") + " the middle"}, {Math.round(apex)} mm from the tail end.{set && Math.abs(apex - (ski.length / 2 - ski.camberApexSet)) > 0.5 ? " That's as far as it can go: it has to stay between the rocker start points." : ""}</p>
-                    <Tip>Between the rockers keeps the high point halfway between where they start, so it moves when a rocker length changes. Set its position to hold it in one place (snoCAD calls this camber setback). A negative number moves it toward the tip.</Tip>
-                  </>);
-                })()}
-                {inputField("Camber zones", "camberZones", 1, 5, 1, "", 1)}
-                {ski.camberZones > 1 && inputField("Smoothness", "camberSmooth", 0, 1, 0.05, "")}
-                <Tip>More than one zone makes that many humps along the running edge, with small rockers between them (3 is triple camber). Smoothness 0 sets the dips on the snow; 1 blends toward one continuous camber.</Tip>
-              </Group>
-            </>)}
-
-            {stage === "core" && (<>
-              <Group k="coreThick" title="Core thickness">
-                <Choice label="Taper between points" value={((ski.coreProfile || [])[0] || {}).interp === "linear" ? "linear" : "smooth"} options={[["linear", "Straight"], ["smooth", "Smooth"]]}
-                  onChange={m => setSki(s => ({ ...s, coreProfile: s.coreProfile.map((n, j) => j === 0 ? { ...n, interp: m } : n) }))} />
-                <div data-wn="core-points" className="mini" style={{ outline: coreFlash ? `2px solid ${C.accent}` : "none", outlineOffset: 4, borderRadius: 4 }}>Thickness points, tip first</div>
-                {(ski.coreProfile || []).map((nd, i) => ({ nd, i })).reverse().map(({ nd, i }) => {
-                  const locked = !!(nd.end || nd.contact || nd.flat);
-                  const lbl = nd.end ? (i === 0 ? "Tail end" : (board ? "Nose end" : "Tip end")) : nd.contact ? (nd.contact === "tip" ? (board ? "Nose contact" : "Tip contact") : "Tail contact") : nd.flat ? (nd.flat === "a" ? "Flat start" : "Flat end") : "";
+        <AccordionSection isOpen={sectionsOpen.dimensions} onToggle={() => toggleSection("dimensions")} title={t("sec.dimensions", "Dimensions (mm)")}>
+          {(() => {
+            const board = (ski.mode || "ski") === "snowboard";
+            const wMax = board ? 340 : 260;      // widths: boards run ~250-300mm; ski cap raised for monoskis
+            const waistMin = board ? 60 : 50, waistMax = board ? 320 : 260;   // board floor lowered for narrow single-plank / SKWAL boards; ski cap raised for monoskis
+            const lenMin = board ? 1000 : 1200, lenMax = 2200;
+            return (
+              <>
+                {inputField(t("dim.length", "Length"), "length", lenMin, lenMax)}
+                {inputField(board ? t("dim.noseW", "Nose W") : t("dim.tipW", "Tip W"), "tipWidth", 60, wMax)}
+                {!ski.asymSidecut && inputField(t("dim.waist", "Waist"), "waistWidth", waistMin, waistMax)}
+                {inputField(t("dim.tailW", "Tail W"), "tailWidth", 60, wMax)}
+                <SidecutShapeField ski={ski} setSki={setSki} C={C} />
+                {!ski.asymSidecut && <SidecutRadiusField ski={ski} setSki={setSki} C={C} WAIST_MIN={waistMin} WAIST_MAX={waistMax} />}
+                {!ski.asymContact && inputField(board ? t("dim.noseLen", "Nose Len") : t("dim.tipLen", "Tip Len"), "tipLength", board ? 40 : 80, 500)}
+                {!ski.asymContact && inputField(t("dim.tailLen", "Tail Len"), "tailLength", board ? 10 : 60, 400)}
+                <RunningEdgeField ski={ski} setSki={setSki} C={C} />
+                {(ski.mode || "ski") !== "snowboard" && (() => {
+                  const on = !!ski.swallowtail;
+                  const setSwallow = (val) => setSki(s => {
+                    if (!val) return { ...s, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() };
+                    const patch = { ...s, swallowtail: true, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: makeSwallowtail(), tailNodesL: makeSwallowtail() };
+                    // A swallowtail is centerline-symmetric — clear any advanced L/R asymmetry so you don't have to hunt for a toggle.
+                    if (s.asymSidecut) { patch.asymSidecut = false; patch.waistWidth = Math.round(((s.waistOutside ?? s.waistWidth) + (s.waistInside ?? s.waistWidth)) / 2); }
+                    if (s.asymContact) { patch.asymContact = false; patch.tipLength = Math.round(((s.tipLengthOutside ?? s.tipLength) + (s.tipLengthInside ?? s.tipLength)) / 2); patch.tailLength = Math.round(((s.tailLengthOutside ?? s.tailLength) + (s.tailLengthInside ?? s.tailLength)) / 2); }
+                    return patch;
+                  });
                   return (
-                    <div key={i} className="row" style={{ margin: "3px 0" }}>
-                      {locked
-                        ? <span className="lb" title="Set by the dimensions. Change those to move it.">{lbl} <span style={{ color: C.labelDim }}>{Math.round(nd.pos * ski.length)} mm</span></span>
-                        : <span className="len"><NumberInput value={Math.round(nd.pos * ski.length)} step={5} min={1} max={ski.length - 1} label="Point position, mm from the tail"
-                            onCommit={v => setSki(s => { const cp = s.coreProfile, L = s.length, lo = (cp[i - 1].pos * L) + 5, hi = (cp[i + 1].pos * L) - 5; if (hi <= lo) return s; const mm = Math.max(lo, Math.min(hi, v)); return applyFlatZone({ ...s, coreProfile: cp.map((n, j) => j === i ? { ...n, pos: mm / L } : n) }); })} /><span className="unit">mm</span></span>}
-                      <span className="len"><input type="number" aria-label={(lbl || "Point") + " thickness"} value={Number(nd.thick).toFixed(1)} step={0.1} min={0.5} max={40}
-                        onChange={e => { const v = parseFloat(e.target.value); if (isNaN(v)) return; setSki(s => nd.flat ? applyFlatZone({ ...s, flatZone: { ...s.flatZone, thick: v } }) : applyFlatZone({ ...s, coreProfile: s.coreProfile.map((n, j) => j === i ? { ...n, thick: v } : n) })); }} /><span className="unit">mm</span></span>
+                    <div style={{ marginBottom: 8, marginTop: 2 }}>
+                      <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Tail shape</div>
+                      <div style={{ display: "flex", gap: 5 }}>
+                        {[["Rounded", false], ["Swallowtail", true]].map(([lbl, val]) => {
+                          const active = on === val;
+                          return <button key={lbl} onClick={() => setSwallow(val)} style={{ flex: 1, padding: "5px 4px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim, border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>{lbl}</button>;
+                        })}
+                      </div>
+                      {on && <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 5, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>Drag the prong tips in the plan view for tail width and the centerline notch for swallow depth. The overall length stays fixed — set it in Tail Len above.</div>}
                     </div>
                   );
-                })}
-                <Tip>The left number is how far a point is from the tail; the right one is the thickness there. Ends and contacts follow the dimensions.</Tip>
-                <Tip>Drag the points in the Core view, or type them here. Double-click the line to add a point. Straight tapers match how cores are cut on a planer or a CNC.</Tip>
-                {(() => {
-                  const z = ski.flatZone || {}, on = !!z.on, sp = flatZoneSpan(ski), mnt = getMount(ski);
-                  const defCenter = Math.round(mnt.on ? mnt.centerMm : resolveWaistY(ski));
-                  const setZ = patch => setSki(s => applyFlatZone({ ...s, flatZone: { ...(s.flatZone || {}), ...patch } }));
-                  return (<div data-wn="core-flat">
-                    <Switch label={"Flat under the binding" + (board ? "s" : "")} checked={on} onChange={v => setZ(v ? { on: true, center: z.center != null ? z.center : defCenter, thick: null } : { on: false })} />
-                    {on && (<>
-                      <Num label="Flat length" unit="mm" value={z.len > 0 ? z.len : ""} step={10} min={20} onCommit={v => setZ({ len: v > 0 ? Math.round(v) : null })} />
-                      <Num label="Center from the tail" unit="mm" value={z.center != null ? Math.round(sp ? sp.center : z.center) : ""} step={5} min={0} onCommit={v => setZ({ center: Math.round(v) })} />
-                      <Num label="Thickness" unit="mm" value={z.thick > 0 ? +(+z.thick).toFixed(1) : ""} step={0.1} min={0.5} onCommit={v => setZ({ thick: v > 0 ? v : null })} />
-                      {!(z.len > 0) && <p className="note warn">Enter how long the flat section is.</p>}
-                      {sp && Math.abs(sp.len - z.len) > 0.5 && <p className="note warn">Shortened to fit between the contact points.</p>}
-                      <button type="button" className="btn small block" onClick={() => setZ({ center: defCenter })}>{mnt.on ? "Center it on the binding mount" : "Center it on the waist"} ({defCenter} mm)</button>
-                    </>)}
-                    <Tip>Flat under the binding keeps one thickness over that length. In the Core view it shows as a plate above the core: drag it to move it, or drag its ends to change the length. Points inside it come back when it moves or is turned off.</Tip>
-                  </div>);
                 })()}
-                {(() => {
-                  // Cross-section shaping (Fred Ivar Klemetsen's suggestion): flat center band, sloping to a thinner edge.
-                  const z = ski.coreCross || {}, on = !!z.on;
-                  const rng = (() => { let mn = Infinity, mx = -Infinity; for (let i = 0; i <= 200; i++) { const v = getCoreThickAt(ski.coreProfile, i / 200); mn = Math.min(mn, v); mx = Math.max(mx, v); } return { mn, mx }; })();
-                  const setX = patch => setSki(s => ({ ...s, coreCross: { ...(s.coreCross || {}), ...patch } }));
-                  // Starting values: a center band about 60% of the width, as in Fred's sketch, and an edge at three
-                  // quarters of the core's thickest point (his example: 12 mm in the center, 7 to 10 mm at the sides).
-                  const turnOn = () => setX({ on: true, band: z.band >= 0 && z.band < 1 ? z.band : 0.6, edge: z.edge > 0 ? z.edge : Math.round(rng.mx * 0.75 * 10) / 10 });
-                  const cc = coreCrossOn(ski);
-                  const edgeBad = on && z.edge > 0 && !(z.edge < rng.mx - 0.01);
-                  const edgeLow = on && z.edge > 0 && z.edge < rng.mn;
-                  // Where the core is thickest, for the drawing and the numbers under it.
-                  let pk = 0.5, pkT = -1; for (let i = 0; i <= 200; i++) { const v = getCoreThickAt(ski.coreProfile, i / 200); if (v > pkT) { pkT = v; pk = i / 200; } }
-                  const xs = cc ? coreCrossAt(ski, pk, cc) : null;
-                  const sw = (() => { try { const p = sidewallProps(ski.layup && ski.layup.sidewall); return p && p.thick > 0 ? p.thick : 0; } catch (e) { return 0; } })();
-                  return (<div data-wn="core-cross">
-                    <Switch label="Thinner toward the edges" checked={on} onChange={v => v ? turnOn() : setX({ on: false })} />
-                    {on && (<>
-                      <Num label="Flat center" unit="%" value={z.band >= 0 ? Math.round(z.band * 100) : ""} step={5} min={0} max={95} onCommit={v => { if (v >= 0 && v < 100) setX({ band: v / 100 }); }} />
-                      <Num label="Edge thickness" unit="mm" value={z.edge > 0 ? +(+z.edge).toFixed(1) : ""} step={0.1} min={0.5} onCommit={v => { if (v > 0) setX({ edge: v }); }} />
-                      {edgeBad && <p className="note warn">The edge has to be thinner than the core's thickest point ({rng.mx.toFixed(1)} mm) to make a slope.</p>}
-                      {edgeLow && <p className="note warn">The edge can't be thinner than the core's thinnest point, so {rng.mn.toFixed(1)} mm is used.</p>}
-                      {xs && (() => {
+                {(() => { const fromTip = !!ski.waistFromTip, wp = ski.waistPosition != null ? ski.waistPosition : 0.48, lo = ski.waistFullLength ? 0.10 : 0.30, hi = ski.waistFullLength ? 0.90 : 0.70; let wmm = 0; try { wmm = resolveWaistY(ski); } catch (e) {} const ref = fromTip ? (ski.waistFullLength ? ski.length - wmm : (ski.length - ski.tipLength) - wmm) : (ski.waistFullLength ? wmm : wmm - ski.tailLength); return (
+                  <div style={{ marginBottom: 7 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 3 }}>
+                      <span style={{ color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>{t("dim.waistPos", "Waist Pos")}</span>
+                      <span style={{ display: "flex", gap: 3 }}>{[["from tail", false], ["from tip", true]].map(([lb, v]) => { const on = fromTip === v; return <button key={lb} onClick={() => setSki(s => ({ ...s, waistFromTip: v }))} style={{ padding: "2px 7px", fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace", background: on ? C.heading : "transparent", color: on ? C.bgDeep : C.labelDim, border: `1px solid ${on ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>{lb}</button>; })}</span>
+                    </div>
+                    {sidecutShapeOf(ski) === "single" ? (() => {
+                      // The arc decides the waist here, so show where it lands instead of an input.
+                      const tC = ski.tailLength, pC = ski.length - ski.tipLength, f = ski.waistFullLength ? wmm / ski.length : (wmm - tC) / (pC - tC);
+                      return <div title="Worked out from the single-radius arc. Choose Two radii under Sidecut shape to set the waist position yourself." style={{ width: "100%", background: "transparent", border: `1px dashed ${C.inputBorder}`, borderRadius: 5, padding: "7px 10px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", boxSizing: "border-box" }}>{(fromTip ? 1 - f : f).toFixed(3)} <span style={{ color: C.labelDim, fontSize: 10 }}>set by the arc</span></div>;
+                    })() : <NumberInput value={+(fromTip ? 1 - wp : wp).toFixed(2)} min={lo} max={hi} step={0.01}
+                      onCommit={v => setSki(s => ({ ...s, waistPosition: Math.round((s.waistFromTip ? 1 - v : v) * 1000) / 1000 }))}
+                      style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 5, padding: "7px 10px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} />}
+                    <div style={{ color: C.labelDim, fontSize: 10, marginTop: 3, fontFamily: "'JetBrains Mono', monospace" }}>= {Math.round(ref)} mm from the {fromTip ? (ski.waistFullLength ? "tip" : "tip contact") : (ski.waistFullLength ? "tail" : "tail contact")}</div>
+                  </div>); })()}
+                <div style={{ display: "flex", gap: 5, marginTop: -2, marginBottom: 8 }}>
+                  {[[t("dim.span", "span"), false], [t("dim.fullLength", "full length"), true]].map(([lbl, val]) => {
+                    const active = !!ski.waistFullLength === val;
+                    return (
+                      <button key={lbl} onClick={() => setSki(s => {
+                        if (!!s.waistFullLength === val) return s;
+                        // Convert waistPosition so the waist stays at the same physical spot when the
+                        // reference frame changes (span ↔ full length).
+                        const tailC = s.tailLength, tipC = s.length - s.tipLength;
+                        const wY = resolveWaistY(s);   // current absolute position
+                        let wp;
+                        if (val) wp = wY / s.length;                       // → fraction of full length
+                        else wp = (wY - tailC) / (tipC - tailC);            // → fraction of span
+                        return { ...s, waistFullLength: val, waistPosition: Math.round(wp * 100) / 100 };
+                      })}
+                        style={{ flex: 1, padding: "4px 4px", fontSize: 10, fontFamily: "'JetBrains Mono', monospace",
+                          background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim,
+                          border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>
+                        {lbl}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: -4, marginBottom: 4, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                  {ski.waistFullLength
+                    ? t("dim.waistHelpFull", "0.5 = geometric center of the ski (fraction of full length).")
+                    : t("dim.waistHelpSpan", "0.5 = midway between the contact points (fraction of running edge).")} {ski.waistFromTip ? "Measured from the tip back, the common convention." : "Switch to \"from tip\" to measure tip-back, the common convention."}
+                </div>
+                {/* ── Asymmetric (advanced) — all left/right asymmetry contained here so symmetric skis are untouched ── */}
+                <div style={{ border: `1px solid ${(ski.asymSidecut || ski.asymContact) ? C.heading : C.inputBorder}`, borderRadius: 5, marginTop: 6 }}>
+                  <button onClick={() => setAsymOpen(o => !o)} style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", background: "transparent", border: "none", cursor: "pointer", padding: "8px 10px", color: (ski.asymSidecut || ski.asymContact) ? C.heading : C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 1 }}>
+                    <span>{t("dim.asymmetric", "ASYMMETRIC")}{(ski.asymSidecut || ski.asymContact) ? t("state.on", " · ON") : t("state.advanced", " (advanced)")}</span>
+                    <span style={{ fontSize: 14 }}>{asymOpen ? "\u2212" : "+"}</span>
+                  </button>
+                  {asymOpen && (() => {
+                    const swBtn = (on, onClick) => (
+                      <button onClick={onClick} style={{ width: 30, height: 14, borderRadius: 7, border: "none", cursor: "pointer", position: "relative", background: on ? C.heading : C.inputBorder, flexShrink: 0 }}>
+                        <div style={{ width: 10, height: 10, borderRadius: 5, background: "#F0EDE4", position: "absolute", top: 2, left: on ? 18 : 2, transition: "left 0.2s" }} />
+                      </button>
+                    );
+                    const numRow = (param, lab, extra) => (
+                      <div key={param} style={{ marginBottom: 6 }}>
+                        <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5, display: "flex", justifyContent: "space-between" }}>
+                          <span>{lab}</span>{extra != null && <span style={{ color: C.heading }}>{extra}</span>}
+                        </div>
+                        <input type="number" value={ski[param]} step={1}
+                          onChange={e => setSki(s => ({ ...s, [param]: parseFloat(e.target.value) || 0 }))}
+                          style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 9px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} />
+                      </div>
+                    );
+                    return (
+                      <div style={{ padding: "0 10px 10px" }}>
+                        {/* Different sidecut radii (same effective edge) */}
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                          {swBtn(ski.asymSidecut, () => setSki(s => s.asymSidecut
+                            ? { ...s, asymSidecut: false, waistWidth: Math.round(((s.waistOutside ?? s.waistWidth) + (s.waistInside ?? s.waistWidth)) / 2) }
+                            : { ...s, asymSidecut: true, waistOutside: s.waistWidth, waistInside: s.waistWidth }))}
+                          <span style={{ color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>{t("dim.diffRadii", "Different sidecut radii")}</span>
+                        </div>
+                        {ski.asymSidecut && [["waistOutside", t("dim.waistOut", "Waist \u25B2 OUTSIDE"), derived.radiusOutside], ["waistInside", t("dim.waistIn", "Waist \u25BC INSIDE"), derived.radiusInside]].map(([p, l, r]) => numRow(p, l, "R " + fmtR(r, "flat")))}
+                        {/* Different effective edges (contact lengths) */}
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "10px 0 6px" }}>
+                          {swBtn(ski.asymContact, () => setSki(s => s.asymContact
+                            ? { ...s, asymContact: false }
+                            : { ...s, asymContact: true, tipLengthOutside: s.tipLength, tipLengthInside: s.tipLength, tailLengthOutside: s.tailLength, tailLengthInside: s.tailLength }))}
+                          <span style={{ color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>{t("dim.diffEdges", "Different effective edges")}</span>
+                        </div>
+                        {ski.asymContact && (
+                          <>
+                            <div style={{ color: C.heading, fontSize: 10, marginBottom: 4, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5, display: "flex", justifyContent: "space-between" }}>
+                              <span>{t("dim.outEdge", "▲ OUTSIDE edge")}</span><span>{t("dim.eff", "eff")} {derived.effectiveEdgeOutside} mm</span>
+                            </div>
+                            {numRow("tipLengthOutside", t("dim.tipLen", "Tip Len"), null)}
+                            {numRow("tailLengthOutside", t("dim.tailLen", "Tail Len"), null)}
+                            <div style={{ color: C.heading, fontSize: 10, margin: "8px 0 4px", fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5, display: "flex", justifyContent: "space-between" }}>
+                              <span>{t("dim.inEdge", "▼ INSIDE edge")}</span><span>{t("dim.eff", "eff")} {derived.effectiveEdgeInside} mm</span>
+                            </div>
+                            {numRow("tipLengthInside", t("dim.tipLen", "Tip Len"), null)}
+                            {numRow("tailLengthInside", t("dim.tailLen", "Tail Len"), null)}
+                          </>
+                        )}
+                        <div style={{ color: C.labelDim, fontSize: 10, marginTop: 8, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
+                          {t("dim.asymHelp", "▲ outside = +x edge, ▼ inside = −x edge. Both base-cut modes (full-wrap and contact-wrap) follow each edge independently, so cutouts are asymmetric too.")}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              </>
+            );
+          })()}
+        </AccordionSection>
+
+        {(ski.mode || "ski") === "snowboard" && (
+          <AccordionSection isOpen={sectionsOpen.symmetry !== false} onToggle={() => toggleSection("symmetry")} title={t("sec.symmetry", "Symmetry")}>
+            <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Tip &amp; Tail</div>
+            <div style={{ display: "flex", gap: 5 }}>
+              {[["Symmetric", true], ["Asymmetric", false]].map(([lbl, symVal]) => {
+                const active = !!ski.tipTailSym === symVal;
+                return (
+                  <button key={lbl} onClick={() => setSki(s => symVal
+                    ? { ...s, tipTailSym: true, tipSymmetric: true, tailSymmetric: true, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() }
+                    : { ...s, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: JSON.parse(JSON.stringify(s.tipNodesR)), tailNodesL: JSON.parse(JSON.stringify(s.tipNodesL)) })}
+                    style={{ flex: 1, padding: "5px 4px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim, border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>
+                    {lbl}
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 5, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+              {ski.tipTailSym ? "Symmetric (true twin): shape the nose and the tail follows. Both ends the same, both sides mirrored." : "Asymmetric (directional): the tail is editable on its own — drag its nodes in the plan view. Each end still mirrors left to right."}
+            </div>
+            {!ski.tipTailSym && (() => {
+              const on = !!ski.swallowtail;
+              const setSwallow = (val) => setSki(s => {
+                if (!val) return { ...s, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() };
+                const patch = { ...s, swallowtail: true, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: makeSwallowtail(), tailNodesL: makeSwallowtail() };
+                if (s.asymSidecut) { patch.asymSidecut = false; patch.waistWidth = Math.round(((s.waistOutside ?? s.waistWidth) + (s.waistInside ?? s.waistWidth)) / 2); }
+                if (s.asymContact) { patch.asymContact = false; patch.tipLength = Math.round(((s.tipLengthOutside ?? s.tipLength) + (s.tipLengthInside ?? s.tipLength)) / 2); patch.tailLength = Math.round(((s.tailLengthOutside ?? s.tailLength) + (s.tailLengthInside ?? s.tailLength)) / 2); }
+                return patch;
+              });
+              return (
+                <div style={{ marginTop: 10, paddingTop: 9, borderTop: `1px solid ${C.panelBorder}` }}>
+                  <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Tail shape</div>
+                  <div style={{ display: "flex", gap: 5 }}>
+                    {[["Rounded", false], ["Swallowtail", true]].map(([lbl, val]) => {
+                      const active = on === val;
+                      return <button key={lbl} onClick={() => setSwallow(val)} style={{ flex: 1, padding: "5px 4px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim, border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>{lbl}</button>;
+                    })}
+                  </div>
+                  {on && <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 5, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>Drag the prong tips for tail width and the centerline notch for swallow depth. Double-click the tail curve to add points, then drag their handles to shape. Length stays fixed (Tail Len). Both sides mirror.</div>}
+                </div>
+              );
+            })()}
+          </AccordionSection>
+        )}
+
+        {(ski.mode || "ski") === "snowboard" && (
+          <AccordionSection isOpen={sectionsOpen.snowboard !== false} onToggle={() => toggleSection("snowboard")} title={t("sec.stance", "Stance & Inserts")}>
+            {inputField("Stance W", "stanceWidth", 240, 720)}
+            {inputField("Setback", "setback", -40, 80)}
+            <div style={{ marginBottom: 7 }}>
+              <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>
+                Insert Pattern
+              </div>
+              <div style={{ display: "flex", gap: 5 }}>
+                {[["2x4", "2×4"], ["4x4", "4×4"], ["channel", "Channel"], ["none", "None"]].map(([val, lbl]) => {
+                  const active = (ski.insertPattern || "2x4") === val;
+                  return (
+                    <button key={val} onClick={() => setSki(s => ({ ...s, insertPattern: val }))}
+                      style={{ flex: 1, padding: "5px 4px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace",
+                        background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim,
+                        border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 5, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                {ski.insertPattern === "none"
+                  ? "No insert grid — direct-mount bindings (skwal/alpine). Set the layout under Binding Mount."
+                  : (ski.insertPattern || "2x4") === "channel"
+                    ? "Burton-style centered channel per foot."
+                    : (ski.insertPattern === "4x4" ? "40×40mm grid. Older standard." : "40mm across × 20mm along. Modern standard.")}
+                {ski.insertPattern !== "none" && <>{" "}Stance {(ski.stanceWidth/10).toFixed(1)}cm · setback from effective-edge center.</>}
+              </div>
+            </div>
+            {(ski.insertPattern === "2x4" || ski.insertPattern === "4x4" || !ski.insertPattern) && (() => {
+              // Rows per foot, extra rows toward the tail or nose, and a measured drawing of one foot's pack.
+              const L = insertRowLayout(ski), ins = computeInserts(ski);
+              const lb = { color: C.label, fontSize: 10.5, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" };
+              const fld = { width: "100%", boxSizing: "border-box", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "5px 7px", color: C.value, fontSize: 12.5, fontFamily: "'JetBrains Mono', monospace", outline: "none" };
+              const perFoot = L.offsets.length * 2, span = L.offsets[L.offsets.length - 1] - L.offsets[0];
+              // Checks: the two feet's rows mustn't run into each other or past the contact points.
+              const back = ins.holes.filter(h => h.foot === "back").map(h => h.y), front = ins.holes.filter(h => h.foot === "front").map(h => h.y);
+              const overlap = back.length && front.length && Math.max(...back) >= Math.min(...front) - L.pitch / 2;
+              const tailC = ski.tailLength, tipC = ski.length - ski.tipLength;
+              const past = ins.holes.some(h => h.y < tailC || h.y > tipC);
+              // Drawing: one pack, nose at the top. Scale fits the tallest pack in the box.
+              const W = 300, sc = Math.min(2.2, 190 / Math.max(1, span)), H = 70 + span * sc, cx = 132;
+              const yOf = dy => H - 24 - (dy - L.offsets[0]) * sc, xL = cx - 20 * sc, xR = cx + 20 * sc;
+              const ink = C.labelDim, mono = "'JetBrains Mono', monospace";
+              const dimV = (x, y1, y2, txt, side) => (<g>
+                <line x1={x} y1={y1} x2={x} y2={y2} stroke={ink} strokeWidth="0.8" />
+                <line x1={x - 3} y1={y1} x2={x + 3} y2={y1} stroke={ink} strokeWidth="0.8" /><line x1={x - 3} y1={y2} x2={x + 3} y2={y2} stroke={ink} strokeWidth="0.8" />
+                <text x={x + (side > 0 ? 6 : -6)} y={(y1 + y2) / 2 + 3} textAnchor={side > 0 ? "start" : "end"} fontSize="9.5" fill={C.label} fontFamily={mono}>{txt}</text>
+              </g>);
+              const y0 = yOf(L.offsets[0]), y1 = yOf(L.offsets[1] != null ? L.offsets[1] : L.offsets[0]), yS = yOf(0);
+              return (<div style={{ marginBottom: 8, paddingTop: 8, borderTop: `1px solid ${C.panelBorder}` }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+                  <div><div style={lb}>Rows</div><NumberInput value={L.rows} step={1} min={L.min} onCommit={v => { if (v >= L.min) setSki(sk => ({ ...sk, insertRows: Math.round(v) })); }} style={fld} /></div>
+                  <div><div style={lb}>More at tail</div><NumberInput value={L.extraTail} step={1} min={0} onCommit={v => { if (v >= 0) setSki(sk => ({ ...sk, insertExtraTail: Math.round(v) })); }} style={fld} /></div>
+                  <div><div style={lb}>More at nose</div><NumberInput value={L.extraNose} step={1} min={0} onCommit={v => { if (v >= 0) setSki(sk => ({ ...sk, insertExtraNose: Math.round(v) })); }} style={fld} /></div>
+                </div>
+                <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 5, lineHeight: 1.45, fontFamily: mono }}>
+                  Rows of inserts for each foot, centered on its stance point, plus any extra rows toward the tail or nose{L.extraTail || L.extraNose ? "" : " (more at the tail lets the stance go back for powder)"}. Now: {perFoot} inserts per foot, {perFoot * 2} in all. The fewest centered rows is {L.min}, one 40 mm square of four holes. Both feet get the same rows.
+                </div>
+                <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", display: "block", marginTop: 6 }} role="img" aria-label="One foot's insert pack with center-to-center dimensions">
+                  <text x={cx} y={10} textAnchor="middle" fontSize="9" fill={ink} fontFamily={mono}>NOSE</text>
+                  <text x={cx} y={H - 4} textAnchor="middle" fontSize="9" fill={ink} fontFamily={mono}>TAIL</text>
+                  {/* stance point */}
+                  <line x1={xL - 10} y1={yS} x2={xR + 10} y2={yS} stroke={C.heading} strokeWidth="0.9" strokeDasharray="3 2" />
+                  <line x1={4} y1={7} x2={22} y2={7} stroke={C.heading} strokeWidth="0.9" strokeDasharray="3 2" />
+                  <text x={26} y={10} fontSize="9" fill={C.heading} fontFamily={mono}>stance point</text>
+                  {L.offsets.map((dy, i) => [xL, xR].map((x, k) => <circle key={i + "-" + k} cx={x} cy={yOf(dy)} r={Math.max(2.5, 3.2 * sc)} fill="rgba(232,85,42,0.2)" stroke={C.control} strokeWidth="1.2" />))}
+                  {/* across: column centers */}
+                  {(() => { const yt = yOf(L.offsets[L.offsets.length - 1]) - 14; return (<g><line x1={xL} y1={yt} x2={xR} y2={yt} stroke={ink} strokeWidth="0.8" />
+                    <line x1={xL} y1={yt - 4} x2={xL} y2={yt + 4} stroke={ink} strokeWidth="0.8" /><line x1={xR} y1={yt - 4} x2={xR} y2={yt + 4} stroke={ink} strokeWidth="0.8" />
+                    <text x={cx} y={yt - 5} textAnchor="middle" fontSize="9.5" fill={C.label} fontFamily={mono}>40 c-c</text></g>); })()}
+                  {L.offsets.length > 1 && dimV(xR + 14, y1, y0, `${L.pitch} c-c`, 1)}
+                  {L.offsets.length > 2 && dimV(xR + 64, yOf(L.offsets[L.offsets.length - 1]), y0, `${span} c-c`, 1)}
+                  {(L.extraTail || L.extraNose) ? <>
+                    {L.extraTail ? dimV(xL - 14, yS, y0, `${-L.offsets[0]} c-c`, -1) : null}
+                    {L.extraNose ? dimV(xL - 14, yOf(L.offsets[L.offsets.length - 1]), yS, `${L.offsets[L.offsets.length - 1]} c-c`, -1) : null}
+                  </> : null}
+                </svg>
+                <div style={{ color: C.labelDim, fontSize: 10, marginTop: 3, lineHeight: 1.45, fontFamily: mono }}>All sizes in mm, center to center of the insert holes. The stance width ({ski.stanceWidth} mm) is measured center to center between the two feet's stance points, the crosses in the plan view.</div>
+                {overlap && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 4, fontFamily: mono }}>The two feet's rows run into each other. Use fewer rows or a wider stance.</div>}
+                {past && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 4, fontFamily: mono }}>Some inserts sit past a contact point, out toward the {ins.holes.some(h => h.y < tailC) ? "tail" : "tip"}. Check that's where you want them.</div>}
+              </div>);
+            })()}
+          </AccordionSection>
+        )}
+
+        <AccordionSection isOpen={sectionsOpen.sideProfile} onToggle={() => toggleSection("sideProfile")} title={t("sec.sideProfile", "Side Profile")}>
+          <RockerProfileField ski={ski} setSki={setSki} C={C} />
+          {inputField("Tip Rise", "tipHeight", 5, 80)}
+          {inputField("Tail Rise", "tailHeight", 5, 60)}
+          {inputField("Camber", "camberHeight", -10, 10, 0.5)}
+          {ski.camberHeight < 0 && <div style={{ color: C.labelDim, fontSize: 10, marginTop: -4, marginBottom: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+            Reverse camber: the middle of the ski sits {Math.abs(ski.camberHeight)} mm below the rocker start points, so the ski rests on its middle and those points sit off the snow. For one continuous curve from tip to tail with no flat spot, unlink the rocker and set both rocker lengths to half the ski's length so they meet in the middle.
+          </div>}
+          {ski.camberHeight > 0 && (ski.camberZones || 1) <= 1 && (() => {
+            const tk = rockerTakeoffLens(ski), mid = ((tk.tail + (ski.length - tk.tip)) / 2), apex = camberApexX(ski), fromMid = Math.round(ski.length / 2 - apex);
+            const set = ski.camberApexSet != null;
+            const segBtn = on => ({ flex: 1, padding: "5px 6px", fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", cursor: "pointer", borderRadius: 3, background: on ? C.heading : C.inputBg, color: on ? C.bgDeep : C.label, border: `1px solid ${on ? C.heading : C.inputBorder}`, fontWeight: on ? 700 : 400 });
+            return (<div style={{ marginBottom: 8 }}>
+              <div style={{ color: C.label, fontSize: 11, marginBottom: 4, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Camber high point</div>
+              <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
+                <button onClick={() => setSki(s => ({ ...s, camberApexSet: null }))} style={segBtn(!set)}>Between the rocker starts</button>
+                <button onClick={() => setSki(s => ({ ...s, camberApexSet: Math.round(s.length / 2 - camberApexX(s)) }))} style={segBtn(set)}>Set its position</button>
+              </div>
+              {set && <div style={{ marginBottom: 4 }}>
+                <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 3, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>Back from the middle of the ski, mm (toward the tail; negative is toward the tip)</div>
+                <input type="number" value={ski.camberApexSet} step={5} onChange={e => { const v = parseFloat(e.target.value); setSki(s => ({ ...s, camberApexSet: isFinite(v) ? v : 0 })); }} style={{ width: "100%", boxSizing: "border-box", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 9px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace" }} />
+              </div>}
+              <div style={{ color: C.labelDim, fontSize: 10, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
+                {set ? "It stays here when you change the rocker lengths. " : "It sits halfway between where the tip and tail rockers start, so it moves when you change a rocker length. Set its position to keep it in one place (snoCAD calls this camber setback). "}
+                Now {Math.abs(fromMid) < 1 ? "at the middle of the ski" : Math.abs(fromMid) + " mm " + (fromMid > 0 ? "toward the tail from" : "toward the tip from") + " the middle of the ski"}, {Math.round(apex)} mm from the tail end.{set && Math.abs(apex - (ski.length / 2 - ski.camberApexSet)) > 0.5 ? " That's as far as it can go: it has to stay between the rocker start points." : ""}
+              </div>
+            </div>);
+          })()}
+          {inputField("Camber zones", "camberZones", 1, 5, 1)}
+          {ski.camberZones > 1 && (<>
+            {inputField("Zone smoothness", "camberSmooth", 0, 1, 0.05)}
+            <div style={{ color: C.labelDim, fontSize: 10, marginTop: -4, marginBottom: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+              {ski.camberZones} camber humps across the running length (triple camber at 3), with small rockers between. Smoothness lifts the dips between zones: 0 sits them on the base, 1 blends toward one continuous camber. The mold and slats follow it automatically.
+            </div>
+          </>)}
+        </AccordionSection>
+
+        {ski.mode !== "snowboard" && (
+          <AccordionSection isOpen={sectionsOpen.symmetry} onToggle={() => toggleSection("symmetry")} title={t("sec.symmetry", "Symmetry")}>
+            {toggleBtn("Tip Symmetric", "tipSymmetric")}
+            {toggleBtn("Tail Symmetric", "tailSymmetric")}
+          </AccordionSection>
+        )}
+
+        <AccordionSection isOpen={sectionsOpen.bindingMount !== false} onToggle={() => toggleSection("bindingMount")} title="Binding Mount">
+          {(() => {
+            const m = getMount(ski);
+            const setM = (patch) => setSki(s => ({ ...s, mount: { ...getMount(s), ...patch } }));
+            const seg = (lbl, val) => (<button key={lbl} onClick={() => setM({ style: val })} style={{ flex: 1, padding: "5px 4px", fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", background: m.style === val ? C.heading : "transparent", color: m.style === val ? C.bgDeep : C.labelDim, border: `1px solid ${m.style === val ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>{lbl}</button>);
+            const mf = (label, key, min, max) => (<div style={{ marginBottom: 6, flex: 1 }}><div style={{ color: C.labelDim, fontSize: 9.5, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" }}>{label}</div><input type="number" value={m[key]} min={min} max={max} onChange={e => { const v = parseFloat(e.target.value); if (isFinite(v)) setM({ [key]: Math.max(min, Math.min(max, Math.round(v))) }); }} style={{ width: "100%", padding: "5px 7px", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", boxSizing: "border-box" }} /></div>);
+            return (<>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: m.on ? 8 : 0, cursor: "pointer", color: C.label, fontSize: 12 }}>
+                <input type="checkbox" checked={m.on} onChange={e => setM({ on: e.target.checked })} /> Show binding mount
+              </label>
+              {m.on && (<>
+                <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Type</div>
+                <div style={{ display: "flex", gap: 5, marginBottom: 8 }}>{seg("Single \u00b7 ski", "single")}{seg("Inline \u00b7 skwal", "inline")}{seg("Dual \u00b7 mono", "dual")}</div>
+                {mf("Boot center (mm from tail)", "centerMm", 40, Math.max(60, ski.length - 40))}
+                {m.style !== "single" && mf(m.style === "dual" ? "Boot spacing, side-to-side (mm)" : "Stride gap, front-to-back (mm)", "gapMm", 40, 600)}
+                {mf("Binding angle (\u00b0 off board axis)", "angleDeg", 0, 90)}
+                <div style={{ display: "flex", gap: 6 }}>{mf("Pattern W (mm)", "patW", 10, 120)}{mf("Pattern L (mm)", "patL", 20, 300)}</div>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, cursor: "pointer", color: C.labelDim, fontSize: 11 }}>
+                  <input type="checkbox" checked={m.inserts} onChange={e => setM({ inserts: e.target.checked })} /> Molded inserts (vs direct-drill)
+                </label>
+                <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                  Boot center(s) + drill pattern show in the plan view and export on a MOUNT layer, and the flex reading moves to this stance. {m.inserts ? "Inserts: same geometry, molded threaded inserts." : "Direct-drill: the binding's own pattern, screwed into the board (skwal/ski/mono standard)."}
+                </div>
+              </>)}
+            </>);
+          })()}
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.coreFill !== false} onToggle={() => toggleSection("coreFill")}
+          title={t("sec.edgesCore", "Edges & Core")}>
+          <div style={{ color: C.heading, fontSize: 10.5, fontWeight: 700, letterSpacing: 1, fontFamily: "'JetBrains Mono', monospace", marginBottom: 6 }}>EDGES</div>
+          {inputField("Edge Inset (mm)", "edgeInset", 0, 10, 0.5)}
+          {(ski.mode || "ski") === "snowboard" && (
+                <div style={{ border: `1px solid ${ski.serratedEdge ? C.heading : C.inputBorder}`, borderRadius: 5, marginTop: 6, padding: "8px 10px" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", color: ski.serratedEdge ? C.heading : C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 1 }}>
+                    <input type="checkbox" checked={!!ski.serratedEdge} onChange={e => setSki(s => ({ ...s, serratedEdge: e.target.checked }))} /> {t("dim.serrated", "SERRATED EDGE (wavy)")}{ski.serratedEdge ? t("state.on", " · ON") : ""}
+                  </label>
+                  {ski.serratedEdge && (<>
+                    <div style={{ marginTop: 8 }}>{inputField(t("dim.bumps", "Bumps (count)"), "serrationCount", 2, 24, 1)}</div>
+                    {inputField(t("dim.bumpDepth", "Bump depth (mm)"), "serrationDepth", 0.5, 6, 0.5)}
+                    <div style={{ color: C.labelDim, fontSize: 10, marginTop: 2, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                      {t("dim.serratedHelp", "A wave on the sidecut between the contacts for extra grip, tapered to blend into the running edge at each end. Cut it on the router; a drag knife rounds off any bump tighter than its blade offset.")}
+                    </div>
+                  </>)}
+                </div>
+          )}
+          <div style={{ marginBottom: 9 }}>
+            <div style={{ color: C.label, fontSize: 11, marginBottom: 4, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Edge Wrap</div>
+            <div style={{ display: "flex", gap: 4 }}>
+              {[
+                { val: "full", label: "Full Wrap" },
+                { val: "contact", label: "Contact→Contact" },
+              ].map(opt => {
+                const on = (ski.edgeWrap || "full") === opt.val;
+                return (
+                  <button key={opt.val}
+                    onClick={() => setSki(s => ({ ...s, edgeWrap: opt.val }))}
+                    style={{
+                      flex: 1, padding: "6px 4px", fontSize: 10, fontFamily: "'JetBrains Mono', monospace",
+                      background: on ? C.heading : C.inputBg, color: on ? C.bgDeep : C.label,
+                      border: `1px solid ${on ? C.heading : C.inputBorder}`, borderRadius: 3,
+                      cursor: "pointer", fontWeight: on ? 700 : 400, letterSpacing: 0.3,
+                    }}>{opt.label}</button>
+                );
+              })}
+            </div>
+            <div style={{ color: C.value, fontSize: 12, lineHeight: 1.5, marginTop: 6 }}>
+              {(ski.edgeWrap || "full") === "contact"
+                ? "Edge offset runs only tip-contact to tail-contact on each side (partial edges)."
+                : "Edge offset wraps fully around tip and tail (full-perimeter base cut)."}
+            </div>
+            {(ski.edgeWrap || "full") === "contact" && (
+              <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.panelBorder}` }}>
+                <div style={{ color: C.label, fontSize: 11, marginBottom: 6, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Edge Extension (mm past contact)</div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  {inputField("Tip end", "edgeExtTip", 0, 400, 5)}
+                  {inputField("Tail end", "edgeExtTail", 0, 400, 5)}
+                </div>
+                <div style={{ color: C.value, fontSize: 12, lineHeight: 1.5, marginTop: 2 }}>
+                  Extends each partial edge past its contact point toward the tip / tail. Drag the square handles in the plan view to set these visually. Clamped at the physical ends.
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div style={{ marginTop: 6, paddingTop: 10, borderTop: `1px solid ${C.panelBorder}`, color: C.heading, fontSize: 10.5, fontWeight: 700, letterSpacing: 1, fontFamily: "'JetBrains Mono', monospace", marginBottom: 6 }}>CORE</div>
+
+          {(() => { const lin = ((ski.coreProfile || [])[0] || {}).interp === "linear"; const setI = m => setSki(s => ({ ...s, coreProfile: s.coreProfile.map((n, j) => j === 0 ? { ...n, interp: m } : n) })); return (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+              <span style={{ color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Taper between points</span>
+              {[["Straight", "linear"], ["Smooth", "smooth"]].map(([lab, m]) => { const on = (m === "linear") === lin; return (
+                <button key={m} onClick={() => setI(m)} style={{ padding: "4px 10px", borderRadius: 4, cursor: "pointer", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: on ? C.heading : "transparent", color: on ? C.bgDeep : C.label, border: `1px solid ${on ? C.heading : C.inputBorder}` }}>{lab}</button>); })}
+            </div>); })()}
+          {(() => {
+            const z = ski.flatZone || {}, on = !!z.on, sp = flatZoneSpan(ski), mnt = getMount(ski);
+            const defCenter = Math.round(mnt.on ? mnt.centerMm : resolveWaistY(ski));
+            const fld = { width: "100%", boxSizing: "border-box", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "5px 7px", color: C.value, fontSize: 12.5, fontFamily: "'JetBrains Mono', monospace", outline: "none" };
+            const lb = { color: C.labelDim, fontSize: 10, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" };
+            const setZ = patch => setSki(s => applyFlatZone({ ...s, flatZone: { ...(s.flatZone || {}), ...patch } }));
+            return (<div data-wn="core-flat" style={{ border: `1px solid ${on ? C.blue : C.inputBorder}`, borderRadius: 5, padding: "7px 9px", marginBottom: 8 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 7, cursor: "pointer", color: on ? C.blue : C.label, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace" }}>
+                <input type="checkbox" checked={on} onChange={e => setZ(e.target.checked ? { on: true, center: z.center != null ? z.center : defCenter, thick: null } : { on: false })} />
+                Keep the core flat under the binding{ski.mode === "snowboard" ? "s" : ""}
+              </label>
+              {on && (<>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginTop: 6 }}>
+                  <div><div style={lb}>Length mm</div><NumberInput value={z.len > 0 ? z.len : ""} step={10} min={20} onCommit={v => setZ({ len: v > 0 ? Math.round(v) : null })} style={fld} /></div>
+                  <div><div style={lb}>Center, from tail mm</div><NumberInput value={z.center != null ? Math.round(sp ? sp.center : z.center) : ""} step={5} min={0} onCommit={v => setZ({ center: Math.round(v) })} style={fld} /></div>
+                  <div><div style={lb}>Thickness mm</div><NumberInput value={z.thick > 0 ? +(+z.thick).toFixed(1) : ""} step={0.1} min={0.5} onCommit={v => setZ({ thick: v > 0 ? v : null })} style={fld} /></div>
+                </div>
+                {!(z.len > 0) && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 4, fontFamily: "'JetBrains Mono', monospace" }}>Enter how long the flat section is.</div>}
+                <button onClick={() => setZ({ center: defCenter })} style={{ marginTop: 6, background: C.inputBg, border: `1px solid ${C.inputBorder}`, color: C.label, borderRadius: 3, padding: "4px 8px", fontSize: 10.5, cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>{mnt.on ? "Center it on the binding mount" : "Center it on the waist"} ({defCenter} mm)</button>
+                <div style={{ color: C.labelDim, fontSize: 10, marginTop: 5, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
+                  The core stays at one thickness over this length and tapers from its ends to your other points. In the Core view it shows as a plate above the core: drag it to move it, drag its ends to change the length, and drag either flat point up or down to change the thickness. Points inside the flat section are set aside, not deleted: they come back if the section moves off them or you turn this off.{sp && Math.abs(sp.len - z.len) > 0.5 ? " It's shortened to fit between the contact points." : ""}
+                </div>
+              </>)}
+            </div>);
+          })()}
+          {(() => {
+            // Cross-section shaping (Fred Ivar Klemetsen's suggestion): flat center band, sloping to a thinner edge.
+            const z = ski.coreCross || {}, on = !!z.on;
+            const rng = (() => { let mn = Infinity, mx = -Infinity; for (let i = 0; i <= 200; i++) { const t = getCoreThickAt(ski.coreProfile, i / 200); mn = Math.min(mn, t); mx = Math.max(mx, t); } return { mn, mx }; })();
+            const fld = { width: "100%", boxSizing: "border-box", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "5px 7px", color: C.value, fontSize: 12.5, fontFamily: "'JetBrains Mono', monospace", outline: "none" };
+            const lb = { color: C.labelDim, fontSize: 10, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" };
+            const setX = patch => setSki(s => ({ ...s, coreCross: { ...(s.coreCross || {}), ...patch } }));
+            // Starting values: a center band about 60% of the width, as in Fred's sketch, and an edge at three
+            // quarters of the core's thickest point (his example: 12 mm in the center, 7 to 10 mm at the sides).
+            const turnOn = () => setX({ on: true, band: z.band >= 0 && z.band < 1 ? z.band : 0.6, edge: z.edge > 0 ? z.edge : Math.round(rng.mx * 0.75 * 10) / 10 });
+            const cc = coreCrossOn(ski);
+            const edgeBad = on && z.edge > 0 && !(z.edge < rng.mx - 0.01);
+            const edgeLow = on && z.edge > 0 && z.edge < rng.mn;
+            // Where the core is thickest, for the drawing and the numbers under it.
+            let pk = 0.5, pkT = -1; for (let i = 0; i <= 200; i++) { const t = getCoreThickAt(ski.coreProfile, i / 200); if (t > pkT) { pkT = t; pk = i / 200; } }
+            const xs = cc ? coreCrossAt(ski, pk, cc) : null;
+            const sw = (() => { try { const p = sidewallProps(ski.layup && ski.layup.sidewall); return p && p.thick > 0 ? p.thick : 0; } catch (e) { return 0; } })();
+            return (<div data-wn="core-cross" style={{ border: `1px solid ${on ? C.blue : C.inputBorder}`, borderRadius: 5, padding: "7px 9px", marginBottom: 8 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 7, cursor: "pointer", color: on ? C.blue : C.label, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace" }}>
+                <input type="checkbox" checked={on} onChange={e => e.target.checked ? turnOn() : setX({ on: false })} />
+                Thinner toward the edges
+              </label>
+              {on && (<>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 6 }}>
+                  <div><div style={lb}>Flat center, % of width</div><NumberInput value={z.band >= 0 ? Math.round(z.band * 100) : ""} step={5} min={0} max={95} onCommit={v => { if (v >= 0 && v < 100) setX({ band: v / 100 }); }} style={fld} /></div>
+                  <div><div style={lb}>Edge thickness mm</div><NumberInput value={z.edge > 0 ? +(+z.edge).toFixed(1) : ""} step={0.1} min={0.5} onCommit={v => { if (v > 0) setX({ edge: v }); }} style={fld} /></div>
+                </div>
+                {edgeBad && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 4, fontFamily: "'JetBrains Mono', monospace" }}>The edge has to be thinner than the core's thickest point ({rng.mx.toFixed(1)} mm) to make a slope.</div>}
+                {edgeLow && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 4, fontFamily: "'JetBrains Mono', monospace" }}>The edge can't be thinner than the core's thinnest point ({rng.mn.toFixed(1)} mm), so {rng.mn.toFixed(1)} mm is used.</div>}
+                {xs && (() => {
                   const W = 300, H = 74, m = 10, sx = (W - 2 * m) / (2 * xs.hw), sy = Math.min(3.2, (H - 26) / xs.t), base = H - 14;
                   const X = y => W / 2 + y * sx, Y = t => base - t * sy, eT = xs.t - xs.drop;
                   const pts = [[-xs.hw, 0], [-xs.hw, eT], [-xs.bandHW, xs.t], [xs.bandHW, xs.t], [xs.hw, eT], [xs.hw, 0]].map(([y, t]) => X(y).toFixed(1) + "," + Y(t).toFixed(1)).join(" ");
@@ -12065,92 +12933,151 @@ export default function App() {
                   return (<svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", display: "block", marginTop: 6 }} role="img" aria-label="Cross-section of the core where it is thickest">
                     <polygon points={pts} fill={C.coreFill} stroke={C.coreStroke} strokeWidth="1.2" />
                     {swX > 0.5 && [-1, 1].map(sg => <line key={sg} x1={X(sg * xs.hw) - sg * swX} y1={Y(0)} x2={X(sg * xs.hw) - sg * swX} y2={Y(xs.t - xs.drop * Math.min(1, Math.max(0, (xs.hw - sw - xs.bandHW) / (xs.hw - xs.bandHW))))} stroke={C.coreStroke} strokeWidth="0.8" strokeDasharray="2 2" />)}
-                    <text x={W / 2} y={Y(xs.t) - 4} textAnchor="middle" fontSize="9.5" fill={C.label} fontFamily={FONT}>{xs.t.toFixed(1)} mm</text>
-                    <text x={X(-xs.hw) + 2} y={Y(eT) - 4} fontSize="9.5" fill={C.label} fontFamily={FONT}>{eT.toFixed(1)}</text>
-                    <text x={X(xs.hw) - 2} y={Y(eT) - 4} textAnchor="end" fontSize="9.5" fill={C.label} fontFamily={FONT}>{eT.toFixed(1)}</text>
-                    <text x={W / 2} y={H - 2} textAnchor="middle" fontSize="9" fill={C.labelDim} fontFamily={FONT}>{"flat " + (2 * xs.bandHW).toFixed(0) + " of " + (2 * xs.hw).toFixed(0) + " mm wide, " + (pk * ski.length).toFixed(0) + " mm from the tail" + (swX > 0.5 ? " (dashed: sidewalls)" : "")}</text>
+                    <text x={W / 2} y={Y(xs.t) - 4} textAnchor="middle" fontSize="9.5" fill={C.label} fontFamily="'JetBrains Mono', monospace">{xs.t.toFixed(1)} mm</text>
+                    <text x={X(-xs.hw) + 2} y={Y(eT) - 4} fontSize="9.5" fill={C.label} fontFamily="'JetBrains Mono', monospace">{eT.toFixed(1)}</text>
+                    <text x={X(xs.hw) - 2} y={Y(eT) - 4} textAnchor="end" fontSize="9.5" fill={C.label} fontFamily="'JetBrains Mono', monospace">{eT.toFixed(1)}</text>
+                    <text x={W / 2} y={H - 2} textAnchor="middle" fontSize="9" fill={C.labelDim} fontFamily="'JetBrains Mono', monospace">{"flat " + (2 * xs.bandHW).toFixed(0) + " of " + (2 * xs.hw).toFixed(0) + " mm wide, " + (pk * ski.length).toFixed(0) + " mm from the tail" + (swX > 0.5 ? " (dashed: sidewalls)" : "")}</text>
                   </svg>);
-                      })()}
-                    </>)}
-                    <Tip>Thinner toward the edges keeps full thickness across a flat band down the middle, then slopes to the edge thickness at each side, sidewalls included. The band is a share of the width at each point. The slope fades out toward the tip and tail as the core tapers. The Core view shows the edge as a dashed line, and the flex, weight, top-face file and 3D exports all use it.</Tip>
-                  </div>);
                 })()}
-              </Group>
+                <div style={{ color: C.labelDim, fontSize: 10, marginTop: 5, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
+                  The core keeps its thickness across a flat band down the middle, then slopes in a straight line to the edge thickness at each side of the ski. The band is a share of the ski's width at each point, so it narrows at the waist. The slope runs across the sidewalls too, so they are shaped with the wood when the top face is cut. Toward the tip and tail the slope fades out with the core's own taper: it is full where the core is thickest and gone where the core is thinnest. The Core view shows the edge thickness as a dashed line. Flex, torsion, weight, the top-face file and the 3D exports all use this shape.
+                </div>
+              </>)}
+            </div>);
+          })()}
+          <div data-wn="core-points" style={{ marginTop: 2, marginBottom: 4, color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5, outline: coreFlash ? `2px solid ${C.heading}` : "none", outlineOffset: 3, borderRadius: 3 }}>Core thickness points <span style={{ color: C.labelDim }}>(tip at top)</span></div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 3, marginBottom: 5 }}>
+            {(ski.coreProfile || []).map((nd, i) => ({ nd, i })).reverse().map(({ nd, i }) => {
+              const last = (ski.coreProfile || []).length - 1;
+              const end = i === last ? "tip" : i === 0 ? "tail" : "";
+              return (
+              <div key={i} style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                {(() => { const locked = !!(nd.end || nd.contact || nd.flat); const lbl = nd.end ? (i === 0 ? "TAIL END" : "TIP END") : nd.contact ? (nd.contact === "tip" ? "TIP CONTACT" : "TAIL CONTACT") : nd.flat ? (nd.flat === "a" ? "FLAT START" : "FLAT END") : ""; if (locked) return <span title="Pinned to the ski's end / contact — change the ski dimensions to move it" style={{ color: C.heading, fontSize: 10, width: 118, textAlign: "right", fontFamily: "'JetBrains Mono', monospace" }}>{lbl} {Math.round(nd.pos * ski.length)} mm</span>;
+                  return (<span style={{ display: "flex", alignItems: "center", gap: 4, width: 118, justifyContent: "flex-end" }}>
+                    <NumberInput value={Math.round(nd.pos * ski.length)} step={5} min={1} max={ski.length - 1}
+                      onCommit={v => setSki(s => { const cp = s.coreProfile, L = s.length, lo = (cp[i - 1].pos * L) + 5, hi = (cp[i + 1].pos * L) - 5; if (hi <= lo) return s; const mm = Math.max(lo, Math.min(hi, v)); return applyFlatZone({ ...s, coreProfile: cp.map((n, j) => j === i ? { ...n, pos: mm / L } : n) }); })}
+                      style={{ width: 62, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 6px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} />
+                    <span style={{ color: C.labelDim, fontSize: 10, fontFamily: "'JetBrains Mono', monospace" }}>mm</span></span>); })()}
+                <input type="number" value={Number(nd.thick).toFixed(1)} step={0.1} min={0.5} max={40}
+                  onChange={e => { const v = parseFloat(e.target.value); if (isNaN(v)) return; setSki(s => nd.flat ? applyFlatZone({ ...s, flatZone: { ...s.flatZone, thick: v } }) : applyFlatZone({ ...s, coreProfile: s.coreProfile.map((n, j) => j === i ? { ...n, thick: v } : n) })); }}
+                  style={{ width: 70, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 8px", color: C.value, fontSize: 12.5, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} />
+                <span style={{ color: C.labelDim, fontSize: 10, fontFamily: "'JetBrains Mono', monospace" }}>mm thick</span>
+              </div>
+            ); })}
+          </div>
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+            Tip is at the top, tail at the bottom. Type a position (mm from the tail) and thickness for any interior point; ends and contacts stay pinned to the ski dimensions. Or drag points in the Core view and double-click the line to add one. Straight tapers match how cores are cut on a planer or CNC.
+          </div>
 
-              <Group k="edges" title={t("sec.edgesCore", "Steel edges")}>
-                {inputField("Edge inset", "edgeInset", 0, 10, 0.5)}
-                <Tip>The edge inset is how much smaller the base is cut on each side to leave room for the steel edge.</Tip>
-                <Choice label="Edge wrap" value={ski.edgeWrap || "full"} options={[["full", "All the way around"], ["contact", "Contact to contact"]]} onChange={v => setSki(s => ({ ...s, edgeWrap: v }))} />
-                {(ski.edgeWrap || "full") === "contact" && (<>
-                  {inputField("Past the tip contact", "edgeExtTip", 0, 400, 5)}
-                  {inputField("Past the tail contact", "edgeExtTail", 0, 400, 5)}
-                  <Tip>Run a partial edge past the contact points here, or drag the square handles on the plan view.</Tip>
-                </>)}
-                {board && (<>
-                  <Switch label={t("dim.serrated", "Serrated edge (wavy)")} checked={ski.serratedEdge} onChange={v => setSki(s => ({ ...s, serratedEdge: v }))} />
-                  {ski.serratedEdge && (<>
-                    {inputField(t("dim.bumps", "Number of bumps"), "serrationCount", 2, 24, 1, "")}
-                    {inputField(t("dim.bumpDepth", "Bump depth"), "serrationDepth", 0.5, 6, 0.5)}
-                    <Tip>{t("dim.serratedHelp", "The wave adds grip between the contacts and fades out at each end. Cut it on the router: a drag knife rounds off any bump tighter than its blade offset.")}</Tip>
-                  </>)}
-                </>)}
-              </Group>
+          {(() => { const lb = { color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5, marginTop: 8, marginBottom: 4 }; return (
+            <div>
+              <div style={lb}>Core Inset (mm)</div>
+              <input type="number" step={0.5} min={0} max={30} value={ski.coreInset != null ? ski.coreInset : 5}
+                onChange={e => { const v = Math.max(0, parseFloat(e.target.value) || 0); setSki(s => { const sw = s.layup && s.layup.sidewall; const linkWall = sw && sw.mat && sw.mat !== "none"; return { ...s, coreInset: v, layup: linkWall ? { ...s.layup, sidewall: { ...sw, thick: v } } : s.layup }; }); }}
+                style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 8px", color: C.value, fontSize: 12.5, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} />
+            </div>
+          ); })()}
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: -2, marginBottom: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+            Sidewall allowance per side, usually 5-10mm+. Not the base edge inset (~2mm).
+          </div>
 
-              <Group k="sidewalls" title="Core width and sidewalls">
-                <Row label="Core inset, each side"><span className="len"><input type="number" step={0.5} min={0} max={30} value={ski.coreInset != null ? ski.coreInset : 5}
-                  onChange={e => { const v = Math.max(0, parseFloat(e.target.value) || 0); setSki(s => { const sw = s.layup && s.layup.sidewall; const linkWall = sw && sw.mat && sw.mat !== "none"; return { ...s, coreInset: v, layup: linkWall ? { ...s.layup, sidewall: { ...sw, thick: v } } : s.layup }; }); }} /><span className="unit">mm</span></span></Row>
-                <Tip>The core inset is how much narrower the wood is on each side to leave room for the sidewall, usually 5 to 10 mm or more. It is not the edge inset, which is about 2 mm.</Tip>
-                {(() => {
-                  const sw = ski.layup.sidewall || { mat: "none" };
-                  const setSW = patch => setSki(s => ({ ...s, layup: { ...s.layup, sidewall: { ...(s.layup.sidewall || {}), ...patch } } }));
-                  const p = sidewallProps(sw), has = sw.mat && sw.mat !== "none";
-                  return (<>
-                    <Row label="Sidewall"><select value={sw.mat || "none"} onChange={e => { const mat = e.target.value; const m = SIDEWALL_MATERIALS[mat]; setSki(s => ({ ...s, layup: { ...s.layup, sidewall: mat === "none" ? { mat } : { mat, thick: (s.layup.sidewall && s.layup.sidewall.thick != null) ? s.layup.sidewall.thick : (s.coreInset || 4), E: mat === "custom" ? m.E : undefined, density: mat === "custom" ? m.density : undefined } } })); }}>
-                      {Object.keys(SIDEWALL_MATERIALS).map(k => <option key={k} value={k}>{SIDEWALL_MATERIALS[k].name}</option>)}
-                    </select></Row>
-                    {has && <Row label="Sidewall thickness"><span className="len"><input type="number" value={sw.thick != null ? sw.thick : (ski.coreInset || 4)} step={0.5} min={0} onChange={e => { const v = parseFloat(e.target.value) || 0; setSki(s => ({ ...s, coreInset: v, layup: { ...s.layup, sidewall: { ...(s.layup.sidewall || {}), thick: v } } })); }} /><span className="unit">mm</span></span></Row>}
-                    {sw.mat === "custom" && <div className="grid2">
-                      <label>Stiffness, MPa<input type="number" value={sw.E != null ? sw.E : 2300} step={100} min={0} onChange={e => setSW({ E: parseFloat(e.target.value) || 0 })} /></label>
-                      <label>Density, kg/m³<input type="number" value={sw.density != null ? sw.density : 1050} step={10} min={0} onChange={e => setSW({ density: parseFloat(e.target.value) || 0 })} /></label>
-                    </div>}
-                    {has && sw.mat !== "custom" && <p className="note">Stiffness {p.E} MPa, density {p.density} kg/m³</p>}
-                    <Tip>The sidewall is a strip down each edge, as tall as the core, and it counts in the flex. Its thickness and the core inset are the same number, since the wall is trimmed flush: changing one changes the other.</Tip>
-                  </>);
-                })()}
-              </Group>
+          {inputField("Core end ext past contact (mm)", "coreEndExt", 0, 300, 5)}
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: -2, marginBottom: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+            With no fill pattern, the core ends this far past each contact point (0 = ends exactly at the contact). Set it long enough to reach the ends and the core runs full length with rounded ends. A fill pattern below overrides this on that end.
+          </div>
 
-              <Group k="coreEnds" title="Core ends">
-                {inputField("Core past the contact", "coreEndExt", 0, 300, 5, "mm", 50)}
-                <Tip>With no V-cut or interlock key, the core ends this far past each contact point. 0 stops it at the contact; a large number runs it the full length with rounded ends.</Tip>
-                <div className="mini">V-cut</div>
-                {toggleBtn("Tip", "vcutTip")}
-                {ski.vcutTip && inputField("Point, + outward", "vcutTipExt", -Math.round((ski.length - ski.tipLength - ski.tailLength) / 2 * 0.9), Math.max(20, ski.tipLength), 1, "mm", 0)}
-                {toggleBtn("Tail", "vcutTail")}
-                {ski.vcutTail && inputField("Point, + outward", "vcutTailExt", -Math.round((ski.length - ski.tipLength - ski.tailLength) / 2 * 0.9), Math.max(20, ski.tailLength), 1, "mm", 0)}
-                <Tip>A V-cut ends the wood in a V. A positive number points it past the contact like a spear; a negative one cuts it back toward the middle as a notch. A filler piece fits the gap.</Tip>
-                <div className="mini">Interlock key</div>
-                {toggleBtn("Tip", "interlockTip")}
-                {toggleBtn("Tail", "interlockTail")}
-                {(ski.interlockTip || ski.interlockTail) && inputField("Key radius", "interlockR", 4, 40, 1, "mm", 10)}
-                <Tip>An interlock key keeps the core full length, with a quarter-round notch at each contact that the filler wraps into so it can't slide.</Tip>
-                {(ski.interlockTip || ski.interlockTail) && (ski.vcutTip || ski.vcutTail) && <p className="note warn">Where both are on for the same end, the V-cut is used. The key only applies to an end without a V-cut.</p>}
-                <Tip>Each one gives a filler template (finished piece plus an oversized blank) in the plan view, the Core and Combined DXF files, and the full-size print.</Tip>
-              </Group>
-            </>)}
+          <div style={{ marginTop: 6, paddingTop: 10, borderTop: `1px solid ${C.panelBorder}`, color: C.heading, fontSize: 10.5, fontWeight: 700, letterSpacing: 1, fontFamily: "'JetBrains Mono', monospace", marginBottom: 6 }}>SIDEWALLS</div>
+          {(() => {
+            const sw = ski.layup.sidewall || { mat: "none" };
+            const setSW = patch => setSki(s => ({ ...s, layup: { ...s.layup, sidewall: { ...(s.layup.sidewall || {}), ...patch } } }));
+            const inpSm = { width: 66, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 7px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" };
+            const lab = { color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" };
+            const p = sidewallProps(sw);
+            return (<>
+              <select value={sw.mat || "none"} onChange={e => { const mat = e.target.value; const m = SIDEWALL_MATERIALS[mat]; setSki(s => ({ ...s, layup: { ...s.layup, sidewall: mat === "none" ? { mat } : { mat, thick: (s.layup.sidewall && s.layup.sidewall.thick != null) ? s.layup.sidewall.thick : (s.coreInset || 4), E: mat === "custom" ? m.E : undefined, density: mat === "custom" ? m.density : undefined } } })); }}
+                style={{ width: "100%", marginBottom: 6, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 8px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none" }}>
+                {Object.keys(SIDEWALL_MATERIALS).map(k => <option key={k} value={k}>{SIDEWALL_MATERIALS[k].name}</option>)}
+              </select>
+              {sw.mat && sw.mat !== "none" && (<>
+                <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <span style={lab}>thickness / side</span>
+                  <input type="number" value={sw.thick != null ? sw.thick : (ski.coreInset || 4)} step={0.5} min={0} onChange={e => { const v = parseFloat(e.target.value) || 0; setSki(s => ({ ...s, coreInset: v, layup: { ...s.layup, sidewall: { ...(s.layup.sidewall || {}), thick: v } } })); }} style={inpSm} /><span style={lab}>mm</span>
+                </div>
+                {sw.mat === "custom" ? (
+                  <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    <span style={lab}>E</span><input type="number" value={sw.E != null ? sw.E : 2300} step={100} min={0} onChange={e => setSW({ E: parseFloat(e.target.value) || 0 })} style={inpSm} /><span style={lab}>MPa · ρ</span>
+                    <input type="number" value={sw.density != null ? sw.density : 1050} step={10} min={0} onChange={e => setSW({ density: parseFloat(e.target.value) || 0 })} style={inpSm} /><span style={lab}>kg/m³</span>
+                  </div>
+                ) : (
+                  <div style={{ ...lab, marginBottom: 6 }}>E {p.E} MPa · ρ {p.density} kg/m³</div>
+                )}
+              </>)}
+              <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 2, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                A strip of core height down each edge — included in the flex (its modulus blended into the core). Thickness defaults to your Core Inset, since the wall is trimmed flush to the same width during finishing.
+              </div>
+            </>);
+          })()}
 
-            {stage === "layup" && (<>
-              <Group k="layup" title={t("sec.layup", "Layup")}>
-                {(() => {
-                  const recipes = board ? SNOWBOARD_LAYUP_RECIPES : LAYUP_RECIPES;
-                  return (<Row wide label="Start from a recipe">
-                    <select value="" style={{ width: "100%" }} onChange={e => { const r = recipes[+e.target.value]; if (r) setSki(s => ({ ...s, layup: { ...s.layup, stack: r.build(), wood: r.wood } })); }}>
-                      <option value="">Choose a construction…</option>
-                      {recipes.map((r, i) => <option key={r.name} value={i}>{r.name}{" \u2014 "}{r.ex}</option>)}
-                    </select>
-                  </Row>);
-                })()}
-                <Tip>Recipes are starting points by construction type, not copies of a brand's {board ? "board" : "ski"}. Their fabric weights are typical values: check your supplier's sheet and change them.</Tip>
-                {(() => {
+          <div style={{ marginTop: 6, paddingTop: 10, borderTop: `1px solid ${C.panelBorder}`, color: C.heading, fontSize: 10.5, fontWeight: 700, letterSpacing: 1, fontFamily: "'JetBrains Mono', monospace", marginBottom: 6 }}>CORE FILL PATTERNS</div>
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: -2, marginBottom: 8, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+            How the wood core ends and mates its tip/tail filler. Each option gives a cut-ready filler template — finished piece plus an oversized blank — in the plan view, the Core / Combined DXF, and the 1:1 print. Pick one per end.
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+            <span style={{ color: C.heading, fontSize: 10.5, fontWeight: 700, letterSpacing: 1, fontFamily: "'JetBrains Mono', monospace" }}>V-CUT</span>
+            <InfoBubble C={C} width={260}>
+              The wood core ends in a V at the enabled end. The extension sets the apex:
+              a <b style={{ color: C.heading }}>positive</b> value pushes it <b style={{ color: C.heading }}>outward</b>
+              past the contact (a spear pointing toward the tip/tail), a <b style={{ color: C.heading }}>negative</b>
+              value pulls it <b style={{ color: C.heading }}>inward</b> toward the center (a swallowtail-style notch
+              between two prongs). The region left open is filled by the mating filler piece.
+            </InfoBubble>
+          </div>
+          {toggleBtn("Tip V-cut", "vcutTip")}
+          {ski.vcutTip && inputField("Tip ext (mm) \u2014 + out / \u2212 in", "vcutTipExt", -Math.round((ski.length - ski.tipLength - ski.tailLength) / 2 * 0.9), Math.max(20, ski.tipLength))}
+          {toggleBtn("Tail V-cut", "vcutTail")}
+          {ski.vcutTail && inputField("Tail ext (mm) \u2014 + out / \u2212 in", "vcutTailExt", -Math.round((ski.length - ski.tipLength - ski.tailLength) / 2 * 0.9), Math.max(20, ski.tailLength))}
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 4, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+            Positive = outward spear, negative = inward notch. Preview in the Core view.
+          </div>
+
+          <div style={{ marginTop: 8, paddingTop: 10, borderTop: `1px solid ${C.panelBorder}`, display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+            <span style={{ color: C.heading, fontSize: 10.5, fontWeight: 700, letterSpacing: 1, fontFamily: "'JetBrains Mono', monospace" }}>INTERLOCK KEY</span>
+            <InfoBubble C={C} width={260}>
+              The snoCAD-style keyed joint. The wood core runs full length (inset by the offset all the way around, so no wood is exposed) and a quarter-round notch is bitten inward at each contact; the tip/tail filler wraps into that notch so it locks in and can't slide. An alternative to the V-cut for that end (turn the V-cut off to use it). Shows in the plan view and the Core / Combined DXF.
+            </InfoBubble>
+          </div>
+          {toggleBtn("Tip interlock key", "interlockTip")}
+          {toggleBtn("Tail interlock key", "interlockTail")}
+          {(ski.interlockTip || ski.interlockTail) && inputField("Key radius (mm)", "interlockR", 4, 40, 1)}
+          {(ski.interlockTip || ski.interlockTail) && (ski.vcutTip || ski.vcutTail) && (
+            <div style={{ color: C.torch, fontSize: 10, marginTop: 2, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+              A V-cut is on for the same end — the V-cut takes that end; the interlock only applies where no V-cut is set.
+            </div>
+          )}
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.layup} onToggle={() => toggleSection("layup")} title={t("sec.layup", "Layup / Materials")}>
+          {(() => {
+            const board = (ski.mode || "ski") === "snowboard";
+            const recipes = board ? SNOWBOARD_LAYUP_RECIPES : LAYUP_RECIPES;
+            return (
+              <div style={{ marginBottom: 12, padding: "9px 10px 10px", borderRadius: 6, border: `1px solid ${C.heading}44`, borderLeft: `3px solid ${C.heading}`, background: `linear-gradient(180deg, ${C.heading}14, transparent)` }}>
+                <div style={{ color: C.heading, fontSize: 11, marginBottom: 6, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 1, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ fontSize: 13 }}>{"\u25C8"}</span>{board ? "BOARD LAYUP RECIPES" : "SKI LAYUP RECIPES"}
+                </div>
+                <select value="" onChange={e => { const r = recipes[+e.target.value]; if (r) setSki(s => ({ ...s, layup: { ...s.layup, stack: r.build(), wood: r.wood } })); }}
+                  style={{ width: "100%", padding: "8px 10px", background: C.inputBg, border: `1.5px solid ${C.heading}`, borderRadius: 5, color: C.heading, fontSize: 12.5, fontWeight: 600, fontFamily: "'JetBrains Mono', monospace", cursor: "pointer" }}>
+                  <option value="" style={{ color: C.labelDim }}>{board ? "Apply a board construction\u2026" : "Apply a ski construction\u2026"}</option>
+                  {recipes.map((r, i) => <option key={r.name} value={i} style={{ color: C.label }}>{r.name}{" \u2014 "}{r.ex}</option>)}
+                </select>
+                <div style={{ color: C.labelDim, fontSize: 9.5, marginTop: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                  Starting-point stacks by construction type, not copies of any brand's ski. Fabric weights are typical values — check your supplier's spec sheets and adjust. Flex + torsion update live as relative comparisons.
+                </div>
+              </div>
+            );
+          })()}
+          {(() => {
             const stack = ski.layup.stack;
             if (!stack) return null;
             const setStack = ns => setLayup("stack", ns);
@@ -12158,10 +13085,10 @@ export default function App() {
             const mv = (idx, dir) => { const j = idx + dir; if (j < 0 || j >= stack.length) return; if (isPinned(stack[idx]) || isPinned(stack[j])) return; const ns = stack.slice(); const t = ns[idx]; ns[idx] = ns[j]; ns[j] = t; setStack(ns); };
             const rm = idx => setStack(stack.filter((_, i) => i !== idx));
             const addLayer = spec => { const ns = stack.slice(); if (spec.kind === "base") { if (!ns.some(l => l.kind === "base")) ns.unshift({ id: _sid(), kind: "base" }); } else if (spec.kind === "topsheet") { if (!ns.some(l => l.kind === "topsheet")) ns.push({ id: _sid(), kind: "topsheet" }); } else { const it = { id: _sid(), ...spec, ...((spec.kind === "fabric" || spec.kind === "uni") ? { gsm: FIBERS[spec.mat].gsm } : {}) }; const ti = ns.findIndex(l => l.kind === "topsheet"); if (ti >= 0) ns.splice(ti, 0, it); else ns.push(it); } setStack(ns); };
-            const nm = L => L.kind === "topsheet" ? "Topsheet" : L.kind === "base" ? "Base + steel edges" : L.kind === "core" ? coreLayerName(L) : L.kind === "metal" ? (METALS[L.mat] || METALS.titanal).name : L.kind === "veneer" ? "Wood veneer" : L.kind === "vds" ? "Damping rubber (VDS)" : (FIBERS[L.mat] || FIBERS.glassBiax).name + (L.kind === "uni" ? (L.width > 0 ? " \u00B7 " + L.width + "mm" : " \u00B7 full") : "");
-            const col = L => L.kind === "topsheet" ? "#d5dae0" : L.kind === "base" ? "#8b95a1" : L.kind === "core" ? "#d9b88a" : L.kind === "veneer" ? "#c99a5e" : L.kind === "vds" ? "#5b6570" : L.kind === "metal" ? "#aeb7c2" : String(L.mat).startsWith("carbon") ? "#3d4650" : String(L.mat).startsWith("flax") ? "#b9b982" : "#c3d6ee";
+            const nm = L => L.kind === "topsheet" ? "Topsheet" : L.kind === "base" ? "Base + steel edges" : L.kind === "core" ? coreLayerName(L) : L.kind === "metal" ? (METALS[L.mat] || METALS.titanal).name : L.kind === "veneer" ? "Wood veneer" : L.kind === "vds" ? "VDS rubber (damping)" : (FIBERS[L.mat] || FIBERS.glassBiax).name + (L.kind === "uni" ? (L.width > 0 ? " \u00B7 " + L.width + "mm" : " \u00B7 full") : "");
+            const col = L => L.kind === "topsheet" ? "#2a2620" : L.kind === "base" ? "#1c1a17" : L.kind === "core" ? "#b0824e" : L.kind === "veneer" ? "#c99a5e" : L.kind === "vds" ? "#3a3a3e" : L.kind === "metal" ? "#8f99a6" : String(L.mat).startsWith("carbon") ? "#e8552a" : String(L.mat).startsWith("flax") ? "#9a8f5f" : "#d8b48a";
             const upd = (idx, patch) => setStack(stack.map((l, i) => i === idx ? { ...l, ...patch } : l));
-            const inp = { width: 56, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "3px 5px", color: C.value, fontSize: 12.5, fontFamily: FONT, outline: "none" };
+            const inp = { width: 56, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "3px 5px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", outline: "none" };
             const ADD = [["Glass Biax", { kind: "fabric", mat: "glassBiax" }], ["Glass Triax", { kind: "fabric", mat: "glassTriax" }], ["Carbon Biax", { kind: "fabric", mat: "carbonBiax" }], ["Carbon Triax", { kind: "fabric", mat: "carbonTriax" }], ["Flax Twill", { kind: "fabric", mat: "flaxTwill" }], ["Flax Biax", { kind: "fabric", mat: "flaxBiax" }], ["Glass UD stringer", { kind: "uni", mat: "glassUni", width: 0 }], ["Carbon UD stringer", { kind: "uni", mat: "carbonUni", width: 0 }], ["Titanal", { kind: "metal", mat: "titanal" }], ["Wood veneer (top)", { kind: "veneer", mat: "walnut", thick: 0.6 }], ["VDS rubber foil (damping)", { kind: "vds", thick: 0.2 }], ["Topsheet", { kind: "topsheet" }], ["Base + steel edges", { kind: "base" }]];
             const FABRIC_MATS = ["glassBiax", "glassTriax", "carbonBiax", "carbonTriax", "flaxTwill", "flaxBiax"];
             const UNI_MATS = ["glassUni", "carbonUni", "flaxUni"];
@@ -12172,12 +13099,12 @@ export default function App() {
             ];
             return (
               <div>
-                <Tip>The top of the list is the top of the {board ? "board" : "ski"}. Use the arrows to reorder: how stiff it is depends on where each layer sits. Set the fabric weight (g/m²) and stringer width on each layer.</Tip>
+                <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>Top of the ski is at the top. Move layers up or down to set the stack order; stiffness depends on where each layer sits. Fabric weight (g/m²) and stringer width are editable per layer.</div>
                 {stack.slice().reverse().map((L, ri) => {
                   const idx = stack.length - 1 - ri;
                   return (
-                    <div key={L.id || idx} className="card" style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 4px 6px 8px", margin: "5px 0" }}>
-                      <div style={{ width: 8, alignSelf: "stretch", minHeight: 24, borderRadius: 3, background: col(L), flexShrink: 0 }} />
+                    <div key={L.id || idx} style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 4, padding: "4px 6px", background: C.panelBg || C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 4 }}>
+                      <div style={{ width: 8, height: 22, borderRadius: 2, background: col(L), flexShrink: 0 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         {(L.kind === "fabric" || L.kind === "uni" || L.kind === "metal") ? (
                           <select value={L.kind + ":" + L.mat} onChange={e => {
@@ -12187,32 +13114,32 @@ export default function App() {
                             else if (opt.kind === "uni") { patch.gsm = FIBERS[opt.mat].gsm; if (L.width == null) patch.width = 0; }
                             else { patch.gsm = undefined; patch.width = undefined; if (L.thick == null) patch.thick = METALS[opt.mat].thick; }
                             upd(idx, patch);
-                          }} style={{ ...inp, width: "100%", fontSize: 12.5 }}>
+                          }} style={{ ...inp, width: "100%", fontSize: 11 }}>
                             {LAYER_MATS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
                           </select>
                         ) : (
-                          <div style={{ color: C.value, fontSize: 12.5, fontFamily: FONT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm(L)}</div>
+                          <div style={{ color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm(L)}</div>
                         )}
                         <div style={{ display: "flex", gap: 4, marginTop: 2, alignItems: "center", flexWrap: "wrap" }}>
-                          {L.kind === "uni" && <><input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>g/m²</span></>}
+                          {L.kind === "uni" && <><input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>g/m²</span></>}
                           {L.kind === "fabric" && (L.gsm0 != null ? (<>
-                            <input type="number" value={L.gsm0} step={25} min={0} onChange={e => upd(idx, { gsm0: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>0°</span>
-                            <input type="number" value={L.gsm45} step={25} min={0} onChange={e => upd(idx, { gsm45: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>±45 g/m² &nbsp;= {(L.gsm0 || 0) + (L.gsm45 || 0)} total</span>
-                            <button onClick={() => upd(idx, { gsm0: undefined, gsm45: undefined })} title="back to a single total weight" style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, color: C.labelDim, borderRadius: 7, fontSize: 12, padding: "3px 7px", cursor: "pointer", fontFamily: FONT }}>single</button>
+                            <input type="number" value={L.gsm0} step={25} min={0} onChange={e => upd(idx, { gsm0: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>0°</span>
+                            <input type="number" value={L.gsm45} step={25} min={0} onChange={e => upd(idx, { gsm45: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>±45 g/m² &nbsp;= {(L.gsm0 || 0) + (L.gsm45 || 0)} total</span>
+                            <button onClick={() => upd(idx, { gsm0: undefined, gsm45: undefined })} title="back to a single total weight" style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, color: C.labelDim, borderRadius: 4, fontSize: 10, padding: "3px 7px", cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>single</button>
                           </>) : (<>
-                            <input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>g/m²</span>
-                            <button onClick={() => { const tot = L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm; const m = String(L.mat); const g0 = m.includes("Triax") ? Math.round(tot / 2) : m.includes("Uni") ? tot : 0;   /* starting guess only — real triaxes vary; enter your datasheet split */ upd(idx, { gsm0: g0, gsm45: tot - g0 }); }} title="Split into 0° and ±45° gram weights. Starts at a 50/50 guess — replace it with the split from your fabric's datasheet, since triaxes vary a lot." className="btn soft small">0° / ±45°</button>
+                            <input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>g/m²</span>
+                            <button onClick={() => { const tot = L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm; const m = String(L.mat); const g0 = m.includes("Triax") ? Math.round(tot / 2) : m.includes("Uni") ? tot : 0;   /* starting guess only — real triaxes vary; enter your datasheet split */ upd(idx, { gsm0: g0, gsm45: tot - g0 }); }} title="Split into 0° and ±45° gram weights. Starts at a 50/50 guess — replace it with the split from your fabric's datasheet, since triaxes vary a lot." style={{ background: `${C.heading}22`, border: `1px solid ${C.heading}`, color: C.heading, borderRadius: 4, fontSize: 10, fontWeight: 700, padding: "3px 7px", cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>0° / ±45°</button>
                           </>))}
-                          {L.kind === "uni" && <><input type="number" value={L.width || 0} step={5} min={0} onChange={e => upd(idx, { width: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>mm wide</span></>}
-                          {L.kind === "metal" && <><input type="number" value={L.thick != null ? L.thick : (METALS[L.mat] || METALS.titanal).thick} step={0.1} min={0.1} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.4 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>mm</span></>}
-                          {L.kind === "veneer" && <><select value={L.mat || "walnut"} onChange={e => upd(idx, { mat: e.target.value })} style={{ ...inp, width: "auto" }}>{Object.keys(VENEERS).map(k => <option key={k} value={k}>{VENEERS[k].name}</option>)}</select><input type="number" value={L.thick != null ? L.thick : 0.6} step={0.1} min={0.2} max={3} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.6 })} style={{ ...inp, width: 52 }} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>mm veneer</span></>}
-                          {L.kind === "vds" && <><input type="number" value={L.thick != null ? L.thick : 0.2} step={0.1} min={0.1} max={2} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.2 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>mm</span></>}
-                          {L.kind === "base" && (() => { const gL = { color: C.labelDim, fontSize: 12, fontFamily: FONT }; const bt = L.thick != null ? L.thick : 1.2; const bOpts = [1.2, 1.3, 1.4, 1.5, 1.8]; const bPre = bOpts.includes(bt); const linked = L.edgeLinked !== false; const et = linked ? bt : (L.edgeThick != null ? L.edgeThick : bt); const opts = [0.9, 1.2, 1.4, 1.5, 1.8]; const preset = opts.includes(et); return (<>
+                          {L.kind === "uni" && <><input type="number" value={L.width || 0} step={5} min={0} onChange={e => upd(idx, { width: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>mm wide (0 = full width)</span></>}
+                          {L.kind === "metal" && <><input type="number" value={L.thick != null ? L.thick : (METALS[L.mat] || METALS.titanal).thick} step={0.1} min={0.1} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.4 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>mm</span></>}
+                          {L.kind === "veneer" && <><select value={L.mat || "walnut"} onChange={e => upd(idx, { mat: e.target.value })} style={{ ...inp, width: "auto" }}>{Object.keys(VENEERS).map(k => <option key={k} value={k}>{VENEERS[k].name}</option>)}</select><input type="number" value={L.thick != null ? L.thick : 0.6} step={0.1} min={0.2} max={3} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.6 })} style={{ ...inp, width: 52 }} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>mm veneer</span></>}
+                          {L.kind === "vds" && <><input type="number" value={L.thick != null ? L.thick : 0.2} step={0.1} min={0.1} max={2} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.2 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>mm rubber (damping)</span></>}
+                          {L.kind === "base" && (() => { const gL = { color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }; const bt = L.thick != null ? L.thick : 1.2; const bOpts = [1.2, 1.3, 1.4, 1.5, 1.8]; const bPre = bOpts.includes(bt); const linked = L.edgeLinked !== false; const et = linked ? bt : (L.edgeThick != null ? L.edgeThick : bt); const opts = [0.9, 1.2, 1.4, 1.5, 1.8]; const preset = opts.includes(et); return (<>
                             <span style={gL}>base</span>
                             <select value={bPre ? String(bt) : "custom"} onChange={e => { if (e.target.value === "custom") upd(idx, { thick: bt }); else upd(idx, { thick: parseFloat(e.target.value) }); }} style={{ ...inp, width: "auto" }}>{bOpts.map(v => <option key={v} value={String(v)}>{v.toFixed(1)} mm</option>)}<option value="custom">custom…</option></select>
                             {!bPre && <><input type="number" value={bt} step={0.1} min={0.5} max={3} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 1.2 })} style={{ ...inp, width: 52 }} /><span style={gL}>mm</span></>}
-                            <span style={gL}>edge</span>
-                            <button onClick={() => upd(idx, linked ? { edgeLinked: false, edgeThick: bt } : { edgeLinked: true })} title="Edge body thickness normally matches the base so they sit flush" style={{ ...inp, width: "auto", cursor: "pointer", color: linked ? C.accentText : C.labelDim, borderColor: C.inputBorder}}>{linked ? "same as base" : "own thickness"}</button>
+                            <span style={gL}>· edge</span>
+                            <button onClick={() => upd(idx, linked ? { edgeLinked: false, edgeThick: bt } : { edgeLinked: true })} title="Edge body thickness normally matches the base so they sit flush" style={{ ...inp, width: "auto", cursor: "pointer", color: linked ? C.heading : C.labelDim, borderColor: linked ? C.heading : C.inputBorder }}>{linked ? "= base" : "unlinked"}</button>
                             {!linked && <><select value={preset ? String(et) : "custom"} onChange={e => { if (e.target.value === "custom") upd(idx, { edgeThick: et }); else upd(idx, { edgeThick: parseFloat(e.target.value) }); }} style={{ ...inp, width: "auto" }}>{opts.map(v => <option key={v} value={String(v)}>{v.toFixed(1)} mm</option>)}<option value="custom">custom…</option></select>
                             {!preset && <><input type="number" value={et} step={0.1} min={0.3} max={4} onChange={e => upd(idx, { edgeThick: parseFloat(e.target.value) || bt })} style={{ ...inp, width: 52 }} /><span style={gL}>mm</span></>}</>}
                           </>); })()}
@@ -12221,11 +13148,11 @@ export default function App() {
                             // picks two woods, a strip count and a core width; the width is divided evenly and the woods
                             // alternate, then any strip's wood and width can be changed.
                             const cp = coreProps(L);
-                            const gLab = { color: C.labelDim, fontSize: 12.5, fontFamily: FONT };
-                            const hLab = { color: C.label, fontSize: 12.5, fontFamily: FONT };
+                            const gLab = { color: C.labelDim, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" };
+                            const hLab = { color: C.label, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace" };
                             const woodKeys = Object.keys(CORE_MATERIALS);
                             const woodName = k => (CORE_MATERIALS[k] || CORE_MATERIALS.poplar).name;
-                            const woodSel = (val, onChange) => <select value={val} onChange={e => onChange(e.target.value)} style={{ ...inp, width: "auto", fontSize: 13 }}>{woodKeys.map(k => <option key={k} value={k}>{woodName(k)}</option>)}</select>;
+                            const woodSel = (val, onChange) => <select value={val} onChange={e => onChange(e.target.value)} style={{ ...inp, width: "auto", fontSize: 12 }}>{woodKeys.map(k => <option key={k} value={k}>{woodName(k)}</option>)}</select>;
                             const ws = coreWoods(L);
                             let corePoly = []; try { corePoly = applyVCutToCore(ski) || []; } catch (e) {}
                             const needW = corePoly.length ? Math.ceil(2 * Math.max(...corePoly.map(q => Math.abs(q.y)))) : 0;
@@ -12238,24 +13165,25 @@ export default function App() {
                             const nStr = stripOn ? L.strips.length : 3;
                             const regen = patch => { const a = patch.a || woodA, b = patch.b || woodB, n = Math.max(1, Math.min(41, Math.round(patch.n || nStr))), tw = patch.w > 0 ? patch.w : (coreW || 100); upd(idx, { stripMode: true, stripA: a, stripB: b, coreWidth: tw, strips: makeStrips(a, b, n, tw), mat: a, wood: a, woods: [{ mat: a, pct: 100 }] }); };
                             const oneWood = mat => upd(idx, { stripMode: false, woods: [{ mat, pct: 100 }], mat, wood: mat, mat2: undefined, pct2: undefined, density: undefined });
-                                                        // Thickness isn't set here: it's the core profile in Edges & Core. Show it and link there.
+                            const btn2 = { background: `${C.heading}22`, border: `1px solid ${C.heading}`, color: C.heading, borderRadius: 4, fontSize: 11, padding: "4px 10px", cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" };
+                            // Thickness isn't set here: it's the core profile in Edges & Core. Show it and link there.
                             const thk = (ski.coreProfile || []).map(n => n.thick).filter(v => isFinite(v));
                             const tMin = thk.length ? Math.min(...thk) : null, tMax = thk.length ? Math.max(...thk) : null, fmtT = v => (+v.toFixed(1)).toString();
                             const thickRow = (<div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
                               <span style={hLab}>Thickness</span>
                               <span style={{ ...gLab, color: C.value }}>{tMin == null ? "not set" : tMin === tMax ? fmtT(tMin) + " mm" : fmtT(tMin) + " to " + fmtT(tMax) + " mm"}</span>
-                              <button onClick={jumpToCoreThickness} type="button" className="btn soft small">Edit core thickness</button>
+                              <button onClick={jumpToCoreThickness} style={btn2}>Edit core thickness</button>
                             </div>);
                             if (!stripOn) {
                               const m = CORE_MATERIALS[ws[0].mat] || CORE_MATERIALS.poplar;
                               return (<div style={{ flexBasis: "100%" }}>
                                 {thickRow}
-                                {legacyBlend && <div style={{ ...gLab, color: C.heading, marginBottom: 6, lineHeight: 1.45 }}>This design uses an older percentage mix ({ws.map(w => woodName(w.mat) + " " + (w.pct || 0) + "%").join(", ")}). Mixed-wood cores are now set up as strips. <button onClick={() => regen({ a: ws[0].mat, b: ws[1].mat, n: 3, w: needW })} className="btn small" style={{ marginLeft: 4 }}>Convert to strips</button></div>}
+                                {legacyBlend && <div style={{ ...gLab, color: C.heading, marginBottom: 6, lineHeight: 1.45 }}>This design uses an older percentage mix ({ws.map(w => woodName(w.mat) + " " + (w.pct || 0) + "%").join(", ")}). Mixed-wood cores are now set up as strips. <button onClick={() => regen({ a: ws[0].mat, b: ws[1].mat, n: 3, w: needW })} style={{ ...btn2, marginLeft: 4 }}>Convert to strips</button></div>}
                                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
                                   <span style={hLab}>Wood</span>{woodSel(ws[0].mat, v => oneWood(v))}
                                   <span style={gLab}>density</span><input type="number" value={ws[0].density != null ? ws[0].density : m.density} min={0} step={10} onChange={e => upd(idx, { woods: [{ ...ws[0], pct: 100, density: e.target.value === "" ? undefined : (parseFloat(e.target.value) || 0) }] })} style={{ ...inp, width: 56 }} /><span style={gLab}>kg/m{"\u00b3"}</span>
                                 </div>
-                                <button onClick={() => regen({ a: ws[0].mat, b: ws[1] ? ws[1].mat : (woodKeys.find(k => k !== ws[0].mat) || ws[0].mat), n: 3, w: needW })} type="button" className="btn soft small">Mix in a second wood</button>
+                                <button onClick={() => regen({ a: ws[0].mat, b: ws[1] ? ws[1].mat : (woodKeys.find(k => k !== ws[0].mat) || ws[0].mat), n: 3, w: needW })} style={btn2}>+ Mix in a second wood (strips)</button>
                               </div>);
                             }
                             const strips = L.strips, totW = strips.reduce((a, s) => a + Math.max(0, s.width || 0), 0);
@@ -12265,514 +13193,809 @@ export default function App() {
                             return (<div style={{ flexBasis: "100%" }}>
                               {thickRow}
                               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                                <span style={{ ...hLab, color: C.heading, fontWeight: 600 }}>Mixed wood core, {strips.length} strips</span>
-                                <button onClick={() => oneWood(woodA)} style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.label, borderRadius: 7, fontSize: 12, padding: "3px 8px", cursor: "pointer", fontFamily: FONT }}>Use one wood</button>
+                                <span style={{ ...hLab, color: C.heading, fontWeight: 700 }}>Mixed wood core, {strips.length} strips</span>
+                                <button onClick={() => oneWood(woodA)} style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.label, borderRadius: 4, fontSize: 10.5, padding: "3px 8px", cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>Use one wood</button>
                               </div>
                               <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 10px", alignItems: "center", marginBottom: 6 }}>
                                 <span style={hLab}>Wood 1</span><div>{woodSel(woodA, v => regen({ a: v }))}</div>
                                 <span style={hLab}>Wood 2</span><div>{woodSel(woodB, v => regen({ b: v }))}</div>
-                                <span style={hLab}>Number of strips</span><div><NumberInput value={strips.length} min={1} max={41} step={1} onCommit={v => regen({ n: v })} style={{ ...inp, width: 60, fontSize: 13 }} /></div>
-                                <span style={hLab}>Core width</span><div style={{ display: "flex", alignItems: "center", gap: 6 }}><NumberInput value={coreW} min={10} max={600} step={1} onCommit={v => regen({ w: v })} style={{ ...inp, width: 70, fontSize: 13 }} /><span style={gLab}>mm (widest point of this core: {needW} mm)</span></div>
+                                <span style={hLab}>Number of strips</span><div><NumberInput value={strips.length} min={1} max={41} step={1} onCommit={v => regen({ n: v })} style={{ ...inp, width: 60, fontSize: 12 }} /></div>
+                                <span style={hLab}>Core width</span><div style={{ display: "flex", alignItems: "center", gap: 6 }}><NumberInput value={coreW} min={10} max={600} step={1} onCommit={v => regen({ w: v })} style={{ ...inp, width: 70, fontSize: 12 }} /><span style={gLab}>mm (widest point of this core: {needW} mm)</span></div>
                               </div>
-                              
+                              <div style={{ ...gLab, lineHeight: 1.45, marginBottom: 8 }}>Changing any of these divides the width evenly and alternates the two woods. Then change any strip below. Strip 1 is the left edge, looking down on the top with the tip pointing away.</div>
                               {strips.map((s, si) => (
                                 <div key={si} style={{ display: "flex", gap: 7, alignItems: "center", marginBottom: 5 }}>
                                   <span style={{ width: 12, height: 12, borderRadius: 2, background: coreWoodColor(s.mat), display: "inline-block", flex: "none" }} />
                                   <span style={{ ...hLab, width: 22 }}>{si + 1}</span>
                                   {woodSel(s.mat, v => setStrip(si, { mat: v, density: undefined }))}
-                                  <NumberInput value={s.width} min={0.5} max={600} step={0.5} onCommit={v => setStrip(si, { width: v })} style={{ ...inp, width: 62, fontSize: 13 }} /><span style={gLab}>mm</span>
-                                  <button onClick={() => moveStrip(si, -1)} disabled={si === 0} title="Move toward the left edge" style={{ background: "transparent", border: "none", color: si === 0 ? C.inputBorder : C.label, cursor: si === 0 ? "default" : "pointer", fontSize: 13 }}>{"\u25B2"}</button>
-                                  <button onClick={() => moveStrip(si, 1)} disabled={si === strips.length - 1} title="Move toward the right edge" style={{ background: "transparent", border: "none", color: si === strips.length - 1 ? C.inputBorder : C.label, cursor: si === strips.length - 1 ? "default" : "pointer", fontSize: 13 }}>{"\u25BC"}</button>
+                                  <NumberInput value={s.width} min={0.5} max={600} step={0.5} onCommit={v => setStrip(si, { width: v })} style={{ ...inp, width: 62, fontSize: 12 }} /><span style={gLab}>mm</span>
+                                  <button onClick={() => moveStrip(si, -1)} disabled={si === 0} title="Move toward the left edge" style={{ background: "transparent", border: "none", color: si === 0 ? C.inputBorder : C.label, cursor: si === 0 ? "default" : "pointer", fontSize: 12 }}>{"\u25B2"}</button>
+                                  <button onClick={() => moveStrip(si, 1)} disabled={si === strips.length - 1} title="Move toward the right edge" style={{ background: "transparent", border: "none", color: si === strips.length - 1 ? C.inputBorder : C.label, cursor: si === strips.length - 1 ? "default" : "pointer", fontSize: 12 }}>{"\u25BC"}</button>
                                 </div>))}
-                              <div style={{ ...hLab, marginTop: 6, color: Math.abs(totW - coreW) > 0.05 ? C.torch : C.labelDim }}>
+                              <div style={{ ...hLab, marginTop: 6, color: Math.abs(totW - coreW) > 0.05 ? "#e8552a" : C.labelDim }}>
                                 Strips add up to {Math.round(totW * 10) / 10} mm of the {coreW} mm core width.{Math.abs(totW - coreW) > 0.05 ? " Adjust a strip so they match." : ""}
                               </div>
-                              {coreW + 0.05 < needW && <p className="note warn">The core width is narrower than this core's widest point ({needW} mm), so the strips won't reach the edges there.</p>}
-                              <Tip>A mixed core is glued up from strips. Changing the woods, the count or the width divides the width evenly and alternates the woods; then change any strip. Strip 1 is the left edge, looking down with the tip away. The Layup view shows them from above, and the flex and weight use the wood actually there.</Tip>
+                              {coreW + 0.05 < needW && <div style={{ ...hLab, color: "#e8552a", marginTop: 3 }}>The core width is narrower than this core's widest point ({needW} mm), so the strips won't reach the edges there.</div>}
+                              <div style={{ ...gLab, marginTop: 6, lineHeight: 1.45 }}>See the strips from above in the Layup view. Flex and weight use the wood actually inside the core at each point along the ski ({species.map(woodName).join(", ")}).</div>
                             </div>);
                           })()}
                         </div>
                       </div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 1, flexShrink: 0, width: 22, alignItems: "center" }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 1, flexShrink: 0, width: 16, alignItems: "center" }}>
                         {!isPinned(L) && (() => { const upDis = idx >= stack.length - 1 || isPinned(stack[idx + 1]); const dnDis = idx <= 0 || isPinned(stack[idx - 1]); return (<>
-                          <button type="button" className="x mv" aria-label="Move up" onClick={() => mv(idx, 1)} disabled={upDis} style={{ height: 17 }}><svg className="chev" viewBox="0 0 12 12"><path d="M3 7.5 6 4.5l3 3" /></svg></button>
-                          <button type="button" className="x mv" aria-label="Move down" onClick={() => mv(idx, -1)} disabled={dnDis} style={{ height: 17 }}><svg className="chev" viewBox="0 0 12 12"><path d="M3 4.5 6 7.5l3-3" /></svg></button>
+                          <button onClick={() => mv(idx, 1)} disabled={upDis} style={{ background: "transparent", border: "none", color: upDis ? C.inputBorder : C.label, cursor: upDis ? "default" : "pointer", fontSize: 10, lineHeight: 1, padding: "1px 3px" }}>▲</button>
+                          <button onClick={() => mv(idx, -1)} disabled={dnDis} style={{ background: "transparent", border: "none", color: dnDis ? C.inputBorder : C.label, cursor: dnDis ? "default" : "pointer", fontSize: 10, lineHeight: 1, padding: "1px 3px" }}>▼</button>
                         </>); })()}
                       </div>
-                      {L.kind !== "core" && <button type="button" className="x" aria-label="Remove this layer" onClick={() => rm(idx)}>×</button>}
+                      {L.kind !== "core" && <button onClick={() => rm(idx)} title="remove" style={{ background: "transparent", border: "none", color: C.labelDim, cursor: "pointer", fontSize: 14, lineHeight: 1, flexShrink: 0 }}>×</button>}
                     </div>
                   );
                 })}
                 <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-                  <select value="" onChange={e => { const o = ADD.find(a => a[0] === e.target.value); if (o) addLayer(o[1]); }} aria-label="Add a layer" style={{ flex: 1 }}>
-                    <option value="">Add a layer…</option>
+                  <select value="" onChange={e => { const o = ADD.find(a => a[0] === e.target.value); if (o) addLayer(o[1]); }} style={{ flex: 1, background: C.inputBg, border: `1px solid ${C.heading}`, borderRadius: 4, padding: "6px", color: C.heading, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}>
+                    <option value="">+ Add layer…</option>
                     {ADD.map(a => <option key={a[0]} value={a[0]}>{a[0]}</option>)}
                   </select>
-                  <button onClick={() => setLayup("stack", seedStack({ ...DEFAULT_LAYUP }))} type="button" className="btn small">Reset</button>
+                  <button onClick={() => setLayup("stack", seedStack({ ...DEFAULT_LAYUP }))} style={{ ...secondaryBtn, color: C.labelDim }}>Reset to default</button>
                 </div>
-                <Tip>To read the flex of the bare wood core, remove the topsheet, base and fabric layers. The topsheet and base stay at the top and bottom.</Tip>
+                <div style={{ color: C.labelDim, fontSize: 10, marginTop: 8, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>Remove the topsheet, base, and fabric layers to read the flex of just the wood core. Topsheet and base stay pinned top and bottom.</div>
               </div>
             );
           })()}
-              </Group>
+        </AccordionSection>
 
-              <Group k="inserts" title={t("sec.metalInserts", "Metal and fabric inserts")} accent={(ski.inserts || []).length ? <span className="hint">{ski.inserts.length}</span> : null}>
-                <div className="btns">
-                  {[["Add a tapered strip", "strip"], ["Add a frame", "frame"]].map(([lab, ty]) => (
-                    <button key={ty} type="button" className="btn soft small" onClick={() => setSki(s => ({ ...s, inserts: [...(s.inserts || []), { id: "ins" + Date.now() + Math.floor(Math.random() * 1000), type: ty, material: "titanal", layer: "above", posStart: 0.3, posEnd: 0.7, wTail: 36, wWaist: ty === "frame" ? 90 : 56, wTip: 36, borderW: 12 }] }))}>{lab}</button>
+        <AccordionSection isOpen={sectionsOpen.inserts !== false} onToggle={() => toggleSection("inserts")} title={t("sec.metalInserts", "Metal & Fabric Inserts (flex)")}>
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
+            Shaped metal or carbon reinforcement placed on the plan view. Add as many as you want, each with its own shape, material, and layer. They export as cut files and add to the weight.
+          </div>
+          <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+            {[["+ Tapered strip", "strip"], ["+ Frame", "frame"]].map(([lab, ty]) => (
+              <button key={ty} onClick={() => setSki(s => ({ ...s, inserts: [...(s.inserts || []), { id: "ins" + Date.now() + Math.floor(Math.random() * 1000), type: ty, material: "titanal", layer: "above", posStart: 0.3, posEnd: 0.7, wTail: 36, wWaist: ty === "frame" ? 90 : 56, wTip: 36, borderW: 12 }] }))}
+                style={{ ...secondaryBtn, flex: 1 }}>{lab}</button>
+            ))}
+          </div>
+          {(ski.inserts || []).length === 0 && <div style={{ color: C.labelDim, fontSize: 10.5, fontStyle: "italic", fontFamily: "'JetBrains Mono', monospace" }}>No inserts yet.</div>}
+          {(ski.inserts || []).length > 0 && (
+            <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+              <button onClick={() => exportInserts(ski, "dxf")} style={{ ...secondaryBtn, flex: 1, color: C.label }}>Cut file DXF</button>
+              <button onClick={() => exportInserts(ski, "svg")} style={{ ...secondaryBtn, flex: 1, color: C.label }}>Cut file SVG</button>
+            </div>
+          )}
+          {(ski.inserts || []).map((ins, idx) => {
+            const up = (patch) => setSki(s => ({ ...s, inserts: s.inserts.map(i => i.id === ins.id ? { ...i, ...patch } : i) }));
+            const inp = { flex: 1, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 7px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" };
+            const numRow = (lab, key, min, max, step) => (
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                <span style={{ color: C.label, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", width: 84 }}>{lab}</span>
+                <NumberInput value={ins[key]} min={min} max={max} step={step} onCommit={v => up({ [key]: v })} style={inp} />
+              </div>
+            );
+            return (
+              <div key={ins.id} style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 5, padding: 9, marginBottom: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                  <span style={{ color: C.heading, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 1 }}>{ins.type === "frame" ? "FRAME" : "TAPERED STRIP"} {idx + 1}</span>
+                  <button onClick={() => setSki(s => ({ ...s, inserts: s.inserts.filter(i => i.id !== ins.id) }))} style={{ background: "transparent", border: "none", color: C.labelDim, cursor: "pointer", fontSize: 15, lineHeight: 1 }}>×</button>
+                </div>
+                <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+                  <select value={ins.material} onChange={e => { const m = INSERT_MATERIALS[e.target.value] || {}; up({ material: e.target.value, thick: m.thick, density: m.density, E: m.E }); }} style={{ flex: 1, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 6px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}>
+                    {Object.keys(INSERT_MATERIALS).map(k => <option key={k} value={k}>{INSERT_MATERIALS[k].name}</option>)}
+                  </select>
+                  <select value={ins.layer} onChange={e => up({ layer: e.target.value })} style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 6px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}>
+                    <option value="above">Above core</option>
+                    <option value="below">Below core</option>
+                  </select>
+                </div>
+                {(() => { const ip = insertProps(ins); const cell = { width: 58, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "3px 6px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }; const lb = { color: C.labelDim, fontSize: 10, fontFamily: "'JetBrains Mono', monospace" }; return (
+                  <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    <span style={lb}>thick</span><input type="number" step={0.1} min={0.1} value={ip.thick} onChange={e => up({ thick: parseFloat(e.target.value) || 0 })} style={cell} /><span style={lb}>mm</span>
+                    <span style={lb}>ρ</span><input type="number" step={10} min={0} value={ip.density} onChange={e => up({ density: parseFloat(e.target.value) || 0 })} style={cell} /><span style={lb}>kg/m³</span>
+                    <span style={lb} title="Areal weight (fabric weight). Sets density for the given thickness: g/m² = density × thickness.">g/m²</span><input type="number" step={10} min={0} value={Math.round(ip.density * ip.thick)} onChange={e => { const gsm = parseFloat(e.target.value) || 0; up({ density: ip.thick > 0 ? gsm / ip.thick : ip.density }); }} style={cell} />
+                    <span style={lb}>E</span><input type="number" step={500} min={0} value={ip.E} onChange={e => up({ E: parseFloat(e.target.value) || 0 })} style={cell} /><span style={lb}>MPa</span>
+                    <span style={lb} title="Skive: ramps stiffness to zero over this length at each end, like a beveled metal insert. 0 = square ends (sharp flex step).">end taper</span><input type="number" step={5} min={0} value={ins.endTaper != null ? ins.endTaper : 0} onChange={e => up({ endTaper: parseFloat(e.target.value) || 0 })} style={cell} /><span style={lb}>mm</span>
+                  </div>
+                ); })()}
+                {(() => { let g = 0; try { const pl = insertPolys(ski, ins); let a = Math.abs(_polyArea(pl.outer)); if (pl.inner) a -= Math.abs(_polyArea(pl.inner)); const ip = insertProps(ins); g = a * ip.thick * ip.density / 1e6; } catch (e) {} return (
+                  <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 6, fontFamily: "'JetBrains Mono', monospace" }}>weight ≈ <span style={{ color: C.value }}>{g.toFixed(0)} g</span> per ski (density × area × thickness)</div>
+                ); })()}
+                {numRow("Start 0-1", "posStart", 0, 1, 0.01)}
+                {numRow("End 0-1", "posEnd", 0, 1, 0.01)}
+                {numRow("W tail", "wTail", 0, 300, 1)}
+                {numRow("W waist", "wWaist", 0, 300, 1)}
+                {numRow("W tip", "wTip", 0, 300, 1)}
+                {ins.type === "frame" && numRow("Border", "borderW", 2, 60, 1)}
+              </div>
+            );
+          })}
+        </AccordionSection>
+
+        {groupHeader(SIDEBAR_GROUPS[2])}
+        <AccordionSection isOpen={sectionsOpen.topsheet} onToggle={() => toggleSection("topsheet")}
+          title={t("sec.topsheetArt", "Topsheet Art")}
+          accent={topsheet.src
+            ? <span style={{ background: C.heading + "30", color: C.heading, border: `1px solid ${C.heading}66`, borderRadius: 3, padding: "2px 8px", fontSize: 10, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>{topsheet.hidden ? "HIDDEN" : "ON"}</span>
+            : null}>
+          <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 10, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
+            Overlay artwork on the ski silhouette to preview a finished topsheet. Clipped to the outline. Export a rendered PNG below.
+          </div>
+
+          <button onClick={() => setTopsheetOpen(true)} style={{ ...primaryBtn, marginBottom: 6 }}>◨  Open Topsheet Designer</button>
+          <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 12, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
+            Full pair-template designer — colors, gradients, uploaded art, text & shapes, with a print-ready export (1" bleed) for a topsheet printer. When your design is ready, hit <b style={{ color: C.torch }}>Apply to ski</b> inside to use it as the topsheet — it then shows in the plan view, 3D, build card and design study. (Or upload a flat image below to preview one directly.)
+          </div>
+
+          <input ref={topsheetFileRef} type="file" accept="image/*" style={{ display: "none" }}
+            onChange={e => handleTopsheetFile(e.target.files && e.target.files[0])} />
+          <button onClick={() => topsheetFileRef.current && topsheetFileRef.current.click()}
+            style={{ ...secondaryBtn, width: "100%", marginBottom: 8 }}>
+            {topsheet.src ? "Replace Image" : "Upload Image"}
+          </button>
+
+          <div style={{ color: C.label, fontSize: 10.5, marginBottom: 4, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Print Template{pairView && ski.mode !== "snowboard" ? " (pair)" : ""}</div>
+          <div style={{ display: "flex", gap: 6, marginBottom: 4 }}>
+            <button onClick={() => exportTopsheetTemplate("svg")}
+              style={{ ...secondaryBtn, flex: 1 }}>
+              SVG (vector)
+            </button>
+            <button onClick={() => exportTopsheetTemplate("png", 150)}
+              style={{ ...secondaryBtn, flex: 1 }}>
+              PNG 150 DPI
+            </button>
+            <button onClick={() => exportTopsheetTemplate("png", 300)}
+              style={{ ...secondaryBtn, flex: 1 }}>
+              PNG 300 DPI
+            </button>
+          </div>
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+            1:1 cut line, bleed, and crop marks, with your art placed exactly as shown above. The art is only as sharp as its source: an image you uploaded keeps its full resolution, but a design applied from the Topsheet Designer is passed along as a low-resolution preview. For a sharp print of a designer design, use Export in the Topsheet Designer with “Include cut lines” on.
+          </div>
+
+          <button onClick={() => setShow3D(true)}
+            style={{ ...primaryBtn, marginBottom: 8 }}>
+            View in 3D
+          </button>
+
+          {ski.mode !== "snowboard" && (
+            <>
+              <button onClick={() => setPairView(v => !v)}
+                style={{ ...secondaryBtn, width: "100%", marginBottom: 6, ...(pairView ? { background: btnGrad, color: C.bgDeep, border: "none", boxShadow: btnShadow } : {}) }}>
+                {pairView ? t("view.pairOn", "Pair View: ON") : t("view.pairOff", "Pair View: OFF")}
+              </button>
+              <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                Shows both skis as a mirrored pair. Topsheet art is projected across the pair, so asymmetric tips and split graphics render as a set.
+              </div>
+            </>
+          )}
+
+          {topsheet.src && (
+            <>
+              <div style={{ color: C.value, fontSize: 10, marginBottom: 6, wordBreak: "break-all", fontFamily: "'JetBrains Mono', monospace" }}>
+                {topsheet.name || "topsheet image"}
+              </div>
+              <button onClick={() => setTopsheetField("hidden", !topsheet.hidden)}
+                style={{ ...secondaryBtn, width: "100%", marginBottom: 10, ...(!topsheet.hidden ? { background: btnGrad, color: C.bgDeep, border: "none", boxShadow: btnShadow } : {}) }}>
+                {topsheet.hidden ? "Art on the ski: HIDDEN (click to show)" : "Art on the ski: SHOWN (click to hide)"}
+              </button>
+
+              <div style={{ color: C.label, fontSize: 11, marginBottom: 4, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Fit</div>
+              <div style={{ display: "flex", gap: 4, marginBottom: 10 }}>
+                {["cover", "contain", "stretch"].map(mode => (
+                  <button key={mode} onClick={() => setTopsheetField("fit", mode)}
+                    style={{ flex: 1, background: topsheet.fit === mode ? C.heading : C.inputBg, color: topsheet.fit === mode ? C.bgDeep : C.label, border: `1px solid ${topsheet.fit === mode ? C.heading : C.inputBorder}`, borderRadius: 3, padding: "6px 4px", cursor: "pointer", fontSize: 10.5, fontWeight: topsheet.fit === mode ? 700 : 400, fontFamily: "'JetBrains Mono', monospace", textTransform: "capitalize" }}>
+                    {mode}
+                  </button>
+                ))}
+              </div>
+
+              {[
+                { key: "opacity", label: "Opacity", min: 0.1, max: 1, step: 0.05, fmt: v => `${Math.round(v * 100)}%` },
+                { key: "scale", label: "Scale", min: 0.2, max: 3, step: 0.02, fmt: v => `${v.toFixed(2)}\u00D7` },
+                { key: "offsetX", label: "Shift \u2194", min: -0.5, max: 0.5, step: 0.01, fmt: v => `${Math.round(v * 100)}%` },
+                { key: "offsetY", label: "Shift \u2195", min: -0.5, max: 0.5, step: 0.01, fmt: v => `${Math.round(v * 100)}%` },
+                { key: "rotation", label: "Rotate", min: -180, max: 180, step: 1, fmt: v => `${Math.round(v)}\u00B0` },
+              ].map(s => (
+                <div key={s.key} style={{ marginBottom: 8 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
+                    <span style={{ color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>{s.label}</span>
+                    <span style={{ color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}>{s.fmt(topsheet[s.key])}</span>
+                  </div>
+                  <input type="range" min={s.min} max={s.max} step={s.step} value={topsheet[s.key]}
+                    onChange={e => setTopsheetField(s.key, parseFloat(e.target.value))}
+                    style={{ width: "100%", accentColor: C.heading, cursor: "pointer" }} />
+                </div>
+              ))}
+
+              <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                <button onClick={() => setTopsheet(t => ({ ...t, opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 0 }))}
+                  style={{ ...secondaryBtn, flex: 1, color: C.label }}>
+                  Reset
+                </button>
+                <button onClick={clearTopsheet}
+                  style={{ ...secondaryBtn, flex: 1, background: "rgba(232,85,42,0.14)", border: `1px solid ${C.torch}`, color: C.controlHover }}>
+                  Remove
+                </button>
+              </div>
+
+              <button onClick={exportTopsheetPNG}
+                style={{ ...secondaryBtn, width: "100%", marginTop: 8 }}>
+                Export Rendered PNG
+              </button>
+            </>
+          )}
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.baseArt} onToggle={() => toggleSection("baseArt")}
+          title="Base Art"
+          accent={baseArt.src
+            ? <span style={{ background: C.heading + "30", color: C.heading, border: `1px solid ${C.heading}66`, borderRadius: 3, padding: "2px 8px", fontSize: 10, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>{baseArt.hidden ? "HIDDEN" : "ON"}</span>
+            : null}>
+          {(() => {
+            const small = { color: C.labelDim, fontSize: 10, marginBottom: 8, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" };
+            const isPair = pairView && ski.mode !== "snowboard";
+            const loadBase = file => {
+              if (!file) return;
+              if (!/^image\//.test(file.type)) { alert("Please choose an image file (PNG, JPG, WEBP, or SVG)."); return; }
+              if (file.size > 12 * 1024 * 1024) { alert("Image is larger than 12 MB \u2014 please use a smaller file."); return; }
+              const r = new FileReader(); r.onload = () => setBaseArt(t => ({ ...t, src: r.result, name: file.name, hidden: false })); r.readAsDataURL(file);
+            };
+            // Preview: the base print template itself (cut line, bleed and art), drawn small.
+            let preview = null;
+            if (baseArt.src) { try { preview = "data:image/svg+xml;utf8," + encodeURIComponent(buildTopsheetTemplateSVG(ski, baseArt, baseArtDims, 8, isPair, { outline: baseCutOutline(ski), fromBelow: true, mirror: false, title: "Base" })); } catch (e) { preview = null; } }
+            return (<>
+              <div style={small}>Art for the base, for a sublimated or printed base. It is laid out as you see the base from underneath, tail at the left, and fills the shape the base material is cut to{ski.edgeInset > 0 || ski.edgeInset === undefined ? " (inside the steel edges)" : ""}. It shows on the underside in View in 3D (turn the ski over to see it).</div>
+              <input ref={baseFileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { loadBase(e.target.files && e.target.files[0]); e.target.value = ""; }} />
+              <button onClick={() => baseFileRef.current && baseFileRef.current.click()} style={{ ...secondaryBtn, width: "100%", marginBottom: 8 }}>{baseArt.src ? "Replace Base Image" : "Upload Base Image"}</button>
+              {baseArt.src && (<>
+                <div style={{ color: C.value, fontSize: 10, marginBottom: 6, wordBreak: "break-all", fontFamily: "'JetBrains Mono', monospace" }}>{baseArt.name || "base image"}</div>
+                {preview && <img src={preview} alt="Base art on the base shape, seen from underneath" style={{ width: "100%", display: "block", background: "#fff", borderRadius: 3, marginBottom: 8 }} />}
+                <button onClick={() => setBaseArtField("hidden", !baseArt.hidden)}
+                  style={{ ...secondaryBtn, width: "100%", marginBottom: 10, ...(!baseArt.hidden ? { background: btnGrad, color: C.bgDeep, border: "none", boxShadow: btnShadow } : {}) }}>
+                  {baseArt.hidden ? "Art on the base: HIDDEN (click to show)" : "Art on the base: SHOWN (click to hide)"}
+                </button>
+                <div style={{ color: C.label, fontSize: 11, marginBottom: 4, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Fit</div>
+                <div style={{ display: "flex", gap: 4, marginBottom: 10 }}>
+                  {["cover", "contain", "stretch"].map(mode => (
+                    <button key={mode} onClick={() => setBaseArtField("fit", mode)}
+                      style={{ flex: 1, background: baseArt.fit === mode ? C.heading : C.inputBg, color: baseArt.fit === mode ? C.bgDeep : C.label, border: `1px solid ${baseArt.fit === mode ? C.heading : C.inputBorder}`, borderRadius: 4, padding: "5px 4px", cursor: "pointer", fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>{mode}</button>
                   ))}
                 </div>
-                <Tip>Shaped metal or carbon pieces above or below the core. Add as many as you like. They show on the plan view, count in the flex and weight, and have their own cut files.</Tip>
-                <Tip>Start and end are shares of the length from the tail: 0 is the tail, 1 is the tip. End taper bevels each end so the stiffness fades out instead of stepping; 0 leaves square ends.</Tip>
-                {(ski.inserts || []).map((ins, idx) => {
-                  const up = patch => setSki(s => ({ ...s, inserts: s.inserts.map(i => i.id === ins.id ? { ...i, ...patch } : i) }));
-                  const ip = insertProps(ins);
-                  let g = 0; try { const pl = insertPolys(ski, ins); let a = Math.abs(_polyArea(pl.outer)); if (pl.inner) a -= Math.abs(_polyArea(pl.inner)); g = a * ip.thick * ip.density / 1e6; } catch (e) { g = 0; }
-                  const num = (lab, key, min, max, step) => <label key={key}>{lab}<NumberInput value={ins[key]} min={min} max={max} step={step} onCommit={v => up({ [key]: v })} /></label>;
-                  const raw = (lab, value, step, set) => <label key={lab}>{lab}<input type="number" value={value} step={step} min={0} onChange={e => set(parseFloat(e.target.value) || 0)} /></label>;
-                  return (
-                    <div key={ins.id} className="card">
-                      <div className="head"><span className="t">{ins.type === "frame" ? "Frame" : "Tapered strip"} {idx + 1}</span><span className="hint">{g.toFixed(0)} g</span><button type="button" className="x" aria-label="Remove this insert" onClick={() => setSki(s => ({ ...s, inserts: s.inserts.filter(i => i.id !== ins.id) }))}>×</button></div>
-                      <Row label="Material"><select value={ins.material} onChange={e => { const m = INSERT_MATERIALS[e.target.value] || {}; up({ material: e.target.value, thick: m.thick, density: m.density, E: m.E }); }}>
-                        {Object.keys(INSERT_MATERIALS).map(k => <option key={k} value={k}>{INSERT_MATERIALS[k].name}</option>)}
-                      </select></Row>
-                      <Seg wide label="Layer" value={ins.layer} options={[["above", "Above the core"], ["below", "Below the core"]]} onChange={v => up({ layer: v })} />
-                      <div className="grid2">{num("Start (0 to 1)", "posStart", 0, 1, 0.01)}{num("End (0 to 1)", "posEnd", 0, 1, 0.01)}</div>
-                      <div className="grid3">{num("Tail width", "wTail", 0, 300, 1)}{num("Waist width", "wWaist", 0, 300, 1)}{num("Tip width", "wTip", 0, 300, 1)}</div>
-                      <div className="grid2">{ins.type === "frame" && num("Border, mm", "borderW", 2, 60, 1)}{raw("End taper, mm", ins.endTaper != null ? ins.endTaper : 0, 5, v => up({ endTaper: v }))}{raw("Thickness, mm", ip.thick, 0.1, v => up({ thick: v }))}</div>
-                      <details className="more"><summary>Material numbers</summary>
-                        <div className="grid3">{raw("Density, kg/m³", ip.density, 10, v => up({ density: v }))}{raw("Weight, g/m²", Math.round(ip.density * ip.thick), 10, v => up({ density: ip.thick > 0 ? v / ip.thick : ip.density }))}{raw("Stiffness, MPa", ip.E, 500, v => up({ E: v }))}</div>
-                      </details>
-                    </div>
-                  );
-                })}
-                {(ski.inserts || []).length > 0 && (<>
-                  <div className="mini">Cut files</div>
-                  <div className="btns">
-                    <button type="button" className="btn small" onClick={() => exportInserts(ski, "dxf")}>DXF</button>
-                    <button type="button" className="btn small" onClick={() => exportInserts(ski, "svg")}>SVG</button>
-                  </div>
-                </>)}
-              </Group>
-
-              <Group k="advConst" title={t("sec.advanced", "Material constants")}>
-                <Tip>{t("adv.desc", "The stiffness and density behind every calculation. Most builders should leave these alone. Changes are saved in this browser only and affect every design.")}</Tip>
-                <Tip>E is the stiffness of the material in megapascals (steel edge about 200,000, Titanal 72,000, carbon 135,000, wood 5,000 to 14,000). Density for cloth is the fiber's, in g/cm³; for wood and sidewalls it is in kg/m³.</Tip>
-                {(() => {
-                  const nInp = (v, on, lab) => <input key={lab} type="number" aria-label={lab} defaultValue={v} style={{ width: 72, textAlign: "right" }} onChange={e => { const x = parseFloat(e.target.value); if (isNaN(x)) return; on(x); _saveConstOverrides(); setConstV(z => z + 1); }} />;
-                  const table = (title, units, set, keys, dens) => (<div key={title}>
-                    <div className="row" style={{ marginBottom: 0 }}><b style={{ fontWeight: 600 }}>{title}</b><span className="hint" style={{ color: C.labelDim, fontSize: 12 }}>{units}</span></div>
-                    {keys.map(k => <div key={k} className="row" style={{ margin: "3px 0" }}><span className="lb">{set[k].name}</span><span className="ctl">{nInp(set[k].E, v => { set[k].E = v; }, set[k].name + " stiffness")}{dens && nInp(set[k][dens], v => { set[k][dens] = v; }, set[k].name + " density")}</span></div>)}
-                  </div>);
-                  return (<div key={constResetKey}>
-                    {table("Fabrics", "E, density", FIBERS, Object.keys(FIBERS), "dens")}
-                    {table("Woods and cores", "E, density", WOODS, Object.keys(WOODS), "density")}
-                    {table("Wood veneers", "E, density", VENEERS, Object.keys(VENEERS), "density")}
-                    {table("Metal", "E", METALS, Object.keys(METALS).filter(k => k !== "none"))}
-                    {table("Sidewalls", "E, density", SIDEWALL_MATERIALS, Object.keys(SIDEWALL_MATERIALS).filter(k => k !== "none" && k !== "custom"), "density")}
-                    {table("Structure", "E", SCALARS, Object.keys(SCALARS))}
-                    <button type="button" className="btn block" onClick={() => { _resetConsts(); setConstResetKey(z => z + 1); setConstV(z => z + 1); }}>Reset all constants</button>
-                  </div>);
-                })()}
-              </Group>
-            </>)}
-
-            {stage === "stance" && (<>
-              {board && (
-                <Group k="snowboard" title={t("sec.stance", "Stance and inserts")}>
-                  {inputField("Stance width", "stanceWidth", 240, 720)}
-                  {inputField("Setback", "setback", -40, 80)}
-                  <Tip>Stance width is center to center between the two feet's stance points, the crosses on the plan view. Setback moves both toward the tail from the center of the effective edge.</Tip>
-                  <Choice label="Insert pattern" value={ski.insertPattern || "2x4"} options={[["2x4", "2×4"], ["4x4", "4×4"], ["channel", "Channel"], ["none", "None"]]} onChange={v => setSki(s => ({ ...s, insertPattern: v }))} />
-                  <Tip>2×4 is the current standard (40 mm across, 20 mm along). 4×4 is the older one (40 mm both ways). Channel is a centered slot for each foot, as Burton uses. With None, set the layout under Binding mount.</Tip>
-                  {(ski.insertPattern === "2x4" || ski.insertPattern === "4x4" || !ski.insertPattern) && (() => {
-                    // Rows per foot, extra rows toward the tail or nose, and a measured drawing of one foot's pack.
-                    const L = insertRowLayout(ski), ins = computeInserts(ski);
-              const perFoot = L.offsets.length * 2, span = L.offsets[L.offsets.length - 1] - L.offsets[0];
-              // Checks: the two feet's rows mustn't run into each other or past the contact points.
-              const back = ins.holes.filter(h => h.foot === "back").map(h => h.y), front = ins.holes.filter(h => h.foot === "front").map(h => h.y);
-              const overlap = back.length && front.length && Math.max(...back) >= Math.min(...front) - L.pitch / 2;
-              const tailC = ski.tailLength, tipC = ski.length - ski.tipLength;
-              const past = ins.holes.some(h => h.y < tailC || h.y > tipC);
-              // Drawing: one pack, nose at the top. Scale fits the tallest pack in the box.
-              const W = 300, sc = Math.min(2.2, 190 / Math.max(1, span)), H = 70 + span * sc, cx = 132;
-              const yOf = dy => H - 24 - (dy - L.offsets[0]) * sc, xL = cx - 20 * sc, xR = cx + 20 * sc;
-              const ink = C.labelDim, mono = FONT;
-              const dimV = (x, y1, y2, txt, side) => (<g>
-                <line x1={x} y1={y1} x2={x} y2={y2} stroke={ink} strokeWidth="0.8" />
-                <line x1={x - 3} y1={y1} x2={x + 3} y2={y1} stroke={ink} strokeWidth="0.8" /><line x1={x - 3} y1={y2} x2={x + 3} y2={y2} stroke={ink} strokeWidth="0.8" />
-                <text x={x + (side > 0 ? 6 : -6)} y={(y1 + y2) / 2 + 3} textAnchor={side > 0 ? "start" : "end"} fontSize="9.5" fill={C.label} fontFamily={mono}>{txt}</text>
-              </g>);
-              const y0 = yOf(L.offsets[0]), y1 = yOf(L.offsets[1] != null ? L.offsets[1] : L.offsets[0]), yS = yOf(0);
-              return (<div style={{ marginBottom: 8, paddingTop: 8, borderTop: `1px solid ${C.panelBorder}` }}>
-                <div className="grid3">
-<label>Rows<NumberInput value={L.rows} step={1} min={L.min} onCommit={v => { if (v >= L.min) setSki(sk => ({ ...sk, insertRows: Math.round(v) })); }} /></label>
-                  <label>More at tail<NumberInput value={L.extraTail} step={1} min={0} onCommit={v => { if (v >= 0) setSki(sk => ({ ...sk, insertExtraTail: Math.round(v) })); }} /></label>
-                  <label>More at nose<NumberInput value={L.extraNose} step={1} min={0} onCommit={v => { if (v >= 0) setSki(sk => ({ ...sk, insertExtraNose: Math.round(v) })); }} /></label>
-                </div>
-                <p className="note"><b>{perFoot}</b> inserts for each foot, {perFoot * 2} in all.</p>
-                  <Tip>Rows are centered on each foot's stance point; the fewest is {L.min}, one 40 mm square of four holes. Add rows toward the tail to set the stance back for powder. Both feet get the same rows.</Tip>
-                <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", display: "block", marginTop: 6 }} role="img" aria-label="One foot's insert pack with center-to-center dimensions">
-                  <text x={cx} y={10} textAnchor="middle" fontSize="9" fill={ink} fontFamily={mono}>Nose</text>
-                  <text x={cx} y={H - 4} textAnchor="middle" fontSize="9" fill={ink} fontFamily={mono}>Tail</text>
-                  {/* stance point */}
-                  <line x1={xL - 10} y1={yS} x2={xR + 10} y2={yS} stroke={C.heading} strokeWidth="0.9" strokeDasharray="3 2" />
-                  <line x1={4} y1={7} x2={22} y2={7} stroke={C.heading} strokeWidth="0.9" strokeDasharray="3 2" />
-                  <text x={26} y={10} fontSize="9" fill={C.heading} fontFamily={mono}>stance point</text>
-                  {L.offsets.map((dy, i) => [xL, xR].map((x, k) => <circle key={i + "-" + k} cx={x} cy={yOf(dy)} r={Math.max(2.5, 3.2 * sc)} fill={`rgba(${C.accentRGB},0.14)`} stroke={C.control} strokeWidth="1.2" />))}
-                  {/* across: column centers */}
-                  {(() => { const yt = yOf(L.offsets[L.offsets.length - 1]) - 14; return (<g><line x1={xL} y1={yt} x2={xR} y2={yt} stroke={ink} strokeWidth="0.8" />
-                    <line x1={xL} y1={yt - 4} x2={xL} y2={yt + 4} stroke={ink} strokeWidth="0.8" /><line x1={xR} y1={yt - 4} x2={xR} y2={yt + 4} stroke={ink} strokeWidth="0.8" />
-                    <text x={cx} y={yt - 5} textAnchor="middle" fontSize="9.5" fill={C.label} fontFamily={mono}>40 c-c</text></g>); })()}
-                  {L.offsets.length > 1 && dimV(xR + 14, y1, y0, `${L.pitch} c-c`, 1)}
-                  {L.offsets.length > 2 && dimV(xR + 64, yOf(L.offsets[L.offsets.length - 1]), y0, `${span} c-c`, 1)}
-                  {(L.extraTail || L.extraNose) ? <>
-                    {L.extraTail ? dimV(xL - 14, yS, y0, `${-L.offsets[0]} c-c`, -1) : null}
-                    {L.extraNose ? dimV(xL - 14, yOf(L.offsets[L.offsets.length - 1]), yS, `${L.offsets[L.offsets.length - 1]} c-c`, -1) : null}
-                  </> : null}
-                </svg>
-                <Tip>The drawing shows one foot. Sizes are in mm, center to center of the holes.</Tip>
-                {overlap && <p className="note warn">The two feet's rows run into each other. Use fewer rows or a wider stance.</p>}
-                {past && <p className="note warn">Some inserts sit past a contact point, out toward the {ins.holes.some(h => h.y < tailC) ? "tail" : "tip"}. Check that's where you want them.</p>}
-              </div>);
-                  })()}
-                </Group>
-              )}
-              <Group k="bindingMount" title="Binding mount">
-                {(() => {
-                  const m = getMount(ski);
-                  const setM = patch => setSki(s => ({ ...s, mount: { ...getMount(s), ...patch } }));
-                  const mf = (label, key, min, max, unit) => <Row label={label}><span className="len"><input type="number" value={m[key]} min={min} max={max} onChange={e => { const v = parseFloat(e.target.value); if (isFinite(v)) setM({ [key]: Math.max(min, Math.min(max, Math.round(v))) }); }} /><span className="unit">{unit}</span></span></Row>;
-                  return (<>
-                    <Switch label="Show the binding mount" checked={m.on} onChange={v => setM({ on: v })} />
-                    {m.on && (<>
-                      <Choice label="Type" value={m.style} options={[["single", "Single (ski)", "One boot, facing forward"], ["inline", "In line", "Both boots in line, as on a skwal"], ["dual", "Side by side", "Both boots side by side, as on a monoski"]]} onChange={v => setM({ style: v })} />
-                      {mf("Boot center from the tail", "centerMm", 40, Math.max(60, ski.length - 40), "mm")}
-                      {m.style !== "single" && mf(m.style === "dual" ? "Between the boots" : "Front to back gap", "gapMm", 40, 600, "mm")}
-                      {mf("Binding angle", "angleDeg", 0, 90, "°")}
-                      {mf("Hole pattern width", "patW", 10, 120, "mm")}
-                      {mf("Hole pattern length", "patL", 20, 300, "mm")}
-                      <Switch label="Molded-in inserts" checked={m.inserts} onChange={v => setM({ inserts: v })} />
-                    </>)}
-                    <Tip>The boot center and hole pattern show on the plan view and export on the MOUNT layer, and the flex rating is read at this spot. In line is for a skwal, side by side for a monoski.</Tip>
-                    <Tip>Leave molded-in inserts off if you drill the binding straight into the {board ? "board" : "ski"}, which is usual for skis, skwals and monoskis.</Tip>
-                  </>);
-                })()}
-              </Group>
-            </>)}
-
-            {stage === "flex" && (<>
-              <Group k="flex" title={t("sec.flex", "Flex")} accent={<b>{rating.label}</b>}>
-                <div className="facts">
-                  {stat("Underfoot", `${Math.round(flex.underfootK)} N/mm`)}
-                  {stat("Stiffest point", `${Math.round(flex.peakK)} N/mm`)}
-                  {stat("Three-point bend", `${flex.k3pt.toFixed(2)} N/mm`)}
-                  {stat("Bending stiffness (EI), highest", `${(flex.peakEI / 1e6).toFixed(0)} N\u00B7m\u00B2`)}
-                </div>
-                <div className="facts">
-                  {stat("Torsion", torsionRating(flex.torsK).label)}
-                  {stat("Torsional stiffness (GJ), relative", `${Math.round(flex.underfootGJ / 1e6)} N\u00B7m\u00B2`)}
-                </div>
-                {flex.cal && Math.abs(flex.cal - 1) > 0.001 && <p className="note">Scaled <b>×{flex.cal.toFixed(2)}</b> to match your test bend.</p>}
-                <Tip>These are estimates for comparing one design with another. To change the flex, change the core thickness, the width or the layup. The Flex view shows where it is stiff and where it is soft.</Tip>
-                <Tip>Torsion is how hard the {board ? "board" : "ski"} is to twist. Use it only to compare designs: it hasn't been checked against a measured one yet.</Tip>
-                <details className="more">
-                  <summary>How these numbers are calculated</summary>
-                  <div><b>Bending stiffness (EI).</b> Transformed-section beam theory. At each length station the layup is a stack of layers, each with modulus E, width b, thickness t. The neutral axis is ybar = sum(E·b·t·y) / sum(E·b·t); then EI = sum of E·(b·t³/12 + b·t·d²), with d each layer's distance from ybar (parallel-axis theorem). Width-limited stringers use their real width; base, steel edges, and core span full width.
-              <br /><br /><b>Materials.</b> Fabric and stringer moduli are laminate values (glass biax ~12, triax ~25, carbon biax ~24, triax ~58, UD ~135 GPa). Ply thickness = areal weight / (fiber density × ~0.5 fiber volume fraction). Metal, base, and edge from tables.
-              <br /><br /><b>Core.</b> Density is the volume-weighted mean of the constituents (mass is additive). Modulus uses the Voigt / parallel bound E = sum(fi·Ei), the correct bound for stringers running lengthwise; an entered measured density overrides for weight. Foam moduli are estimates, not density-derived.
-              <br /><br /><b>Calibration.</b> A test bend gives EI = P·L³ / (48·δ) for a center load, or P·L³ / (3·δ) for a cantilever; the modeled EI is scaled to that ratio.
-              <br /><br /><b>Torsion.</b> GJ uses the same transformed-section method with each layer's shear modulus (orientation-aware: ±45 biax stiff, 0° UD weak) and a z\u00B3 weighting. A bonded laminate twists between a solid plate and loose plies, so the absolute value is a "solid section" estimate — trustworthy as a relative comparison until measured data calibrates it. (Importing SoothSki measured datasets is planned, not yet available.)
-              <br /><br /><b>Limits.</b> Bending and torsion are estimates; no core shear, isotropic-ply assumption. A fabric uses one averaged laminate modulus unless you split it (the 0\u00B0 / \u00B145\u00B0 button on the layer) into gram weights from its datasheet; then its stiffness blends the UD and biax moduli by weight. Direction splits vary widely between fabrics, so splitting from the real datasheet matters more than any default. Ratings map the constants to bands. Treat uncalibrated numbers as comparative between designs, not absolute, until a test bend (bending) or measured data (torsion) anchors them.</div>
-                </details>
-              </Group>
-
-              <Group k="calibrate" title="Match a test bend" accent={flex.cal && Math.abs(flex.cal - 1) > 0.001 ? <span className="hint">×{flex.cal.toFixed(2)}</span> : null}>
-                {(() => {
-                  const cal = ski.flexCal || {}, cant = cal.type === "cantilever";
-                  const setCal = patch => setSki(s => ({ ...s, flexCal: { ...(s.flexCal || {}), ...patch } }));
-                  return (<>
-                    <Choice label="How you tested it" value={cant ? "cantilever" : "center"} options={[["center", "Load in the middle"], ["cantilever", "One end clamped"]]} onChange={v => setCal({ type: v })} />
-                    {[["Load", "load", "kg"], ["Span", "span", "mm"], ["Bend measured", "defl", "mm"]].map(([lab, key, unit]) => (
-                      <Row key={key} label={lab}><span className="len"><input type="number" value={cal[key] != null ? cal[key] : ""} min={0} step={key === "span" ? 50 : 1} onChange={e => setCal({ [key]: e.target.value === "" ? undefined : (parseFloat(e.target.value) || 0) })} /><span className="unit">{unit}</span></span></Row>
-                    ))}
-                    <Tip>{cant ? "Clamp one end, hang the load at the free tip and measure how far the tip drops." : "Support both ends the span apart, load the middle and measure how far it drops."} The rating and the curve are then scaled to match your real {board ? "board" : "ski"}.</Tip>
-                  </>);
-                })()}
-              </Group>
-
-              <Group k="designStudy" title={t("sec.designStudy", "Compare designs")} accent={studyVariants.length ? <span className="hint">{studyVariants.length} of 4</span> : null}>
-                <button type="button" className="btn soft block" onClick={captureVariant} disabled={studyVariants.length >= 4}>{studyVariants.length >= 4 ? t("study.captureMax", "4 designs saved (the most)") : t("study.capture", "Save this design to compare")}</button>
-                {studyVariants.map((v, i) => {
-                  const isActive = activeVariant === v.id;
-                  return (
-                    <div key={v.id} className={"card" + (isActive ? " on" : "")}>
-                      <div className="head">
-                        <span style={{ width: 10, height: 10, borderRadius: 5, background: STUDY_COLORS[i % STUDY_COLORS.length], flexShrink: 0 }} />
-                        <span className="t" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i + 1}. {v.name}</span>
-                        <span className="hint" style={{ color: C.labelDim }}>{v.weight ? v.weight.toFixed(2) + " kg" : ""}</span>
-                        <button type="button" className="x" aria-label="Remove this design" onClick={() => { setStudyVariants(vs => vs.filter(x => x.id !== v.id)); if (isActive) setActiveVariant(null); }}>×</button>
-                      </div>
-                      <div className="btns" style={{ marginBottom: 0 }}>
-                        <button type="button" className="btn small" title="Load this design into the editor" onClick={() => loadVariant(v)}>Open</button>
-                        <button type="button" className="btn small" title="Replace this one with the design you're working on" onClick={() => updateVariant(v.id)}>{t("study.update", "Update")}</button>
-                      </div>
-                    </div>
-                  );
-                })}
-                {studyVariants.length >= 1 && <button type="button" className="btn primary block" onClick={() => setStudyOpen(true)}>{studyVariants.length >= 2 ? t("study.openReport", "Open the comparison") : t("study.openReportOne", "Open the design report")}</button>}
-                <Tip>{t("study.desc", "Save up to four versions, then compare their flex, weight and core side by side in one report. Good for a question like Titanal or carbon.")}</Tip>
-                <Tip>{t("study.help", "Open puts a saved version back in the editor. After changing it, press Update to save the change to that version.")}</Tip>
-              </Group>
-            </>)}
-
-            {stage === "art" && (<>
-              <Group k="topsheet" title={t("sec.topsheetArt", "Topsheet")} accent={topsheet.src ? <span className="hint">{topsheet.hidden ? "Hidden" : "On"}</span> : null}>
-                <button type="button" className="btn soft block" onClick={() => setTopsheetOpen(true)}>Open the topsheet designer</button>
-                <input ref={topsheetFileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => handleTopsheetFile(e.target.files && e.target.files[0])} />
-                <button type="button" className="btn block" onClick={() => topsheetFileRef.current && topsheetFileRef.current.click()}>{topsheet.src ? "Replace the image" : "Upload an image"}</button>
-                <Tip>The topsheet designer has colors, gradients, images, text and shapes for the pair. Press Apply to ski in it when you're done, and the design shows on the plan view, in 3D, on the build card and in comparisons.</Tip>
-                <Tip>Or upload one flat image. It is clipped to the outline.</Tip>
-                {topsheet.src && (<>
-                  <p className="note">{topsheet.name || "Topsheet image"}</p>
-                  {artControls(topsheet, setTopsheetField, () => setTopsheet(a => ({ ...a, opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 0 })), clearTopsheet, board ? "Show the art on the board" : "Show the art on the ski")}
-                </>)}
-                {!board && <Switch label={t("view.pair", "Show the pair")} checked={pairView} onChange={setPairView} />}
-                {!board && <Tip>Show the pair to see both skis, mirrored, with the art running across them as a set.</Tip>}
-                <button type="button" className="btn block" onClick={() => setShow3D(true)}>View in 3D</button>
-                <div className="mini">Print template{pairView && !board ? " (pair)" : ""}</div>
-                <div className="btns">
-                  <button type="button" className="btn small" onClick={() => exportTopsheetTemplate("svg")}>SVG</button>
-                  <button type="button" className="btn small" onClick={() => exportTopsheetTemplate("png", 150)}>PNG 150 dpi</button>
-                  <button type="button" className="btn small" onClick={() => exportTopsheetTemplate("png", 300)}>PNG 300 dpi</button>
-                </div>
-                {topsheet.src && <button type="button" className="btn small block" onClick={exportTopsheetPNG}>Picture of the finished {board ? "board" : "ski"} (PNG)</button>}
-                <Tip>The print template is full size, with the cut line, bleed, crop marks and your art. A print is only as sharp as its image. For a design made in the topsheet designer, use Export there with “Include cut lines” on: what is passed along here is a small preview.</Tip>
-              </Group>
-
-              <Group k="baseArt" title="Base" accent={baseArt.src ? <span className="hint">{baseArt.hidden ? "Hidden" : "On"}</span> : null}>
-                {(() => {
-                  const isPair = pairView && !board;
-                  const loadBase = file => {
-                    if (!file) return;
-                    if (!/^image\//.test(file.type)) { alert("Please choose an image file (PNG, JPG, WEBP, or SVG)."); return; }
-                    if (file.size > 12 * 1024 * 1024) { alert("Image is larger than 12 MB \u2014 please use a smaller file."); return; }
-                    const r = new FileReader(); r.onload = () => setBaseArt(a => ({ ...a, src: r.result, name: file.name, hidden: false })); r.readAsDataURL(file);
-                  };
-                  // Preview: the base print template itself (cut line, bleed and art), drawn small.
-                  let preview = null;
-                  if (baseArt.src) { try { preview = "data:image/svg+xml;utf8," + encodeURIComponent(buildTopsheetTemplateSVG(ski, baseArt, baseArtDims, 8, isPair, { outline: baseCutOutline(ski), fromBelow: true, mirror: false, title: "Base" })); } catch (e) { preview = null; } }
-                  return (<>
-                    <input ref={baseFileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { loadBase(e.target.files && e.target.files[0]); e.target.value = ""; }} />
-                    <button type="button" className="btn block" onClick={() => baseFileRef.current && baseFileRef.current.click()}>{baseArt.src ? "Replace the image" : "Upload an image"}</button>
-                    <Tip>Art for a sublimated or printed base. It is laid out as you see the base from underneath, with the tail at the left, and fills the shape the base is cut to{ski.edgeInset > 0 || ski.edgeInset === undefined ? ", inside the steel edges" : ""}. Turn the {board ? "board" : "ski"} over in the 3D view to see it.</Tip>
-                    {baseArt.src && (<>
-                      <p className="note">{baseArt.name || "Base image"}</p>
-                      {preview && <img src={preview} alt="Base art on the base shape, seen from underneath" style={{ width: "100%", height: "auto", display: "block", background: "#fff", borderRadius: 7, margin: "4px 0 8px" }} />}
-                      {artControls(baseArt, setBaseArtField, () => setBaseArt(a => ({ ...a, opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 0 })), () => setBaseArt(BASE_ART_BLANK), "Show the art on the base")}
-                      <div className="mini">Print template{isPair ? " (pair)" : ""}</div>
-                      <Seg wide label="Print direction" value={!!baseArt.mirror} options={[[false, "Seen from underneath"], [true, "Mirrored"]]} onChange={v => setBaseArtField("mirror", v)} />
-                      <div className="btns">
-                        <button type="button" className="btn small" onClick={() => exportTopsheetTemplate("svg", 150, "base")}>SVG</button>
-                        <button type="button" className="btn small" onClick={() => exportTopsheetTemplate("png", 150, "base")}>PNG 150 dpi</button>
-                        <button type="button" className="btn small" onClick={() => exportTopsheetTemplate("png", 300, "base")}>PNG 300 dpi</button>
-                      </div>
-                      <Tip>In the print template the solid line is the base cut and the dashed line is 8 mm of bleed. A print that goes on face down, as transfer paper does, usually needs Mirrored. Check with your printer.</Tip>
-                    </>)}
-                  </>);
-                })()}
-              </Group>
-            </>)}
-
-            {stage === "export" && (<>
-              <Group k="printExport" title={t("sec.print", "Print at full size")}>
-                {[["Outline, contacts and centerline", null], ["Core outline", "core"], ["Side profile strip (core thickness)", "profile"], ["Rocker and mold strip", "rocker"], ["Alignment marks and edge ticks", "align"]].map(([lab, key]) => (
-                  <Switch key={lab} label={lab} checked={key ? printOpts[key] !== false : true} disabled={!key} onChange={v => setPrintOpts(o => ({ ...o, [key]: v }))} />
-                ))}
-                {printOpts.align !== false && ski.alignMarks && alignShift}
-                {printOpts.align !== false && !ski.alignMarks && <p className="note">To print the alignment holes, turn them on under Cut files.</p>}
-                <div className="btns">
-                  {[["Print A4", "a4"], ["Print Letter", "letter"]].map(([lab, pp]) => <button key={pp} type="button" className="btn" onClick={() => printTiledPlan(ski, pp, printOpts)}>{lab}</button>)}
-                </div>
-                <Tip>The full-size plan on ordinary pages. Print at actual size, measure the 100 mm square to check the scale, tape the sheets together, and cut a template by hand.</Tip>
-              </Group>
-
-              <Group k="cncExport" title={t("sec.cnc", "Cut files")}>
-                <Choice label="Direction on the page" value={skiOrientation(ski)} options={[["vertical", "Up the page"], ["horizontal", "Across the page"]]} onChange={v => setSki(s => ({ ...s, exportOrientation: v }))} />
-                <Switch label="Alignment holes" checked={ski.alignMarks} onChange={v => setSki(s => ({ ...s, alignMarks: v }))} />
-                {ski.alignMarks && (<>
-                  <Row label="Dowel diameter"><span className="len"><input type="number" min={2} max={20} step={0.5} value={ski.alignDowelDia != null ? ski.alignDowelDia : 12.7}
-                    onChange={e => { const v = parseFloat(e.target.value); if (isFinite(v)) setSki(s => ({ ...s, alignDowelDia: Math.max(2, Math.min(20, v)) })); }} /><span className="unit">mm</span></span></Row>
-                  {alignShift}
-                </>)}
-                <Tip>Alignment holes are two holes on the centerline, midway between the waist and each contact. They show on the plan view and export on the ALIGN layer. Glue matching dowels to the base so the core drops on true. To drill them on a CNC, use the CAM workspace.</Tip>
                 {[
-                  ["Base", [["DXF", exportPlanDXF], ["SVG", exportPlanSVG]]],
-                  ["Core outline", [["DXF", exportCorePlanDXF], ["SVG", exportCorePlanSVG]]],
-                  ["Core side (thickness taper)", [["DXF", exportCoreSideDXF], ["SVG", exportCoreSideSVG]]],
-                  ["Base profile (camber and rocker)", [["DXF", exportRockerDXF], ["SVG", exportRockerSVG]]],
-                  ["All views together", [["DXF", exportCombinedDXF], ["SVG", exportCombinedSVG]]],
-                ].map(([lab, files]) => (
-                  <div key={lab} className="row"><span className="lb">{lab}</span><span className="ctl">{files.map(([f, fn]) => <button key={f} type="button" className="btn small" aria-label={lab + " " + f} onClick={() => exportWithFeedbackPrompt(fn)}>{f}</button>)}</span></div>
+                  { key: "opacity", label: "Opacity", min: 0.1, max: 1, step: 0.05, fmt: v => `${Math.round(v * 100)}%` },
+                  { key: "scale", label: "Scale", min: 0.2, max: 3, step: 0.02, fmt: v => `${v.toFixed(2)}\u00D7` },
+                  { key: "offsetX", label: "Shift \u2194", min: -0.5, max: 0.5, step: 0.01, fmt: v => `${Math.round(v * 100)}%` },
+                  { key: "offsetY", label: "Shift \u2195", min: -0.5, max: 0.5, step: 0.01, fmt: v => `${Math.round(v * 100)}%` },
+                  { key: "rotation", label: "Rotate", min: -180, max: 180, step: 1, fmt: v => `${Math.round(v)}\u00B0` },
+                ].map(sl => (
+                  <div key={sl.key} style={{ marginBottom: 8 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
+                      <span style={{ color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>{sl.label}</span>
+                      <span style={{ color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}>{sl.fmt(baseArt[sl.key])}</span>
+                    </div>
+                    <input type="range" min={sl.min} max={sl.max} step={sl.step} value={baseArt[sl.key]} onChange={e => setBaseArtField(sl.key, parseFloat(e.target.value))} style={{ width: "100%", accentColor: C.heading, cursor: "pointer" }} />
+                  </div>
                 ))}
-                <div className="row"><span className="lb">Core in 3D</span><span className="ctl">
-                  <button type="button" className="btn small" onClick={() => exportWithFeedbackPrompt(exportCoreSTL)}>STL</button>
-                  <button type="button" className="btn small" onClick={doStepExport} disabled={stepBusy}>{stepBusy ? "Building\u2026" : "STEP"}</button>
-                </span></div>
-                <Tip>Base is the outline with the edge offset. Core outline is narrowed by the core inset, with the contacts and waist marked. All views together lines up the base, core and side profile so you can loft them in CAD.</Tip>
-                <Tip>For the core in 3D, STEP is a smooth solid you can edit in Fusion or SolidWorks, and STL is a mesh. Both include the inset, the taper and any V-cuts. Import them in millimeters. The first STEP file downloads about 5 MB once.</Tip>
-                <div className="mini">Mold rib</div>
-                {[["Rib height", "ribHeight", 100], ["Mold skin", "ribSkin", 0], ["Overhang", "ribOverhang", 50]].map(([lab, key, def]) => (
-                  <Num key={key} label={lab} unit="mm" value={ski[key] != null ? ski[key] : def} min={0} max={key === "ribSkin" ? 30 : 400} step={1} onCommit={v => setSki(s => ({ ...s, [key]: v }))} />
-                ))}
-                <button type="button" className="btn small block" onClick={() => exportWithFeedbackPrompt(exportMoldRibDXF)}>Mold rib DXF</button>
-                <Tip>A mold rib is the camber and rocker line closed into a flat-bottomed shape, to cut and stack across your mold. Mold skin is the thickness of the sheet you lay over the ribs.</Tip>
-              </Group>
-
-              <Group k="cam" title="CNC toolpaths (CAM)">
-                <button type="button" className="btn primary block" onClick={() => setCamOpen(true)}>Open the CAM workspace</button>
-                <Tip>Makes the G-code for your own machine: the core, base, mold, slats and inserts, step by step, with a preview of every cut.</Tip>
-              </Group>
-
-              <Group k="buildCard" title={t("sec.buildCard", "Build card")}>
-                <Row wide label="Your shop or brand"><input type="text" className="full" value={builderBrand.name} onChange={e => setBuilderBrand(b => ({ ...b, name: e.target.value }))} placeholder="Name to print on it" /></Row>
-                <input ref={brandLogoRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => handleBrandLogoFile(e.target.files && e.target.files[0])} />
-                <div className="btns">
-                  <button type="button" className="btn small" onClick={() => brandLogoRef.current && brandLogoRef.current.click()}>{builderBrand.logoSrc ? "Replace logo" : "Upload logo"}</button>
-                  {builderBrand.logoSrc && <button type="button" className="btn small danger" onClick={clearBrandLogo}>Remove logo</button>}
+                <div style={{ color: C.label, fontSize: 10.5, margin: "4px 0", fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Base Print Template{isPair ? " (pair)" : ""}</div>
+                <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
+                  {[[false, "As seen from underneath"], [true, "Mirrored"]].map(([v, l]) => <button key={l} onClick={() => setBaseArtField("mirror", v)} style={{ flex: 1, background: !!baseArt.mirror === v ? C.heading : C.inputBg, color: !!baseArt.mirror === v ? C.bgDeep : C.label, border: `1px solid ${!!baseArt.mirror === v ? C.heading : C.inputBorder}`, borderRadius: 4, padding: "5px 4px", cursor: "pointer", fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>{l}</button>)}
                 </div>
-                {builderBrand.logoSrc && <p className="note">{builderBrand.logoName || "Logo"}</p>}
-                <Switch label="Include the artwork" title={topsheet && topsheet.src ? "" : "Add topsheet art first"} checked={bcArtwork} disabled={!(topsheet && topsheet.src)} onChange={setBcArtwork} />
-                <button type="button" className="btn soft block" onClick={openSpecPreview}>Preview the build card</button>
-                <button type="button" className="btn block" onClick={openBuildPacket}>Open the build packet</button>
-                <div className="row"><span className="lb">Spec sheet</span><span className="ctl">
-                  <button type="button" className="btn small" onClick={() => exportSpecSheet("png")}>PNG</button>
-                  <button type="button" className="btn small" onClick={() => exportSpecSheet("svg")}>SVG</button>
-                </span></div>
-                <Tip>The build card is a one-page sheet for a customer or your bench: dimensions, sidecut, flex, layup and core weight. The build packet adds the layup drawing and a checklist.</Tip>
-                <Tip>A wide logo, about 800 by 200 pixels, reads best. Your name and logo are saved on this device.</Tip>
-              </Group>
+                <div style={{ display: "flex", gap: 6, marginBottom: 4 }}>
+                  <button onClick={() => exportTopsheetTemplate("svg", 150, "base")} style={{ ...secondaryBtn, flex: 1 }}>SVG (vector)</button>
+                  <button onClick={() => exportTopsheetTemplate("png", 150, "base")} style={{ ...secondaryBtn, flex: 1 }}>PNG 150 DPI</button>
+                  <button onClick={() => exportTopsheetTemplate("png", 300, "base")} style={{ ...secondaryBtn, flex: 1 }}>PNG 300 DPI</button>
+                </div>
+                <div style={small}>Solid line: the base cut shape. Dashed: 8 mm bleed. Whether the print should be mirrored depends on how it goes onto the base (printed face down on transfer paper usually needs Mirrored); check with your printer.</div>
+                <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+                  <button onClick={() => setBaseArt(t => ({ ...t, opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 0 }))} style={{ ...secondaryBtn, flex: 1, color: C.label }}>Reset</button>
+                  <button onClick={() => setBaseArt(BASE_ART_BLANK)} style={{ ...secondaryBtn, flex: 1, background: "rgba(232,85,42,0.14)", border: `1px solid ${C.torch}`, color: C.controlHover }}>Remove</button>
+                </div>
+              </>)}
+            </>);
+          })()}
+        </AccordionSection>
 
-              {(() => {
-                const rows = [
+        {groupHeader(SIDEBAR_GROUPS[3])}
+        <AccordionSection isOpen={sectionsOpen.flex} onToggle={() => toggleSection("flex")}
+          title={t("sec.flex", "Flex Analysis")}
+          accent={
+            <span style={{
+              background: rating.color + "30", color: rating.color,
+              border: `1px solid ${rating.color}66`, borderRadius: 3,
+              padding: "2px 8px", fontSize: 10, fontWeight: 700,
+              fontFamily: "'JetBrains Mono', monospace",
+            }}>{rating.label}</span>
+          }
+        >
+          <div style={{ background: rating.color + "20", border: `1px solid ${rating.color}66`, borderRadius: 4, padding: "7px 10px", marginBottom: 8, textAlign: "center" }}>
+            <div style={{ color: rating.color, fontSize: 15, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>{rating.label}</div>
+            <div style={{ color: C.labelDim, fontSize: 10, marginTop: 2 }}>Underfoot flex rating</div>
+          </div>
+          {(() => { const tr = torsionRating(flex.torsK); return (
+            <div style={{ background: tr.color + "18", border: `1px solid ${tr.color}55`, borderRadius: 4, padding: "6px 10px", marginBottom: 8, display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
+              <span style={{ color: tr.color, fontSize: 12, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>Torsion: {tr.label}</span>
+              <span style={{ color: C.labelDim, fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace" }}>{Math.round(flex.underfootGJ / 1e6)} N{"\u00b7"}m{"\u00b2"} rel</span>
+            </div>
+          ); })()}
+          {stat("Underfoot", `${Math.round(flex.underfootK)} N/mm`, C.flexStroke)}
+          {stat("Peak", `${Math.round(flex.peakK)} N/mm`, C.flexStroke)}
+          {stat("3pt Bend", `${flex.k3pt.toFixed(2)} N/mm`, C.flexStroke)}
+          {stat("Peak EI", `${(flex.peakEI / 1e6).toFixed(0)} N\u00B7m\u00B2`, C.eiStroke)}
+          {stat("Torsion GJ", `${(flex.underfootGJ / 1e6).toFixed(0)} N\u00B7m\u00B2 (rel)`, C.eiStroke)}
+          {stat("Dims", `${ski.tipWidth}-${ski.waistWidth}-${ski.tailWidth}`)}
+          {stat("Eff Edge", `${Math.round(derived.effectiveEdge)} mm`)}
+          {stat("Sidecut R", fmtR(derived.sidecutRadius))}
+          {derived.asymmetric && stat("R front / back",
+            `${fmtR(derived.frontRadius)} / ${fmtR(derived.backRadius)}`,
+            C.contactLabel)}
+          {flex.cal && Math.abs(flex.cal - 1) > 0.001 && stat("Calibration", `\u00D7${flex.cal.toFixed(2)} to test bend`, C.heading)}
+          <div style={{ marginTop: 9, paddingTop: 9, borderTop: `1px solid ${C.inputBorder}` }}>
+            <div style={{ color: C.heading, fontSize: 10.5, marginBottom: 5, letterSpacing: 0.5, fontFamily: "'JetBrains Mono', monospace" }}>CALIBRATE TO A TEST BEND (optional)</div>
+            <div style={{ display: "flex", gap: 4, marginBottom: 5 }}>
+              {[["center", "Center load"], ["cantilever", "Cantilever"]].map(([v, l]) => {
+                const on = (ski.flexCal && ski.flexCal.type || "center") === v;
+                return <button key={v} onClick={() => setSki(s => ({ ...s, flexCal: { ...(s.flexCal || {}), type: v } }))} style={{ flex: 1, padding: "5px", fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", background: on ? C.heading : C.inputBg, color: on ? C.bgDeep : C.label, border: `1px solid ${on ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer", fontWeight: on ? 700 : 400 }}>{l}</button>;
+              })}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 5 }}>
+              {[["Load kg", "load"], ["Span mm", "span"], ["Defl mm", "defl"]].map(([lab, key]) => (
+                <div key={key}><div style={{ color: C.labelDim, fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace" }}>{lab}</div><input type="number" value={(ski.flexCal && ski.flexCal[key] != null) ? ski.flexCal[key] : ""} min={0} step={key === "span" ? 50 : 1} onChange={e => setSki(s => ({ ...s, flexCal: { ...(s.flexCal || {}), [key]: e.target.value === "" ? undefined : (parseFloat(e.target.value) || 0) } }))} style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 6px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} /></div>
+              ))}
+            </div>
+            <div style={{ color: C.labelDim, fontSize: 9.5, marginTop: 4, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
+              {(ski.flexCal && ski.flexCal.type) === "cantilever" ? "Clamp one end, hang the load at the free tip, measure the tip drop. EI = PL\u00B3 / 3\u03B4." : "Support both ends span apart, load the middle, measure the center drop. EI = PL\u00B3 / 48\u03B4."} We solve for the measured EI and scale the modeled EI to match, so the rating and curve follow your real bend.
+            </div>
+          </div>
+          <details style={{ marginTop: 9 }}>
+            <summary style={{ cursor: "pointer", color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>How these numbers are calculated</summary>
+            <div style={{ color: C.labelDim, fontSize: 10, lineHeight: 1.55, marginTop: 6, fontFamily: "'JetBrains Mono', monospace" }}>
+              <b style={{ color: C.label }}>Bending stiffness (EI).</b> Transformed-section beam theory. At each length station the layup is a stack of layers, each with modulus E, width b, thickness t. The neutral axis is ybar = sum(E·b·t·y) / sum(E·b·t); then EI = sum of E·(b·t³/12 + b·t·d²), with d each layer's distance from ybar (parallel-axis theorem). Width-limited stringers use their real width; base, steel edges, and core span full width.
+              <br /><br /><b style={{ color: C.label }}>Materials.</b> Fabric and stringer moduli are laminate values (glass biax ~12, triax ~25, carbon biax ~24, triax ~58, UD ~135 GPa). Ply thickness = areal weight / (fiber density × ~0.5 fiber volume fraction). Metal, base, and edge from tables.
+              <br /><br /><b style={{ color: C.label }}>Core.</b> Density is the volume-weighted mean of the constituents (mass is additive). Modulus uses the Voigt / parallel bound E = sum(fi·Ei), the correct bound for stringers running lengthwise; an entered measured density overrides for weight. Foam moduli are estimates, not density-derived.
+              <br /><br /><b style={{ color: C.label }}>Calibration.</b> A test bend gives EI = P·L³ / (48·δ) for a center load, or P·L³ / (3·δ) for a cantilever; the modeled EI is scaled to that ratio.
+              <br /><br /><b style={{ color: C.label }}>Torsion.</b> GJ uses the same transformed-section method with each layer's shear modulus (orientation-aware: ±45 biax stiff, 0° UD weak) and a z\u00B3 weighting. A bonded laminate twists between a solid plate and loose plies, so the absolute value is a "solid section" estimate — trustworthy as a relative comparison until measured data calibrates it. (Importing SoothSki measured datasets is planned, not yet available.)
+              <br /><br /><b style={{ color: C.label }}>Limits.</b> Bending and torsion are estimates; no core shear, isotropic-ply assumption. A fabric uses one averaged laminate modulus unless you split it (the 0\u00B0 / \u00B145\u00B0 button on the layer) into gram weights from its datasheet; then its stiffness blends the UD and biax moduli by weight. Direction splits vary widely between fabrics, so splitting from the real datasheet matters more than any default. Ratings map the constants to bands. Treat uncalibrated numbers as comparative between designs, not absolute, until a test bend (bending) or measured data (torsion) anchors them.
+            </div>
+          </details>
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.materials} onToggle={() => toggleSection("materials")}
+          title={t("sec.bom", "Bill of Materials")}
+          accent={<span style={{ color: C.heading, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
+            ${(() => {
+              const qv = { wood: bom.coreVolL, glass: bom.glassM2, metal: bom.metalM2, carbon: bom.carbonM2, edge: bom.edgeLenM, base: bom.baseM2, topsheet: bom.topsheetM2, epoxy: bom.epoxyKg, insert: bom.inserts };
+              return Math.round(Object.keys(qv).reduce((s, k) => s + qv[k] * (bomPrices[k] || 0), 0));
+            })()}
+          </span>}>
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+            Estimated from geometry + layup. Prices are editable (USD) and saved on this device. A rough guide, not a quote.
+          </div>
+          {(() => {
+            const rows = [
               { key: "wood", label: "Wood core", qty: bom.coreVolL, disp: `${bom.coreVolL.toFixed(2)} L`, unit: "$/L" },
-              { key: "glass", label: `Fabric, ${bom.glassLayers} each side`, qty: bom.glassM2, disp: `${bom.glassM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
+              { key: "glass", label: `Fabric (${bom.glassLayers}/side)`, qty: bom.glassM2, disp: `${bom.glassM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
               ...(bom.metalM2 > 0 ? [{ key: "metal", label: "Metal laminate", qty: bom.metalM2, disp: `${bom.metalM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" }] : []),
-              ...(bom.carbonM2 > 0 ? [{ key: "carbon", label: `Stringers, ${bom.carbonLayers} each side`, qty: bom.carbonM2, disp: `${bom.carbonM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" }] : []),
-              { key: "edge", label: "Steel edge", qty: bom.edgeLenM, disp: `${bom.edgeLenM.toFixed(2)} m`, unit: "$/m" },
+              ...(bom.carbonM2 > 0 ? [{ key: "carbon", label: `UD stringer (${bom.carbonLayers}/side)`, qty: bom.carbonM2, disp: `${bom.carbonM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" }] : []),
+              { key: "edge", label: `Steel edge (${bom.edgeWrap})`, qty: bom.edgeLenM, disp: `${bom.edgeLenM.toFixed(2)} m`, unit: "$/m" },
               { key: "base", label: "Base (P-tex)", qty: bom.baseM2, disp: `${bom.baseM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
               { key: "topsheet", label: "Topsheet", qty: bom.topsheetM2, disp: `${bom.topsheetM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
-              { key: "epoxy", label: "Epoxy", qty: bom.epoxyKg, disp: `${bom.epoxyKg.toFixed(2)} kg`, unit: "$/kg" },
+              { key: "epoxy", label: "Epoxy (wet-out)", qty: bom.epoxyKg, disp: `${bom.epoxyKg.toFixed(2)} kg`, unit: "$/kg" },
               ...(bom.inserts > 0 ? [{ key: "insert", label: "Inserts", qty: bom.inserts, disp: `${bom.inserts} ea`, unit: "$/ea" }] : []),
             ];
             const total = rows.reduce((s, r) => s + r.qty * (bomPrices[r.key] || 0), 0);
-                return (
-                  <Group k="materials" title={t("sec.bom", "Materials and cost")} accent={<b>${total.toFixed(0)}</b>}>
-                    {rows.map(r => (
-                      <div key={r.key} className="row">
-                        <span className="lb">{r.label}<span style={{ display: "block", color: C.labelDim, fontSize: 12 }}>{r.disp}</span></span>
-                        <span className="ctl"><span className="len priced"><input type="number" aria-label={r.label + " price"} value={bomPrices[r.key]} min={0} step={0.5} onChange={e => setBomPrices(p => ({ ...p, [r.key]: parseFloat(e.target.value) || 0 }))} style={{ paddingRight: 40 }} /><span className="unit">{r.unit}</span></span><span style={{ width: 40, textAlign: "right" }}>${(r.qty * (bomPrices[r.key] || 0)).toFixed(0)}</span></span>
-                      </div>
-                    ))}
-                    <div className="row"><b>Estimated total</b><b>${total.toFixed(0)}</b></div>
-                    <div className="facts">
-                      {stat("Core weight", `~${bom.coreMassKg.toFixed(2)} kg`)}
-                      {stat("Core blank", `${bom.blank.L} × ${bom.blank.W} × ${bom.blank.T} mm`)}
-                      {stat("Area from above", `${(bom.areaM2 * 1e4).toFixed(0)} cm²`)}
-                      {bom.insertMassKg > 0 && stat("Inserts", `~${bom.insertMassKg.toFixed(2)} kg`)}
-                      {bom.sidewallMassKg > 0 && stat("Sidewalls", `~${bom.sidewallMassKg.toFixed(2)} kg`)}
+            const cellL = { color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" };
+            const cellD = { color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" };
+            return (
+              <>
+                {rows.map(r => (
+                  <div key={r.key} style={{ display: "grid", gridTemplateColumns: "1.25fr 0.8fr 52px 0.7fr", gap: 6, alignItems: "center", marginBottom: 5 }}>
+                    <div>
+                      <div style={cellL}>{r.label}</div>
+                      <div style={cellD}>{r.disp}</div>
                     </div>
-                    <Tip>Amounts come from your shape and layup. Type your own prices in US dollars; they are saved on this device. This is a rough guide, not a quote.</Tip>
-                  </Group>
-                );
-              })()}
-            </>)}
-
-            </GroupState.Provider>
-          </div>
-          <div className="steps">
-            {prevStage ? <button type="button" className="btn" onClick={() => setStage(prevStage.id)}>Back</button> : <span />}
-            {nextStage && <button type="button" className="btn soft" onClick={() => setStage(nextStage.id)}>Next: {stageName(nextStage, board)}</button>}
-          </div>
-        </aside>
-        {/* Drag handle to resize the settings (desktop). Width persists across sessions. */}
-        {!isCompact && <div className="resize" onMouseDown={startResize} title="Drag to resize" />}
-
-        <div className="stage">
-          <div className="views" ref={areaRef}>
-            {area.w > 0 && drawViews.map((v, i) => (
-              <section key={v} className="view" aria-label={viewTitle[v]}>
-                <div className="vh">
-                  {isCompact && i === 0
-                    ? <select value={drawViews[0]} aria-label="View" onChange={e => setPickedViews([e.target.value])}>{SKI_VIEWS.map(k => <option key={k} value={k}>{viewTitle[k]}</option>)}</select>
-                    : <span>{viewTitle[v]}</span>}
-                  <span className="fill" />
-                  <span className="tools" ref={v === "plan" ? setPlanTools : undefined} />
-                  {isCompact && i === 0 && (
-                    <button type="button" className="btn" onClick={() => setBigDrawing(b => !b)}>{bigDrawing ? "Settings" : "Full screen"}</button>
-                  )}
+                    <div style={{ ...cellD, textAlign: "right" }}>{r.unit}</div>
+                    <input type="number" value={bomPrices[r.key]} min={0} step={0.5}
+                      onChange={e => setBomPrices(p => ({ ...p, [r.key]: parseFloat(e.target.value) || 0 }))}
+                      style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 4px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box", textAlign: "center" }} />
+                    <div style={{ ...cellL, textAlign: "right" }}>${(r.qty * (bomPrices[r.key] || 0)).toFixed(0)}</div>
+                  </div>
+                ))}
+                <div style={{ borderTop: `1px solid ${C.inputBorder}`, marginTop: 8, paddingTop: 8, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ color: C.heading, fontSize: 13, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>EST. TOTAL</span>
+                  <span style={{ color: C.heading, fontSize: 16, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>${total.toFixed(0)}</span>
                 </div>
-                {viewBody[v](viewH[v])}
-              </section>
+                <div style={{ display: "flex", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
+                  {stat("Core mass", `~${bom.coreMassKg.toFixed(2)} kg`, C.heading)}
+                  {stat("Core blank", `${bom.blank.L}\u00D7${bom.blank.W}\u00D7${bom.blank.T} mm`)}
+                  {stat("Planform", `${(bom.areaM2 * 1e4).toFixed(0)} cm\u00B2`)}
+                  {bom.insertMassKg > 0 && stat("Inserts", `~${bom.insertMassKg.toFixed(2)} kg`, C.heading)}
+                  {bom.sidewallMassKg > 0 && stat("Sidewalls", `~${bom.sidewallMassKg.toFixed(2)} kg`, C.heading)}
+                </div>
+              </>
+            );
+          })()}
+        </AccordionSection>
+
+        {groupHeader(SIDEBAR_GROUPS[4])}
+        <AccordionSection isOpen={sectionsOpen.printExport !== false} onToggle={() => toggleSection("printExport")} title={t("sec.print", "Print / Templates")}>
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
+            Full-size plan tiled across A4 or Letter pages. Print at actual size, tape the sheets together, and cut a jig or template by hand. A 100 mm scale-check square confirms the print scale.
+          </div>
+          <div style={{ color: C.label, fontSize: 11, marginBottom: 4, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Include on the printout</div>
+          {[["Outline + contacts + centerline", null], ["Core outline", "core"], ["Side profile strip (core thickness)", "profile"], ["Rocker / mold strip", "rocker"], ["Alignment marks + edge ticks", "align"]].map(([lab, key]) => (
+            <label key={lab} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3, cursor: key ? "pointer" : "default", color: key ? C.label : C.labelDim, fontSize: 11 }}>
+              <input type="checkbox" checked={key ? printOpts[key] !== false : true} disabled={!key} onChange={key ? (e => setPrintOpts(o => ({ ...o, [key]: e.target.checked }))) : undefined} />
+              {lab}{!key && " (always)"}
+            </label>
+          ))}
+          {printOpts.align !== false && ski.alignMarks && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "6px 0 2px 22px" }}>
+              <span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>Holes fore/aft (mm)</span>
+              <input type="number" step={5} value={ski.alignOffset || 0}
+                onChange={e => { const v = parseFloat(e.target.value); if (isFinite(v)) setSki(s => ({ ...s, alignOffset: Math.round(v) })); }}
+                style={{ width: 60, padding: "4px 6px", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }} />
+              <span style={{ color: C.labelDim, fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace" }}>+ toward tip</span>
+            </div>
+          )}
+          {printOpts.align !== false && !ski.alignMarks && <div style={{ color: C.labelDim, fontSize: 9.5, margin: "2px 0 4px 22px", fontStyle: "italic", fontFamily: "'JetBrains Mono', monospace" }}>Turn on alignment in CNC Export or the CAM workspace to place the holes.</div>}
+          <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+            {[["Print A4", "a4"], ["Print Letter", "letter"]].map(([lab, pp]) => (
+              <button key={pp} onClick={() => printTiledPlan(ski, pp, printOpts)} style={{ ...secondaryBtn, flex: 1 }}>{lab}</button>
             ))}
-            {notice && (
-              <div className={"toast" + (notice.type === "error" ? " error" : "")} role="status">{notice.text}
-                {notice === shareMsg && notice.type === "warn" && shareCopyUrl && <input readOnly value={shareCopyUrl} aria-label="Share link" onFocus={e => e.target.select()} />}
-              </div>
+          </div>
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.cncExport} onToggle={() => toggleSection("cncExport")} title={t("sec.cnc", "CNC Export")}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 9, cursor: "pointer", color: C.label, fontSize: 11.5 }}>
+            <input type="checkbox" checked={!!ski.alignMarks} onChange={e => setSki(s => ({ ...s, alignMarks: e.target.checked }))} />
+            Alignment marks (ALIGN layer)
+          </label>
+          {ski.alignMarks && <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: -2, marginBottom: 7, flexWrap: "wrap" }}>
+            <span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>Dowel dia (mm)</span>
+            <input type="number" min={2} max={20} step={0.5} value={ski.alignDowelDia != null ? ski.alignDowelDia : 12.7}
+              onChange={e => { const v = parseFloat(e.target.value); if (isFinite(v)) setSki(s => ({ ...s, alignDowelDia: Math.max(2, Math.min(20, v)) })); }}
+              style={{ width: 64, padding: "4px 6px", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }} />
+            <span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>fore/aft</span>
+            <input type="number" step={5} value={ski.alignOffset || 0}
+              onChange={e => { const v = parseFloat(e.target.value); if (isFinite(v)) setSki(s => ({ ...s, alignOffset: Math.round(v) })); }}
+              style={{ width: 56, padding: "4px 6px", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }} />
+            <span style={{ color: C.labelDim, fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace" }}>mm (+ tip)</span>
+          </div>}
+          {ski.alignMarks && <div style={{ color: C.labelDim, fontSize: 10, marginTop: -4, marginBottom: 9, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>Two holes on the centerline, at the midpoints between waist and each contact — shown in the plan view and on the DXF/SVG (ALIGN layer) at the dowel diameter. To drill them on the CNC, use the Core Profile op in the CAM workspace (tool # and bit set there). Glue matching dowels to the base so the core drops on true.</div>}
+          <div style={{ marginBottom: 9 }}>
+            <div style={{ color: C.label, fontSize: 11, marginBottom: 4, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Export Orientation</div>
+            <div style={{ display: "flex", gap: 4 }}>
+              {[
+                { val: "vertical", label: "Vertical" },
+                { val: "horizontal", label: "Horizontal" },
+              ].map(opt => {
+                const on = skiOrientation(ski) === opt.val;
+                return (
+                  <button key={opt.val}
+                    onClick={() => setSki(s => ({ ...s, exportOrientation: opt.val }))}
+                    style={{
+                      flex: 1, padding: "6px 4px", fontSize: 10, fontFamily: "'JetBrains Mono', monospace",
+                      background: on ? C.heading : C.inputBg, color: on ? C.bgDeep : C.label,
+                      border: `1px solid ${on ? C.heading : C.inputBorder}`, borderRadius: 3,
+                      cursor: "pointer", fontWeight: on ? 700 : 400, letterSpacing: 0.3,
+                    }}>{opt.label}</button>
+                );
+              })}
+            </div>
+            <div style={{ color: C.value, fontSize: 12, lineHeight: 1.5, marginTop: 6 }}>
+              {skiOrientation(ski) === "vertical"
+                ? "All exports run length up the page (portrait). Labels stay horizontal."
+                : "All exports run length across the page (landscape). Labels stay horizontal."}
+            </div>
+          </div>
+          <div style={{ color: C.value, fontSize: 12, lineHeight: 1.5, marginBottom: 12, marginTop: 8 }}>
+            <b style={{color: C.heading}}>Edge inset:</b> P-Tex base cut offset (leaves room for metal edges).<br/>
+            <b style={{color: C.heading}}>Core inset:</b> width reduction per side for sidewall material on core blank.
+          </div>
+          <div style={{ color: C.label, fontSize: 11, marginBottom: 5, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Base — ski outline + edge offset</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 10 }}>
+            <button onClick={() => exportWithFeedbackPrompt(exportPlanDXF)} style={expBtn}>Base DXF</button>
+            <button onClick={() => exportWithFeedbackPrompt(exportPlanSVG)} style={expBtn}>Base SVG</button>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 5 }}>
+            <span style={{ color: C.label, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Core — outline + 3D solid</span>
+            <InfoBubble C={C} width={260}>
+              <b style={{ color: C.heading }}>DXF / SVG</b> are the core-inset top outline with contact marks. <b style={{ color: C.heading }}>STL</b> is a flat-bottomed 3D mesh whose top follows the core-side taper &mdash; it includes the core inset and any tip/tail V-cuts. <b style={{ color: C.heading }}>STEP</b> is the same core as an exact, smooth B-rep solid (not a mesh) &mdash; inset, taper and V-cuts included &mdash; and opens as an editable solid body in Fusion, SolidWorks, etc. for CAM or editing. The first STEP export downloads a CAD kernel (~5&nbsp;MB) once. Import into CAM as millimeters to rough &amp; finish the core, no CAD modeling needed.
+            </InfoBubble>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginBottom: 6 }}>
+            <button onClick={() => exportWithFeedbackPrompt(exportCorePlanDXF)} style={expBtn}>DXF</button>
+            <button onClick={() => exportWithFeedbackPrompt(exportCorePlanSVG)} style={expBtn}>SVG</button>
+            <button onClick={() => exportWithFeedbackPrompt(exportCoreSTL)} style={expBtn}>STL</button>
+          </div>
+          <button onClick={doStepExport} disabled={stepBusy} style={{ ...expBtn, marginBottom: 10, opacity: stepBusy ? 0.6 : 1, cursor: stepBusy ? "wait" : "pointer" }}>
+            {stepBusy ? "Building STEP solid\u2026" : "STEP \u2014 smooth editable solid"}
+          </button>
+          <div style={{ color: C.label, fontSize: 11, marginBottom: 5, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Core Side — thickness taper profile</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 10 }}>
+            <button onClick={() => exportWithFeedbackPrompt(exportCoreSideDXF)} style={expBtn}>Core Side DXF</button>
+            <button onClick={() => exportWithFeedbackPrompt(exportCoreSideSVG)} style={expBtn}>Core Side SVG</button>
+          </div>
+          <div style={{ color: C.label, fontSize: 11, marginBottom: 5, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Base Profile — camber / rocker, for mold ribs</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 6 }}>
+            <button onClick={() => exportWithFeedbackPrompt(exportRockerDXF)} style={expBtn}>Profile DXF</button>
+            <button onClick={() => exportWithFeedbackPrompt(exportRockerSVG)} style={expBtn}>Profile SVG</button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginBottom: 6 }}>
+            {[["Rib height", "ribHeight", 100], ["Mold skin", "ribSkin", 0], ["Overhang", "ribOverhang", 50]].map(([lab, key, def]) => (
+              <div key={key}><div style={{ color: C.labelDim, fontSize: 9.5, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" }}>{lab} mm</div>
+                <NumberInput value={ski[key] != null ? ski[key] : def} min={0} max={key === "ribSkin" ? 30 : 400} step={1} onCommit={v => setSki(s => ({ ...s, [key]: v }))}
+                  style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 6px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} /></div>
+            ))}
+          </div>
+          <button onClick={() => exportWithFeedbackPrompt(exportMoldRibDXF)} style={{ ...expBtn, marginBottom: 10 }}>Mold Rib DXF</button>
+          <div style={{ color: C.label, fontSize: 11, marginBottom: 5, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Combined — all views aligned for lofting</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 10 }}>
+            <button onClick={() => exportWithFeedbackPrompt(exportCombinedDXF)} style={expBtn}>Combined DXF</button>
+            <button onClick={() => exportWithFeedbackPrompt(exportCombinedSVG)} style={expBtn}>Combined SVG</button>
+          </div>
+          <div style={{ color: C.value, fontSize: 12, lineHeight: 1.5 }}>
+            <b style={{color: C.heading}}>Base</b>: top-down ski outline with the edge offset (single continuous cut path in contact mode).<br/>
+            <b style={{color: C.heading}}>Core</b>: top-down core outline narrowed by core inset, with tail/waist/tip contact marks.<br/>
+            <b style={{color: C.heading}}>Core Side</b>: side thickness profile (flat bottom) for the taper.<br/>
+            <b style={{color: C.heading}}>Base Profile</b>: the base's camber/rocker line. <b style={{color: C.heading}}>Mold Rib</b> turns it into a closed rib (flat bottom, profile on top, raised by rib height, lowered by any mold skin) to cut and stack across your mold.<br/>
+            <b style={{color: C.heading}}>Combined</b>: base, core, and side profile stacked and aligned on the length axis so they can be lofted together in CAD.
+          </div>
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.cam} onToggle={() => toggleSection("cam")} title="CNC G-code (CAM)">
+          <button onClick={() => setCamOpen(true)} style={{ ...primaryBtn }}>⛶  Open CAM Workspace</button>
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.buildCard} onToggle={() => toggleSection("buildCard")} title={t("sec.buildCard", "Build Card")}>
+          <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 10, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
+            A one-page spec sheet for customers or your bench: dimensions, sidecut, flex, layup, and core mass. Add your own name and logo to white-label it.
+          </div>
+          <div style={{ color: C.label, fontSize: 10.5, marginBottom: 6, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Your Branding</div>
+          <input type="text" value={builderBrand.name}
+            onChange={e => setBuilderBrand(b => ({ ...b, name: e.target.value }))}
+            placeholder="Your shop / brand name"
+            style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "7px 8px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box", marginBottom: 6 }} />
+          <input ref={brandLogoRef} type="file" accept="image/*" style={{ display: "none" }}
+            onChange={e => handleBrandLogoFile(e.target.files && e.target.files[0])} />
+          <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+            <button onClick={() => brandLogoRef.current && brandLogoRef.current.click()}
+              style={{ flex: 1, background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.label, padding: "8px 8px", borderRadius: 4, cursor: "pointer", fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>
+              {builderBrand.logoSrc ? "Replace Logo" : "Upload Logo"}
+            </button>
+            {builderBrand.logoSrc && (
+              <button onClick={clearBrandLogo}
+                style={{ flex: 1, background: "rgba(232,85,42,0.14)", border: `1px solid ${C.torch}`, color: C.controlHover, fontWeight: 600, padding: "8px 8px", borderRadius: 4, cursor: "pointer", fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>
+                Remove Logo
+              </button>
             )}
           </div>
-          <div className="fitbar">
-            <span>Flex <b style={{ fontWeight: 600 }}>{rating.label}</b></span>
-            <span className="nums">
-              <span><i>Length</i> {Math.round(ski.length)} mm</span>
-              <span><i>{board ? "Nose, waist, tail" : "Tip, waist, tail"}</i> {ski.tipWidth}, {ski.waistWidth}, {ski.tailWidth} mm</span>
-              <span><i>Radius</i> {fmtR(derived.sidecutRadius)}</span>
-              <span><i>Effective edge</i> {Math.round(derived.effectiveEdge)} mm</span>
-              {derived.asymmetric && <span><i>Front, back</i> {fmtR(derived.frontRadius)}, {fmtR(derived.backRadius)}</span>}
-            </span>
+          {builderBrand.logoSrc && (
+            <div style={{ color: C.value, fontSize: 9.5, marginBottom: 6, wordBreak: "break-all", fontFamily: "'JetBrains Mono', monospace" }}>{builderBrand.logoName || "logo"}</div>
+          )}
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 10, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+            A wide logo (e.g. 800×200 px) reads best. Saved on this device; the footer credits the tool.
           </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8, fontSize: 11.5, color: topsheet && topsheet.src ? C.label : C.labelDim, fontFamily: "'JetBrains Mono', monospace", cursor: topsheet && topsheet.src ? "pointer" : "not-allowed" }} title={topsheet && topsheet.src ? "" : "Apply a topsheet image first (Topsheet Art)"}>
+            <input type="checkbox" checked={bcArtwork} disabled={!(topsheet && topsheet.src)} onChange={e => setBcArtwork(e.target.checked)} /> Show ski with artwork + shadow
+          </label>
+          <button onClick={openSpecPreview}
+            style={{ ...primaryBtn, marginBottom: 6 }}>
+            Preview Build Card
+          </button>
+          <button onClick={openBuildPacket}
+            style={{ ...primaryBtn, marginBottom: 6, background: "transparent", border: `1px solid ${C.heading}`, color: C.heading }}>
+            Open Build Packet (spec + layup + checklist)
+          </button>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button onClick={() => exportSpecSheet("png")}
+              style={{ flex: 1, background: C.heading, border: "none", color: C.bgDeep, padding: "9px 8px", borderRadius: 4, cursor: "pointer", fontSize: 11.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>
+              Spec Sheet PNG
+            </button>
+            <button onClick={() => exportSpecSheet("svg")}
+              style={{ flex: 1, background: "transparent", border: `1px solid ${C.heading}`, color: C.heading, padding: "9px 8px", borderRadius: 4, cursor: "pointer", fontSize: 11.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>
+              SVG
+            </button>
+          </div>
+        </AccordionSection>
+
+        <AccordionSection isOpen={!!sectionsOpen.designStudy} onToggle={() => toggleSection("designStudy")} title={t("sec.designStudy", "Design Study (compare)")}>
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
+            {t("study.desc", "Capture the current design as a variant, tweak it, capture again — up to four — then compare their flex, weight and core side by side and export one report. Built for trade studies (titanal vs carbon, and so on).")}
+          </div>
+          <button onClick={captureVariant} disabled={studyVariants.length >= 4} style={{ ...primaryBtn, marginBottom: 8, opacity: studyVariants.length >= 4 ? 0.5 : 1 }}>
+            {studyVariants.length >= 4 ? t("study.captureMax", "4 variants captured (max)") : t("study.capture", "Capture current design")}
+          </button>
+          {studyVariants.map((v, i) => {
+            const isActive = activeVariant === v.id;
+            return (
+            <div key={v.id} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4, padding: "5px 7px", background: isActive ? `${C.heading}1e` : C.inputBg, border: `1px solid ${isActive ? C.heading : C.inputBorder}`, borderRadius: 4 }}>
+              <span style={{ width: 10, height: 10, borderRadius: 2, background: STUDY_COLORS[i], flexShrink: 0 }} />
+              <button onClick={() => loadVariant(v)} title="Load this variant into the editor" style={{ flex: 1, minWidth: 0, textAlign: "left", background: "transparent", border: "none", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer", padding: 0 }}><span style={{ fontWeight: 700, color: STUDY_COLORS[i] }}>#{i + 1}</span> {v.name}</button>
+              <span style={{ color: C.labelDim, fontSize: 10, fontFamily: "'JetBrains Mono', monospace" }}>{v.weight ? v.weight.toFixed(2) + "kg" : ""}</span>
+              <button onClick={() => updateVariant(v.id)} title="Overwrite this variant with the current design" style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.labelDim, borderRadius: 3, fontSize: 9, fontWeight: 700, padding: "2px 5px", cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>{t("study.update", "UPDATE")}</button>
+              <button onClick={() => { setStudyVariants(vs => vs.filter(x => x.id !== v.id)); if (isActive) setActiveVariant(null); }} style={{ background: "transparent", border: "none", color: C.controlHover, cursor: "pointer", fontSize: 13, fontFamily: "'JetBrains Mono', monospace" }}>✕</button>
+            </div>
+            );
+          })}
+          {studyVariants.length > 0 && (
+            <div style={{ color: C.labelDim, fontSize: 10, marginTop: 2, marginBottom: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+              {t("study.help", "Click a variant's name to load it back into the editor. Make changes, then Update to save them to that variant — nothing is locked in.")}
+            </div>
+          )}
+          {studyVariants.length >= 1 && (
+            <button onClick={() => setStudyOpen(true)} style={{ ...secondaryBtn, width: "100%", marginTop: 6 }}>{studyVariants.length >= 2 ? t("study.openReport", "Open comparison report") : t("study.openReportOne", "Open design report")}</button>
+          )}
+          {false && studyVariants.length < 2 && studyVariants.length > 0 && (
+            <div style={{ color: C.labelDim, fontSize: 10, marginTop: 4, fontFamily: "'JetBrains Mono', monospace" }}>{t("study.captureTwo", "Capture at least two to compare.")}</div>
+          )}
+        </AccordionSection>
+
+        {groupHeader(SIDEBAR_GROUPS[5])}
+        <AccordionSection isOpen={sectionsOpen.suppliers} onToggle={() => toggleSection("suppliers")} title={t("sec.suppliers", "Material Suppliers")}>
+          <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 8, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
+            DIY ski &amp; snowboard build materials — wood cores, P-tex bases, steel edges, glass / carbon / flax fabric, epoxy, inserts. Nearest to you first.
+          </div>
+          {ORDERED_SUPPLIERS.map(s => (
+            <a key={s.name} href={s.url} target="_blank" rel="noopener noreferrer"
+              style={{ display: "block", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", marginBottom: 4, textDecoration: "none" }}>{s.name} — {s.region} ↗</a>
+          ))}
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.externalTools} onToggle={() => toggleSection("externalTools")} title="External Resources">
+          <a href="https://buildskis.com/" target="_blank" rel="noopener noreferrer"
+            style={{ display: "block", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", marginBottom: 4, textDecoration: "none" }}>buildskis.com — build archive ↗</a>
+          <a href="https://forum.buildskis.com/" target="_blank" rel="noopener noreferrer"
+            style={{ display: "block", color: C.torch, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", marginBottom: 4, textDecoration: "none" }}>Build Skis forum ↗</a>
+          <a href="https://www.junksupply.com/diy-ski-snowboard-building-guide/" target="_blank" rel="noopener noreferrer"
+            style={{ display: "block", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", marginBottom: 4, textDecoration: "none" }}>Junk Supply DIY build guide ↗</a>
+          <a href="https://www.junksupply.com/ski-calculator/" target="_blank" rel="noopener noreferrer"
+            style={{ display: "block", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", marginBottom: 4, textDecoration: "none" }}>Junk Supply Calc ↗</a>
+          <a href="https://soothski.com/compare/" target="_blank" rel="noopener noreferrer"
+            style={{ display: "block", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", marginBottom: 4, textDecoration: "none" }}>Sooth Ski Comparator ↗</a>
+        </AccordionSection>
+
+        <AccordionSection isOpen={sectionsOpen.beta} onToggle={() => toggleSection("beta")} title="Beta / Feedback">
+          <div style={{
+            background: "rgba(216,90,48,0.10)", border: `1px solid ${C.torch}`, borderRadius: 4,
+            padding: "8px 10px", marginBottom: 8,
+          }}>
+            <div style={{ color: C.value, fontSize: 11, lineHeight: 1.4 }}>
+              This designer is in active development. Your feedback shapes what comes next.
+            </div>
+          </div>
+          <button onClick={openFeedback} style={{
+            width: "100%", background: C.heading, border: "none", borderRadius: 4,
+            padding: "9px 0", color: C.bgDeep, fontSize: 11, fontWeight: 700,
+            fontFamily: "'JetBrains Mono', monospace", letterSpacing: 1, cursor: "pointer",
+            textTransform: "uppercase",
+          }}>Send Feedback</button>
+        </AccordionSection>
+
+        <AccordionSection isOpen={!!sectionsOpen.advConst} onToggle={() => toggleSection("advConst")} title={t("sec.advanced", "Advanced — Material Constants")}>
+          <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 4, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
+            {t("adv.desc", "The moduli and densities behind every calculation. Edits are saved on this browser only and feed the whole tool (flex, weight, thickness). Most builders should leave these alone — they're here to dial the model to your own materials.")}
+          </div>
+          {(() => {
+            const gL = { color: C.labelDim, fontSize: 10, fontFamily: "'JetBrains Mono', monospace" };
+            const E_TIP = "Young's modulus: how much the material resists bending, i.e. its stiffness. Higher = stiffer. Units are megapascals (MPa); 1 GPa = 1000 MPa. For scale: steel edge ~200000, Titanal ~72000, carbon UD ~135000, glass ~12000-40000, wood ~5000-14000.";
+            const DENS_FIB_TIP = "Fiber density in grams per cubic centimeter (g/cm³). Converts a cloth's areal weight (g/m²) into a cured ply thickness, and into mass. Glass ~2.55, carbon ~1.6, flax ~1.4.";
+            const DENS_WOOD_TIP = "Wood density in kilograms per cubic meter (kg/m³). Drives core mass and the rule-of-mixtures blend. Paulownia ~280, poplar ~420, ash ~650, maple ~670.";
+            const GSM_TIP = "Default areal weight of the cloth in grams per square meter (g/m²). Just the starting value for a new layer; you set the real weight per layer in the layup.";
+            const info = txt => <span title={txt} style={{ cursor: "help", color: C.heading, fontSize: 11, marginLeft: 2 }}>{"\u24D8"}</span>;
+            const nInp = (v, on) => <input type="number" defaultValue={v} onChange={e => { const x = parseFloat(e.target.value); if (isNaN(x)) return; on(x); _saveConstOverrides(); setConstV(z => z + 1); }} style={{ width: 66, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "3px 6px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }} />;
+            const grp = (t, units) => <div style={{ color: C.heading, fontSize: 10, fontWeight: 700, letterSpacing: 1, fontFamily: "'JetBrains Mono', monospace", margin: "11px 0 5" }}>{t} <span style={{ color: C.labelDim, fontWeight: 400 }}>{units}</span></div>;
+            const nameSpan = t => <span style={{ ...gL, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t}</span>;
+            const row = (k, cells) => <div key={k} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>{cells}</div>;
+            return (<div key={constResetKey}>
+              {grp("FABRICS", <>E (MPa){info(E_TIP)} · density (g/cm³){info(DENS_FIB_TIP)}</>)}
+              {Object.keys(FIBERS).map(k => row(k, [nameSpan(FIBERS[k].name), nInp(FIBERS[k].E, v => { FIBERS[k].E = v; }), nInp(FIBERS[k].dens, v => { FIBERS[k].dens = v; })]))}
+              {grp("WOODS / CORE", <>E (MPa){info(E_TIP)} · density (kg/m³){info(DENS_WOOD_TIP)}</>)}
+              {Object.keys(WOODS).map(k => row(k, [nameSpan(WOODS[k].name), nInp(WOODS[k].E, v => { WOODS[k].E = v; }), nInp(WOODS[k].density, v => { WOODS[k].density = v; })]))}
+              {grp("WOOD VENEERS", <>E (MPa){info(E_TIP)} · density (kg/m³){info(DENS_WOOD_TIP)}</>)}
+              {Object.keys(VENEERS).map(k => row(k, [nameSpan(VENEERS[k].name), nInp(VENEERS[k].E, v => { VENEERS[k].E = v; }), nInp(VENEERS[k].density, v => { VENEERS[k].density = v; })]))}
+              {grp("METAL / LAMINATE", <>E (MPa){info(E_TIP)}</>)}
+              {Object.keys(METALS).filter(k => k !== "none").map(k => row(k, [nameSpan(METALS[k].name), nInp(METALS[k].E, v => { METALS[k].E = v; })]))}
+              {grp("SIDEWALLS", <>E (MPa){info(E_TIP)} · density (kg/m³){info(DENS_WOOD_TIP)}</>)}
+              {Object.keys(SIDEWALL_MATERIALS).filter(k => k !== "none" && k !== "custom").map(k => row(k, [nameSpan(SIDEWALL_MATERIALS[k].name), nInp(SIDEWALL_MATERIALS[k].E, v => { SIDEWALL_MATERIALS[k].E = v; }), nInp(SIDEWALL_MATERIALS[k].density, v => { SIDEWALL_MATERIALS[k].density = v; })]))}
+              {grp("STRUCTURE", <>E (MPa){info(E_TIP)}</>)}
+              {Object.keys(SCALARS).map(k => row(k, [nameSpan(SCALARS[k].name), nInp(SCALARS[k].E, v => { SCALARS[k].E = v; })]))}
+              <button onClick={() => { _resetConsts(); setConstResetKey(z => z + 1); setConstV(z => z + 1); }} style={{ ...secondaryBtn, width: "100%", marginTop: 12, color: C.labelDim }}>Reset all constants to defaults</button>
+            </div>);
+          })()}
+        </AccordionSection>
+
+        <div style={{ marginTop: "auto", padding: "8px 12px", borderTop: `1px solid ${C.panelBorder}` }}>
+          <div style={{ color: C.labelDim, fontSize: 7, letterSpacing: 1 }}>WORSHIP THE WORK.  ·  v{APP_VERSION} ({APP_BUILD})  ·  <button onClick={() => setWnOpen(true)} style={{ background: "none", border: "none", padding: 0, color: C.heading, fontSize: 7, letterSpacing: 1, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}>WHAT'S NEW</button></div>
         </div>
       </div>
 
-      {help === "start" && (
-        <Dialog title={board ? t("gs.buildFirstBoard", "Build your first snowboard") : t("gs.buildFirstSki", "Build your first ski")} onClose={() => setHelp(null)}>
-          <p>Work down the steps on the left. Any step can be opened at any time, and the "i" beside a heading explains the settings under it.</p>
-          <ol>
-            <li><b>Shape.</b> {board ? "Pick a starting board or one from the database. Choose solid or splitboard, then set the length, the widths and the sidecut." : "Pick a starting shape (All-Mtn is a safe first ski) or one from the database, then set the length, the widths and the sidecut."} Drag the round points on the plan view to change the shape, and the diamond handles in the tip and tail close-ups to fine-tune the curves.</li>
-            <li><b>Profile.</b> Set the rocker and camber. Your press mold follows this line.</li>
-            <li><b>Core.</b> Set how thick the core is along its length, how wide it is, and how it ends. This decides most of the flex.</li>
-            <li><b>Layup.</b> The list runs from the topsheet down to the base, as you build it. Change the material of any layer, move layers up or down, and add metal or foam.</li>
-            <li><b>{board ? "Stance" : "Bindings"}.</b> {board ? "Set the stance width, the setback and the insert pattern." : "Turn on the binding mount to see where your boots go and to read the flex there."}</li>
-            <li><b>Flex.</b> Read the rating, then change the core or the layup until it suits the rider.</li>
-            <li><b>Export.</b> With no CNC, print the full-size plan and build a jig by hand. With one, save the cut files or make the G-code in the CAM workspace.</li>
-          </ol>
-          <h4>{board ? t("gs.matchBoard", "Matching a published board") : t("gs.matchSki", "Matching a published ski")}</h4>
-          <ol>
-            <li>Under Shape, enter the length and the three widths.</li>
-            <li>Under Sidecut, set "Typing a radius changes the" to Tip and tail length, then type the radius.</li>
-            <li>Under Profile, turn on Early rise and enter the published rocker. The outline and the radius stay as they are.</li>
-          </ol>
-          <h4>{t("gs.saveOften", "Save often")}</h4>
-          <p>File, Save keeps a {board ? ".bcboard" : ".bcski"} file on your computer that opens on any device. Your browser also keeps an unsaved copy in case the page closes.</p>
-          <h4>{t("gs.next", "What comes next")}</h4>
-          <p>Cut the outline and carve the core taper, on a CNC or by hand from the full-size print, then press it in a mold that follows your side profile.{board ? " For a splitboard, rip the finished board down the centerline and mount the hardware where the plan shows it." : ""}</p>
-        </Dialog>
+      {/* Drag handle to resize the sidebar (desktop). Width persists across sessions. */}
+      {!isCompact && (
+        <div onMouseDown={startResize} title="Drag to resize"
+          onMouseEnter={e => { e.currentTarget.style.background = C.heading; }}
+          onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}
+          style={{ width: 5, flexShrink: 0, cursor: "col-resize", background: "transparent", transition: "background 0.15s", zIndex: 5 }} />
       )}
-      {help === "links" && (
-        <Dialog title="Suppliers and resources" onClose={() => setHelp(null)} width={520}>
-          <h4 style={{ marginTop: 0 }}>{t("sec.suppliers", "Material suppliers")}</h4>
-          <p className="note">Wood cores, base material, steel edges, fabrics, epoxy and inserts. Nearest to you first.</p>
-          <ul>{ORDERED_SUPPLIERS.map(s => <li key={s.name}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.name}</a> ({s.region})</li>)}</ul>
-          <h4>Guides and tools</h4>
-          <ul>
-            <li><a href="https://buildskis.com/" target="_blank" rel="noopener noreferrer">buildskis.com</a>, an archive of builds</li>
-            <li><a href="https://forum.buildskis.com/" target="_blank" rel="noopener noreferrer">Build Skis forum</a></li>
-            <li><a href="https://www.junksupply.com/diy-ski-snowboard-building-guide/" target="_blank" rel="noopener noreferrer">Junk Supply building guide</a></li>
-            <li><a href="https://www.junksupply.com/ski-calculator/" target="_blank" rel="noopener noreferrer">Junk Supply calculator</a></li>
-            <li><a href="https://soothski.com/compare/" target="_blank" rel="noopener noreferrer">Sooth Ski comparator</a></li>
-          </ul>
-        </Dialog>
-      )}
+
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        <div style={{ flexShrink: 0, display: "flex", gap: 4, padding: "7px 10px", borderBottom: `1px solid ${C.panelBorder}`, background: C.panel, alignItems: "center", overflowX: "auto" }}>
+          <span style={{ color: C.labelDim, fontSize: 9.5, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 1.5, marginRight: 4, flexShrink: 0 }}>VIEW</span>
+          {isCompact ? (<>{viewBtn(t("view.plan", "Plan"), "plan")}{viewBtn(t("view.analysis", "Analysis"), "analysis")}</>) : (<>{viewToggle(t("view.plan", "Plan"), "plan")}{viewToggle(t("view.prof", "Prof"), "profile")}{viewToggle(t("view.core", "Core"), "core")}{viewToggle(t("view.flex", "Flex"), "flex")}{viewToggle(t("view.layup", "Layup"), "layers")}{allViewsBtn()}</>)}
+        </div>
+        {effectiveActiveView === "analysis" && (
+          <div style={{
+            height: analysisNoticeH, flexShrink: 0,
+            background: C.bgDeep, borderBottom: `1px solid ${C.panelBorder}`,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            padding: "0 12px",
+          }}>
+            <span style={{ color: C.labelDim, fontSize: 10, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5, textAlign: "center", lineHeight: 1.3 }}>
+              Compact analysis view — <span style={{ color: C.heading }}>open on desktop</span> for full detail
+            </span>
+          </div>
+        )}
+        {planH > 0 && (
+          <div style={{ height: planH, position: "relative", borderBottom: `1px solid ${C.panelBorder}` }}>
+            <PlanView key={themeName} ski={ski} setSki={setSki} width={canvasW} height={planH} orientation={planOrient === "auto" ? (isCompact ? "vertical" : "horizontal") : planOrient} flip={planFlip} topsheet={tsShown} pairView={pairView && ski.mode !== "snowboard"} refGhost={refGhost} />
+            {viewLabelChip("Plan")}
+          </div>
+        )}
+        {profH > 0 && (
+          <div style={{ height: profH, position: "relative", borderBottom: `1px solid ${C.panelBorder}` }}>
+            <ProfileView key={themeName} ski={ski} setSki={setSki} width={canvasW} height={profH} />
+            {viewLabelChip("Side Profile")}
+          </div>
+        )}
+        {coreH > 0 && (
+          <div style={{ height: coreH, position: "relative", borderBottom: `1px solid ${C.panelBorder}` }}>
+            <CoreView key={themeName} ski={ski} setSki={setSki} width={canvasW} height={coreH} />
+            {viewLabelChip("Core")}
+          </div>
+        )}
+        {flexH > 0 && (
+          <div style={{ height: flexH, position: "relative" }}>
+            <FlexView key={themeName} ski={ski} flex={flex} width={canvasW} height={flexH} />
+            {viewLabelChip("Flex")}
+          </div>
+        )}
+        {layersH > 0 && (
+          <div style={{ height: layersH, position: "relative", overflow: "auto", background: C.canvasBg }}>
+            {(() => {
+              const w = Math.min(560, Math.max(280, canvasW - 40));
+              // The core top view only appears for a mixed-wood core (strips of more than one wood).
+              const coreLyr = ((ski.layup && ski.layup.stack) || []).find(l => l.kind === "core");
+              const stq = coreLyr ? coreStrips(coreLyr) : null;
+              const showTop = !!stq && new Set(stq.map(s => s.mat)).size > 1;
+              const sideBySide = showTop && canvasW - w - 40 >= 420;   // room for the core top view beside the cross-section
+              const topW = sideBySide ? canvasW - w - 40 : Math.max(280, canvasW - 24), topH = sideBySide ? Math.max(280, Math.min(layersH - 24, 480)) : 320;
+              const r = buildLayerStackSVG(ski, { x: 20, y: 44, w: w - 40, maxH: layersH - 64 });
+              const h = r.height + 64;
+              const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${C.canvasBg}"/><text x="20" y="28" font-size="13" fill="${C.heading}" font-family="monospace" letter-spacing="2">LAYUP \u00B7 TOP \u2192 BASE</text>${r.svg}</svg>`;
+              return (
+                <div style={{ display: "flex", flexDirection: sideBySide ? "row" : "column", justifyContent: "center", alignItems: sideBySide ? "flex-start" : "center", gap: 12, padding: "8px 0" }}>
+                  <img src={"data:image/svg+xml;utf8," + encodeURIComponent(svg)} alt="Layup cross-section" style={{ maxWidth: "100%", height: "auto" }} />
+                  {showTop && <CoreStripTopView ski={ski} width={topW} height={topH} />}
+                </div>
+              );
+            })()}
+            {viewLabelChip("Layup")}
+          </div>
+        )}
+        {camH > 0 && (
+          <div style={{ height: camH, position: "relative", background: C.canvasBg }}>
+            <ToolpathView key={themeName} gcode={camResult.gcode} width={canvasW} height={camH} />
+            <div style={{ position: "absolute", left: 12, top: 10, color: C.heading, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 1.5 }}>
+              TOOLPATH · {(CAM_STEP_NAMES[camOpt.op] || camOpt.op).toUpperCase()}
+            </div>
+            {camResult.stats && (
+              <div style={{ position: "absolute", right: 12, top: 10, color: C.labelDim, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}>
+                Z {camResult.stats.minZ}…{camResult.stats.maxZ} {camResult.stats.unit} · {camResult.stats.estMin} min
+              </div>
+            )}
+            {viewLabelChip("Path")}
+          </div>
+        )}
+      </div>
+      </div>
+
       <FeedbackModal
         isOpen={feedbackOpen}
         onClose={() => setFeedbackOpen(false)}
@@ -12786,15 +14009,15 @@ export default function App() {
               <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: 1 }}>
                 <img src={builderBrand.logoSrc || "/blackchapel-logo.png"} alt="" style={{ height: 44, width: "auto", display: "block", flexShrink: 0, filter: builderBrand.logoSrc ? "none" : LOGO_ON_WHITE }} />
                 <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 18, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>{(builderBrand.name || "").trim() || "Black Chapel Studios"} {t("study.title", "Design Study")}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: 1, whiteSpace: "nowrap", flexShrink: 0 }}>{(builderBrand.name || "").trim() || "Black Chapel Studios"} {t("study.title", "Design Study")}</div>
                   <div style={{ width: 1, height: 22, background: "#ccc", flexShrink: 0 }} />
                   <input value={studyTitle} onChange={e => setStudyTitle(e.target.value)} placeholder="Client or ski name (optional)" style={{ border: "none", outline: "none", fontSize: 15, color: "#333", fontFamily: "inherit", minWidth: 0, flex: 1, background: "transparent" }} />
                 </div>
               </div>
               <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12.5, color: "#555", cursor: topsheet && topsheet.src ? "pointer" : "not-allowed", opacity: topsheet && topsheet.src ? 1 : 0.5 }} title={topsheet && topsheet.src ? "" : "Apply a topsheet image first"}><input type="checkbox" checked={studyArtwork} disabled={!(topsheet && topsheet.src)} onChange={e => setStudyArtwork(e.target.checked)} /> Artwork</label>
-                <button onClick={printStudy} style={{ background: "#c8935a", border: "none", color: "#fff", padding: "8px 14px", borderRadius: 7, cursor: "pointer", fontWeight: 600, fontSize: 13 }}>{t("study.print", "Print / Save PDF")}</button>
-                <button onClick={() => setStudyOpen(false)} style={{ background: "transparent", border: "1px solid #ccc", color: "#333", padding: "8px 12px", borderRadius: 7, cursor: "pointer", fontSize: 13 }}>{t("btn.close", "Close")}</button>
+                <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, color: "#555", cursor: topsheet && topsheet.src ? "pointer" : "not-allowed", opacity: topsheet && topsheet.src ? 1 : 0.5 }} title={topsheet && topsheet.src ? "" : "Apply a topsheet image first"}><input type="checkbox" checked={studyArtwork} disabled={!(topsheet && topsheet.src)} onChange={e => setStudyArtwork(e.target.checked)} /> Artwork</label>
+                <button onClick={printStudy} style={{ background: "#c8935a", border: "none", color: "#fff", padding: "8px 14px", borderRadius: 5, cursor: "pointer", fontWeight: 700, fontSize: 12 }}>{t("study.print", "Print / Save PDF")}</button>
+                <button onClick={() => setStudyOpen(false)} style={{ background: "transparent", border: "1px solid #ccc", color: "#333", padding: "8px 12px", borderRadius: 5, cursor: "pointer", fontSize: 12 }}>{t("btn.close", "Close")}</button>
               </div>
             </div>
             <div dangerouslySetInnerHTML={{ __html: `<svg viewBox="0 0 760 340" width="100%" style="border:1px solid #eee">${studyChartSVG(studyVariants, 760, 340)}</svg>` }} />
@@ -12802,10 +14025,10 @@ export default function App() {
             <div style={{ marginTop: 4 }} dangerouslySetInnerHTML={{ __html: studyDesignHTML(studyVariants, { artwork: studyArtwork, topsheet }) }} />
             <div style={{ marginTop: 4 }} dangerouslySetInnerHTML={{ __html: reportCardHTML() }} />
             <div style={{ marginTop: 18 }}>
-              <div style={{ fontWeight: 600, fontSize: 13, color: "#333", marginBottom: 5 }}>{t("study.notes", "NOTES")}</div>
-              <textarea value={studyNotes} onChange={e => setStudyNotes(e.target.value)} placeholder="Your analysis and recommendation…" style={{ width: "100%", minHeight: 90, padding: 8, border: "1px solid #ccc", borderRadius: 7, fontSize: 13, fontFamily: "'Segoe UI', system-ui, sans-serif", resize: "vertical", boxSizing: "border-box" }} />
+              <div style={{ fontWeight: 700, fontSize: 12, color: "#333", marginBottom: 5 }}>{t("study.notes", "NOTES")}</div>
+              <textarea value={studyNotes} onChange={e => setStudyNotes(e.target.value)} placeholder="Your analysis and recommendation…" style={{ width: "100%", minHeight: 90, padding: 8, border: "1px solid #ccc", borderRadius: 5, fontSize: 12, fontFamily: "'Segoe UI', system-ui, sans-serif", resize: "vertical", boxSizing: "border-box" }} />
             </div>
-            <div style={{ marginTop: 18, textAlign: "center", fontSize: 11, color: "#bbb" }}>
+            <div style={{ marginTop: 18, textAlign: "center", fontSize: 9, color: "#bbb" }}>
               Made with the Black Chapel Studios ski designer · <a href="https://blackchapelstudios.com" target="_blank" rel="noopener noreferrer" style={{ color: "#bbb" }}>blackchapelstudios.com</a>
             </div>
           </div>
@@ -12815,9 +14038,9 @@ export default function App() {
 
       {camOpen && (
         <div style={{ position: "fixed", inset: 0, background: C.bgDeep, zIndex: 1200, display: "flex", flexDirection: "column" }}>
-          <BrandBar title="CAM workspace" info="Makes the machine files (G-code) for your CNC router. Pick what you're cutting, then work through the steps in order. Each step that makes a file has its own settings, preview and download." onClose={() => setCamOpen(false)} C={C} />
-          <div className="workbench" style={{ flex: 1, display: "flex", minHeight: 0 }}>
-            <div className="campanel" style={{ width: 400, flexShrink: 0, overflowY: "auto", padding: 16, borderRight: `1px solid ${C.panelBorder}`, "--sb-bar-h": "0px" }}>
+          <BrandBar title="CAM Workspace" subtitle="ski core · mold · slats · G-code" onClose={() => setCamOpen(false)} C={C} />
+          <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
+            <div style={{ width: 400, flexShrink: 0, overflowY: "auto", padding: 16, borderRight: `1px solid ${C.panelBorder}`, "--sb-bar-h": "0px" }}>
           {(() => {
             const uu = camOpt.units === "inch" ? "in" : "mm", uf = camOpt.units === "inch" ? "in/min" : "mm/min";
             const st = camOpt.units === "inch" ? 0.01 : 0.5, stf = camOpt.units === "inch" ? 10 : 50;
@@ -12840,6 +14063,7 @@ export default function App() {
                     <div key={key}><div style={camSmall}>{lab}</div><input type="number" value={key === "pourThick" ? (camOpt.pourThick > 0 ? camOpt.pourThick : +pourPlaned.toFixed(camOpt.units === "inch" ? 4 : 2)) : camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                   ))}
                 </div>
+              <div style={{ ...camSmall, marginTop: -4, marginBottom: 8, lineHeight: 1.4 }}>Safe height: how high the bit lifts to move between cuts. Depth per pass: how deep each pass cuts.{isOutline || isSlat || isBore || isAlignOp ? "" : " Stepover: how far the bit moves sideways between passes."}</div>
             </>);
             // Drag knife: the spindle stays off, the blade has no cutting diameter and the cut is one pass, so only
             // these apply. The rest of its settings (blade offset, lead-in, depth) are in its own panel.
@@ -12849,6 +14073,7 @@ export default function App() {
                   <div key={key}><div style={camSmall}>{lab}{unit}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                 ))}
               </div>
+              <div style={{ ...camSmall, marginBottom: 8, lineHeight: 1.4 }}>Safe height: how high the knife lifts to move between cuts. The spindle stays off for this file.</div>
             </>);
             // Base sheet: drag knife, or a router bit (knives can break, and a bit is always on hand).
             const bbv = (k, fb) => camOpt["baseBit" + k] != null ? camOpt["baseBit" + k] : camOpt[fb];
@@ -12868,16 +14093,17 @@ export default function App() {
                   <div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                 ))}
               </div>
+              <div style={{ ...camSmall, marginBottom: 6, lineHeight: 1.4 }}>Until you change them, the bit settings match the bit you cut the core out with.</div>
               <FeedsHelper toolDiaMM={(camOpt.units === "inch" ? 25.4 : 1) * (bbv("Dia", "outlineToolDia") || 6.35)} C={C} uu={uu} uf={uf} onApply={(fd, pl, rpm) => { setCam("baseBitFeed", fd); setCam("baseBitPlunge", pl); setCam("spindle", rpm); }} />
             </>);
             const feedsHelper = (<FeedsHelper toolDiaMM={(camOpt.units === "inch" ? 25.4 : 1) * (camOpt[tK("ToolDia")] || 6.35)} C={C} uu={uu} uf={uf} onApply={(fd, pl, rpm) => { setCam(tK("Feed"), fd); setCam(tK("Plunge"), pl); setCam("spindle", rpm); }} />);
             const alignBox = (
-                <Card style={{ border: `1px solid ${ski.alignMarks ? C.accent : C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13 }}>
+                <div style={{ border: `1px solid ${ski.alignMarks ? C.heading : C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 12 }}>
                     <input type="checkbox" checked={!!ski.alignMarks} onChange={e => setSki(s => ({ ...s, alignMarks: e.target.checked }))} />
                     Drill alignment holes
                   </label>
-                  <Tip>Two holes on the centerline. Pins through them hold the core in the same place when it's turned over or moved, and line up the layers in the press.</Tip>
+                  <div style={{ ...camSmall, marginTop: 3, lineHeight: 1.4 }}>Two holes on the centerline. Pins through them hold the core in the same place when it's turned over or moved, and line up the layers in the press.</div>
                   {ski.alignMarks && (() => {
                     const inchU = camOpt.units === "inch";
                     const dowelMm = ski.alignDowelDia != null ? ski.alignDowelDia : 12.7;
@@ -12898,21 +14124,21 @@ export default function App() {
                           <span style={camSmall}>Where</span>
                           {[["core", "Inside the core"], ["ends", "Past the tip and tail"]].map(([v, l]) => <button key={v} onClick={() => setSki(sk => v === "ends" ? { ...sk, alignPlace: "ends", alignEndGap: sk.alignEndGap > 0 ? sk.alignEndGap : sugGap } : { ...sk, alignPlace: "core" })} style={{ ...camSeg((ski.alignPlace === "ends" ? "ends" : "core") === v), flex: "none", padding: "4px 8px" }}>{l}</button>)}
                         </div>}
-                        {one && <Tip>With the blank kept on the table, the holes go in the blank past the tip and tail, so it goes back in the same place after it's turned over or taken off.</Tip>}
+                        {one && <div style={{ ...camSmall, margin: "6px 0 2px", lineHeight: 1.45 }}>With the blank kept on the table, the holes go in the blank past the tip and tail, so it goes back in the same place after it's turned over or taken off.</div>}
                         {ends && (<>
                           <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
                             <div style={camSmall}>Distance past each end {uu}</div>
                             <input type="number" value={gapDisp} placeholder="enter" step={st} min={0} onChange={e => { const v = parseFloat(e.target.value); setSki(sk => ({ ...sk, alignEndGap: isFinite(v) && v > 0 ? +(inchU ? v * 25.4 : v).toFixed(2) : null })); }} style={{ ...camInput, width: 90 }} />
                           </div>
-                          {!(ski.alignEndGap > 0) && <div style={{ color: C.amber, fontSize: 12, marginTop: 3, fontFamily: FONT }}>Enter how far past the ski's tail and tip ends the holes go{blankMm > 0 ? "" : " (or enter the blank's length under Your material sizes for a suggestion)"}.</div>}
-                          <Tip>On the centerline, in the blank beyond the ski's tail and tip ends, so the core itself has no holes. The core stays in the blank, held by tabs, until the last file cuts it out, so the top face is shaped before the core is cut out.{sugGap ? " Suggested: " + (inchU ? +(sugGap / 25.4).toFixed(2) : sugGap) + " " + uu + ", halfway between the ski's end and the blank's end with the ski centered in the blank." : ""}</Tip>
+                          {!(ski.alignEndGap > 0) && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 3, fontFamily: "'JetBrains Mono', monospace" }}>Enter how far past the ski's tail and tip ends the holes go{blankMm > 0 ? "" : " (or enter the blank's length under Your material sizes for a suggestion)"}.</div>}
+                          <div style={{ ...camSmall, marginTop: 3, lineHeight: 1.45 }}>On the centerline, in the blank beyond the ski's tail and tip ends, so the core itself has no holes. The core stays in the blank, held by tabs, until the last file cuts it out, so the top face is shaped before the core is cut out.{sugGap ? " Suggested: " + (inchU ? +(sugGap / 25.4).toFixed(2) : sugGap) + " " + uu + ", halfway between the ski's end and the blank's end with the ski centered in the blank." : ""}</div>
                         </>)}
                       </>)}
                       {!one && <div style={{ display: "flex", alignItems: "center", gap: 4, margin: "6px 0 4px", flexWrap: "wrap" }}>
                         <span style={camSmall}>Drill them in</span>
                         {(isPour ? [["channel", "Sidewall channel file"]] : [[job0 === "coreInserts" ? "bore" : "outline", job0 === "coreInserts" ? "Bottom-face file" : "Core shape file"], ["own", "Their own file"]]).map(([v, l]) => <button key={v} onClick={() => setCamMany(v === "own" ? { alignDrillOp: "own", op: "align" } : { alignDrillOp: v, ...(camOpt.op === "align" ? { op: v, ...(v === "outline" ? { outlineSide: "top" } : {}) } : {}) })} style={{ ...camSeg(alignDrillOp === v), flex: "none", padding: "4px 8px" }}>{l}</button>)}
                       </div>}
-                      <div style={{ color: camOpt.op === hereOp ? C.labelDim : C.heading, fontSize: 12, margin: "2px 0 6px", lineHeight: 1.4, fontFamily: FONT }}>
+                      <div style={{ color: camOpt.op === hereOp ? C.labelDim : C.heading, fontSize: 10, margin: "2px 0 6px", lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
                         {camOpt.op === hereOp
                           ? "Drilled in this file, through the blank and into the spoilboard so pins can go in later. A bit smaller than the hole cuts it in a spiral; a bit the same size plunges straight down."
                           : alignDrillOp === "own" ? "\u2192 Drilled in their own file, the first step. Set the sizes here." : "\u2192 Drilled in the " + (alignDrillOp === "bore" ? "bottom-face file" : alignDrillOp === "channel" ? "sidewall channel file" : "core shape file") + ". Set the sizes here."}
@@ -12949,17 +14175,17 @@ export default function App() {
                         <div style={camSmall}>Depth into spoilboard {uu}</div>
                         <input type="number" value={inchU ? +(((camOpt.alignPinDepth != null ? camOpt.alignPinDepth : 1)) / 25.4).toFixed(3) : (camOpt.alignPinDepth != null ? camOpt.alignPinDepth : 1)} step={st} min={0} onChange={e => { const v = parseFloat(e.target.value); if (isFinite(v) && v >= 0) setCam("alignPinDepth", inchU ? +(v * 25.4).toFixed(3) : v); }} style={{ ...camInput, width: 90 }} />
                       </div>
-                      <Tip>Set this to how deep your pins need to sit in the spoilboard. Size the holes to fit your pins.</Tip>
-                      <label style={{ display: "flex", alignItems: "flex-start", gap: 6, cursor: "pointer", color: C.label, fontSize: 12.5, marginTop: 7, fontFamily: FONT }}>
+                      <div style={{ ...camSmall, marginTop: 2 }}>Set this to how deep your pins need to sit in the spoilboard. Size the holes to fit your pins.</div>
+                      <label style={{ display: "flex", alignItems: "flex-start", gap: 6, cursor: "pointer", color: C.label, fontSize: 11.5, marginTop: 7, fontFamily: "'JetBrains Mono', monospace" }}>
                         <input type="checkbox" checked={!!camOpt.pinOrigin} onChange={e => setCam("pinOrigin", e.target.checked)} style={{ marginTop: 2 }} />
-                        <span>Zero every file on the tail alignment hole<Tip>Zeroing every file on the tail alignment hole: X and Y are zeroed at the center of the alignment hole nearest the tail, in every file, so each file lines up with the last one by the pins instead of by eye. Needed whenever the core comes off the machine and goes back on the pins. Replaces the zero point set in Machine setup.</Tip></span>
+                        <span>Zero every file on the tail alignment hole<span style={{ display: "block", color: C.labelDim, fontSize: 10, marginTop: 2, lineHeight: 1.4 }}>X and Y are zeroed at the center of the alignment hole nearest the tail, in every file, so each file lines up with the last one by the pins instead of by eye. Needed whenever the core comes off the machine and goes back on the pins. Replaces the zero point set in Machine setup.</span></span>
                       </label>
                     </>);
                   })()}
-                </Card>
+                </div>
             );
             const roughBox = (isMold || camOpt.op === "taper") ? (
-                  <Card style={{ border: `1px solid ${camOpt.roughing ? C.accent : C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
+                  <div style={{ border: `1px solid ${camOpt.roughing ? C.heading : C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
                     <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>Roughing pass</div>
                     <div style={{ display: "flex", gap: 4 }}>
                       {[[false, "Single pass"], [true, "Rough + finish"]].map(([v, l]) => (
@@ -12968,16 +14194,20 @@ export default function App() {
                     </div>
                     {camOpt.roughing ? (
                       <>
-                        <Tip>
-                          The rough pass takes off most of the wood with a bigger bit and leaves a little for finishing. The bit and feeds set above then make the finishing pass.
-                        </Tip>
+                        <div style={{ color: C.labelDim, fontSize: 10, margin: "7px 0 6", lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                          The rough pass hogs out the bulk with a bigger bit, leaving the allowance below; the tool &amp; feeds set above then run the finishing skim.
+                        </div>
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                           {[["Roughing tool number", "roughToolNum", 1], ["Roughing bit diameter " + uu, "roughToolDia", st], ["Leave for finishing " + uu, "finishAllowance", st], ["Roughing stepover " + uu, "roughStepover", st], ["Roughing depth per pass " + uu, "roughStepdown", st]].map(([lab, key, step]) => (
                             <div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                           ))}
                         </div>
                       </>
-                    ) : null}
+                    ) : (
+                      <div style={{ color: C.labelDim, fontSize: 10, marginTop: 7, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                        One carve with the tool &amp; feeds set above.
+                      </div>
+                    )}
                     {camOpt.op === "taper" && (() => {
                       // Finishing bit end, and the ridges it leaves, from the bit size and stepover set above.
                       const ball = camOpt.taperBitEnd === "ball", u = camOpt.units === "inch" ? 25.4 : 1;
@@ -12991,20 +14221,20 @@ export default function App() {
                         <div style={{ display: "flex", gap: 4 }}>
                           {[["flat", "Flat bottom"], ["ball", "Ball end"]].map(([v, l]) => <button key={v} onClick={() => setCam("taperBitEnd", v)} style={camSeg((camOpt.taperBitEnd || "flat") === v)}>{l}</button>)}
                         </div>
-                        {ball && !camOpt.roughing && <div style={{ color: C.amber, fontSize: 12, margin: "6px 0 0", lineHeight: 1.4, fontFamily: FONT }}>A ball-end bit only does the finishing skim. Choose Rough + finish above, so a flat bit takes off the bulk first.</div>}
-                        <Tip>
+                        {ball && !camOpt.roughing && <div style={{ color: C.amber, fontSize: 10.5, margin: "6px 0 0", lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>A ball-end bit only does the finishing skim. Choose Rough + finish above, so a flat bit takes off the bulk first.</div>}
+                        <div style={{ color: C.labelDim, fontSize: 10, marginTop: 7, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
                           {ball
                             ? <>The finishing bit has a round end. Each pass leaves a shallow ridge beside the next: with this bit and a stepover of {fmt(so)}, about {fmt(ridge(0))} high on flat areas{cc ? <>, up to {fmt(ridge(Math.atan(sl)))} on the edge slopes</> : null}. A smaller stepover makes them lower; halving it makes them about a quarter as high.</>
                             : cc ? <>The core slopes toward its edges, and a flat-bottomed bit cuts a slope as a staircase: steps up to about {fmt(so * sl)} high with a stepover of {fmt(so)}. A ball-end finishing bit leaves a much smoother slope.</>
                             : <>A flat-bottomed bit leaves the top face flat across, with no ridges between passes.</>}
                           {" "}Either way, the bit never dips below the finished surface: its height is set from the whole circle under it, including where the taper rises under one side.
-                        </Tip>
+                        </div>
                       </div>);
                     })()}
-                  </Card>
+                  </div>
             ) : null;
             const outlinePanel = (
-                  <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
+                  <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
                     <div style={{ ...camLabel, color: C.heading }}>Cut path</div>
                     <div style={camSmall}>Which side of the line the bit runs</div>
                     <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
@@ -13023,22 +14253,20 @@ export default function App() {
                       // length minus one bit diameter; at the edge of the part it is the full tab length.
                       const mid = +(camOpt.tabLen - camOpt.outlineToolDia).toFixed(camOpt.units === "inch" ? 3 : 2);
                       return (
-                        <>
-                          <Tip>
-                            Tabs are small bridges of wood the bit leaves uncut on its last pass so the core can't shift once it's cut free. They come in pairs, one on each side of the core straight across from the other. Tab height is measured up from the bottom of the blank.
-                            {" "}Because the bit is round, each bridge is narrowest in the middle of the cut: tab length minus the bit diameter, <b>{mid} {uu}</b> with your {camOpt.outlineToolDia} {uu} bit.
-                          </Tip>
-                          {mid <= 0 && <div style={{ color: C.amber, fontSize: 12, lineHeight: 1.45, marginTop: 6, fontFamily: FONT }}>These tabs won't hold: your {camOpt.outlineToolDia} {uu} bit leaves no wood in the middle of them. Make the tabs longer than the bit is wide.</div>}
-                        </>
+                        <div style={{ color: mid > 0 ? C.labelDim : C.amber, fontSize: 10.5, lineHeight: 1.45, marginTop: 6, fontFamily: "'JetBrains Mono', monospace" }}>
+                          Tabs are small bridges of wood the bit leaves uncut on its last pass so the core can't shift once it's cut free. They come in pairs, one on each side of the core straight across from the other, spaced evenly along the core's sides. Tab length is measured along the cut, tab height is how thick the bridge is, measured up from the bottom of the blank.
+                          {" "}Because the bit is round, each bridge is narrowest in the middle of the cut: tab length minus the bit diameter, which is <b style={{ color: mid > 0 ? C.heading : C.amber }}>{mid} {uu}</b> with your {camOpt.outlineToolDia} {uu} bit.
+                          {mid <= 0 && " That leaves no wood at all in the middle, so the tabs won't hold. Make the tabs longer than the bit is wide."}
+                        </div>
                       );
                     })()}
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13, fontFamily: FONT, marginTop: 6 }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", marginTop: 6 }}>
                       <input type="checkbox" checked={camOpt.rampEntry} onChange={e => setCam("rampEntry", e.target.checked)} /> Ramp into the cut ({camOpt.rampLen} {uu})
                     </label>
-                  </Card>
+                  </div>
             );
             const opPanel = isOutline ? outlinePanel : isMold ? (
-                  <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
+                  <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
                     <div style={{ ...camLabel, color: C.heading }}>Carved press mold</div>
                     <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
                       {[["zigzag", "Zigzag"], ["oneway", "One-way"]].map(([v, l]) => (<button key={v} onClick={() => setCam("profPattern", v)} style={camSeg(camOpt.profPattern === v)}>{l}</button>))}
@@ -13048,13 +14276,13 @@ export default function App() {
                     </div>)}
                     <div style={camSmall}>Mold margin {uu} (surface this far beyond the ski outline)</div>
                     <input type="number" value={camOpt.moldMargin} step={st} min={0} onChange={e => setCam("moldMargin", parseFloat(e.target.value) || 0)} style={camInput} />
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13, fontFamily: FONT, marginTop: 6 }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", marginTop: 6 }}>
                       <input type="checkbox" checked={camOpt.moldInvert} onChange={e => setCam("moldInvert", e.target.checked)} /> Invert (mating / top mold half)
                     </label>
-                    <Tip>
-                      Carves the base curve (camber + rocker) into a mold blank: lowest at the contact line, rising at the tips. Blank must be at least as thick as the tip rise. {camOpt.moldInvert ? "Inverted: swaps high and low for the opposite (top) half of a cassette mold." : ""}
-                    </Tip>
-                  </Card>
+                    <div style={{ color: C.labelDim, fontSize: 10, marginTop: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                      Carves the base curve (camber + rocker) into a mold blank: lowest at the contact line, rising at the tips. Blank must be at least as thick as the tip rise. {camOpt.moldInvert ? "Inverted: flips high↔low for the opposite (top) half of a cassette mold." : ""}
+                    </div>
+                  </div>
                 ) : isSlat ? (() => {
                   const top = (camOpt.slatSide || "bottom") === "top", whole = top || camOpt.slatSections === "whole";
                   const numF = (lab, key, step) => (<div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key] == null ? "" : camOpt[key]} step={step} onChange={e => { const v = parseFloat(e.target.value); setCam(key, isFinite(v) ? v : null); }} style={camInput} /></div>);
@@ -13062,26 +14290,26 @@ export default function App() {
                   const holeAuto = camOpt.slatHoleH == null, holeHv = holeAuto ? +(camOpt.slatBase / 2).toFixed(camOpt.units === "inch" ? 3 : 2) : camOpt.slatHoleH;
                   const holeBad = holeHv - (camOpt.slatHoleDia || 0) / 2 < 0 || holeHv + (camOpt.slatHoleDia || 0) / 2 > camOpt.slatBase;
                   return (
-                  <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
+                  <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
                     <div style={{ ...camLabel, color: C.heading }}>{top ? "Top mold ribs" : "Bottom mold ribs"}</div>
                     {!top && <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
                       {[["whole", "Full length"], ["three", "3-section adjustable"]].map(([v, l]) => (<button key={v} onClick={() => setCam("slatSections", v)} style={camSeg(camOpt.slatSections === v)}>{l}</button>))}
                     </div>}
                     {top && (<>
                       <div style={{ maxWidth: 240 }}>{numF("Gap between bottom and top ribs " + uu, "slatTopGap", st)}</div>
-                      <Tip>
+                      <div style={{ color: C.labelDim, fontSize: 10, marginTop: 4, marginBottom: 6, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
                         The space the ski and anything on top of it (rubber, bladder) take up between the two halves. The top ribs' curved bottom edge is the bottom ribs' curve moved away from it by this much, measured square to the curve, so the gap stays the same up the rocker as well as in the flat middle.
-                      </Tip>
+                      </div>
                     </>)}
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                       {[[top ? "Height above the curve " + uu : "Base height " + uu, "slatBase", st]].concat(!top && camOpt.slatSections === "three" ? [["Overlap " + uu, "slatOverlap", st]] : []).concat([["Copies", "slatCopies", 1], ["Cut into spoilboard " + uu, "cutThrough", st], ["Holding tabs", "tabN", 1], ["Tab length " + uu, "tabLen", st], ["Tab height " + uu, "tabHeight", st]]).map(([lab, key, step]) => (<div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>))}
                     </div>
-                    <Tip>
+                    <div style={{ color: C.labelDim, fontSize: 10, marginTop: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
                       {top
                         ? `Cuts ${camOpt.slatCopies} full-length top ribs, nested into columns that fit across your sheet (sheet size is under Your material sizes). Flat on top; the flat edge sits ${camOpt.slatBase} ${uu} above the highest point of the curve.`
                         : `Cuts ${camOpt.slatCopies}× each rib, nested into columns that fit across your sheet (sheet size is under Your material sizes). The top edge follows the camber and rocker curve; Base height is the material under its lowest point.${camOpt.slatSections === "three" ? " 3-section adds sliding tip and tail pieces (Overlap) so one set fits many lengths." : ""}`}
-                    </Tip>
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13, fontFamily: FONT, marginTop: 8 }}>
+                    </div>
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", marginTop: 8 }}>
                       <input type="checkbox" checked={camOpt.slatHoles} onChange={e => setCam("slatHoles", e.target.checked)} /> {whole ? "Guide holes for a rod or dowel" : "Threaded-rod alignment holes"}
                     </label>
                     {camOpt.slatHoles && (whole ? (<>
@@ -13090,9 +14318,9 @@ export default function App() {
                           <div><div style={camSmall}>From each end {uu}</div><input type="number" value={endIn} step={st} onChange={e => { const v = parseFloat(e.target.value); setCam("slatHoleEndIn", isFinite(v) ? v : null); }} style={camInput} /></div>
                           {numF("Tool number", "slatHoleToolNum", 1)}
                         </div>
-                        <Tip>
+                        <div style={{ color: C.labelDim, fontSize: 10, marginTop: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
                           Three holes in every rib: {endIn} {uu} in from each end and one in the middle, each centered top to bottom in the rib where it sits. They line up through the whole stack, so a {camOpt.slatHoleDia} {uu} dowel or threaded rod keeps the ribs aligned while the glue sets. Drilled straight down with T{camOpt.slatHoleToolNum}, so use a bit the size of the hole.
-                        </Tip>
+                        </div>
                       </>) : (<>
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 6, marginTop: 6 }}>
                           {[["Hole diameter " + uu, "slatHoleDia", st]].map(([lab, key, step]) => (
@@ -13103,22 +14331,22 @@ export default function App() {
                             <div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                           ))}
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, color: C.labelDim, fontSize: 12, fontFamily: FONT }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, color: C.labelDim, fontSize: 10, fontFamily: "'JetBrains Mono', monospace" }}>
                           {holeAuto ? <span>Centered in the base height. Follows the base height when you change it.</span> : (<>
                             <span>Set by you, so it stays put if you change the base height.</span>
                             <button onClick={() => setCam("slatHoleH", null)} style={camSeg(false)}>Center in base</button>
                           </>)}
                         </div>
-                        {holeBad && <div style={{ color: C.amber, fontSize: 12.5, marginTop: 4, fontFamily: FONT }}>The holes reach outside the base height ({camOpt.slatBase} {uu}). On the low spot of the curve they would break through the top of the rib.</div>}
+                        {holeBad && <div style={{ color: C.amber, fontSize: 11, marginTop: 4, fontFamily: "'JetBrains Mono', monospace" }}>The holes reach outside the base height ({camOpt.slatBase} {uu}). On the low spot of the curve they would break through the top of the rib.</div>}
                         <div style={{ marginTop: 6 }}>
                           <div style={camSmall}>End zone {uu} (holes only within this of each end; middle skipped)</div>
                           <input type="number" value={camOpt.slatHoleEndZone} step={st} onChange={e => setCam("slatHoleEndZone", parseFloat(e.target.value) || 0)} style={camInput} />
                         </div>
-                        <Tip>
+                        <div style={{ color: C.labelDim, fontSize: 10, marginTop: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
                           A row of holes every {camOpt.slatHoleSpacing} {uu} within {camOpt.slatHoleEndZone} {uu} of each end of the center ribs (the middle is skipped, since the tip and tail pieces never slide there), plus one per end piece, all at {holeHv} {uu} off the flat bottom. Drilled with T{camOpt.slatHoleToolNum}.
-                        </Tip>
+                        </div>
                       </>))}
-                  </Card>
+                  </div>
                   );
                 })() : isBore ? (() => {
                   const src = camOpt.boreSrc || "design", prof = camOpt.insFlangeProfile || "flat";
@@ -13126,13 +14354,13 @@ export default function App() {
                     <div key={key}><div style={camSmall}>{lab}</div>
                       <input type="number" value={camOpt[key] != null ? camOpt[key] : ""} placeholder="spec sheet" step={step} min={0}
                         onChange={e => { const v = e.target.value === "" ? null : parseFloat(e.target.value); setCam(key, (v != null && isFinite(v)) ? v : null); }} style={camInput} /></div>);
-                  const warn = t => <div style={{ color: C.torch, fontSize: 12, margin: "5px 0", lineHeight: 1.4, fontFamily: FONT }}>{t}</div>;
+                  const warn = t => <div style={{ color: "#e8552a", fontSize: 10.5, margin: "5px 0", lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>{t}</div>;
                   const nDesign = designInsertPts.length;
                   return (
-                  <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
-                    <Tip>
+                  <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
+                    <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 6, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
                       Inserts go in from the bottom of the core, so their flange holds against the pull of the binding screws. Enter your insert's sizes from its maker's spec sheet. The letters match the drawing.
-                    </Tip>
+                    </div>
                     {!ski.alignMarks && warn("Turn on alignment holes above. They hold the core in place when it's turned over for the top face.")}
                     {ski.alignMarks && !camOpt.pinOrigin && warn("Turn on \u201cZero every file on the tail alignment hole\u201d above, so the top face lines up with this one.")}
                     {(() => {   // a set-depth hole deeper than the finished core where it sits would break through the top face
@@ -13147,7 +14375,7 @@ export default function App() {
                       {[["design", `From your design (${nDesign} holes)`], ["grid", "Enter a grid"]].map(([v, l]) => <button key={v} onClick={() => setCam("boreSrc", v)} style={camSeg(src === v)}>{l}</button>)}
                     </div>
 
-                    {src === "design" && nDesign === 0 && warn((ski.mode === "snowboard" && ski.insertPattern === "channel") ? "Channel mounts don't use round inserts. Pick a 2x4 or 4x4 insert pattern, or enter a grid." : "Your design has no inserts yet. Set an insert pattern (snowboards) or turn on inserts under Bindings.")}
+                    {src === "design" && nDesign === 0 && warn((ski.mode === "snowboard" && ski.insertPattern === "channel") ? "Channel mounts don't use round inserts. Pick a 2x4 or 4x4 insert pattern, or enter a grid." : "Your design has no inserts yet. Set an insert pattern (snowboards) or turn on inserts in Binding Mount.")}
                     {src === "grid" && (
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginBottom: 6 }}>
                         {[["Columns", "boreCols", 1], ["Rows", "boreRows", 1], ["Column spacing " + uu, "boreSpaceX", st], ["Row spacing " + uu, "boreSpaceY", st], ["Center (0 tail, 1 tip)", "boreCenter", 0.01]].map(([lab, key, step]) => (
@@ -13167,62 +14395,62 @@ export default function App() {
                       {prof === "cone" && numIn("D \u00b7 Narrow end of the cone " + uu, "insConeBotDia", st)}
                     </div>
                     {prof !== "none" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 4 }}>{numIn("Stepover " + uu, "insStepover", st)}{prof === "cone" && numIn("Cone step height " + uu, "insConeStep", st)}</div>}
-                    {prof !== "none" && <Tip>Stepover: how far the bit moves out between rings while clearing the flange pocket. It must be less than the bit diameter.{prof === "cone" ? " A flat bit cuts the cone as small steps, each kept inside the cone so nothing is cut too wide. Smaller steps fit closer." : ""}</Tip>}
+                    {prof !== "none" && <div style={{ ...camSmall, lineHeight: 1.4, marginBottom: 6 }}>Stepover: how far the bit moves out between rings while clearing the flange pocket. It must be less than the bit diameter.{prof === "cone" ? " A flat bit cuts the cone as small steps, each kept inside the cone so nothing is cut too wide. Smaller steps fit closer." : ""}</div>}
                     <div style={{ display: "flex", gap: 4, marginBottom: 6, alignItems: "center", flexWrap: "wrap" }}>
                       <span style={camSmall}>Barrel hole depth</span>
                       {[["through", "All the way through"], ["depth", "Set depth"]].map(([v, l]) => <button key={v} onClick={() => setCam("insBarrelMode", v)} style={camSeg((camOpt.insBarrelMode || "through") === v)}>{l}</button>)}
                     </div>
                     {camOpt.insBarrelMode === "depth" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 6 }}>{numIn("Depth from the bottom face " + uu, "insBarrelDepth", st)}</div>}
-                    <Tip>
+                    <div style={{ color: C.labelDim, fontSize: 10, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
                       {"\u201c"}All the way through{"\u201d"} drills to the core's finished thickness at each insert, so shaping the top face opens the hole. Nothing is filled in for you, because inserts differ between makers. A bit smaller than the hole is fine: it cuts the hole in a spiral.
-                    </Tip>
+                    </div>
                     {camResult && !camResult.stats && warn(String(camResult.gcode || "").replace(/^; error\n(Error: )?/, ""))}
 
-                  </Card>);
+                  </div>);
                 })() : isPocket ? (
-                  <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
+                  <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
                     <div style={{ ...camLabel, color: C.heading }}>Clear a recess</div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                       {[["Length " + uu, "pocketL", st], ["Width " + uu, "pocketW", st], ["Depth " + uu, "pocketDepth", st], ["Center (0 tail, 1 tip)", "pocketCenterX", 0.01], ["Off center " + uu, "pocketCenterY", st]].map(([lab, key, step]) => (
                         <div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                       ))}
                     </div>
-                    <Tip>
-                      Clears a {camOpt.pocketL}\u00D7{camOpt.pocketW} {uu} rectangle {camOpt.pocketDepth} {uu} deep at {(camOpt.pocketCenterX * 100).toFixed(0)}% of length (back and forth, then a finishing pass). For inlays, weight-relief pockets, or recesses.
-                    </Tip>
-                  </Card>
+                    <div style={{ color: C.labelDim, fontSize: 10, marginTop: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                      Clears a {camOpt.pocketL}\u00D7{camOpt.pocketW} {uu} rectangle {camOpt.pocketDepth} {uu} deep at {(camOpt.pocketCenterX * 100).toFixed(0)}% of length (raster + finish pass). For inlays, weight-relief pockets, or recesses.
+                    </div>
+                  </div>
                 ) : isBaseOp ? (
-                  <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
+                  <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
                     <div style={{ ...camLabel, color: C.heading }}>{camOpt.baseCutter === "router" ? "Cut the base material (router bit)" : "Cut the base material (drag knife, spindle off)"}</div>
-                    <Tip>
-                      Cuts the <b style={{ color: C.value }}>base cut line</b> from your design{ski.edgeInset > 0 ? (ski.edgeWrap === "contact" ? `, contact to contact: sections along each edge's contacts (${ski.edgeInset}mm inset) with the full outline at the tips and tails.` : `: the whole outline, inset ${ski.edgeInset}mm.`) : ": the full outline, since no edge inset is set."} Set the inset and wrap under Core, Steel edges.
-                    </Tip>
+                    <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
+                      Cuts the <b style={{ color: C.value }}>base cut line</b> from your design{ski.edgeInset > 0 ? (ski.edgeWrap === "contact" ? ` — contact-wrap: sections along each edge's contacts (${ski.edgeInset}mm inset) with the full outline at the tips and tails.` : ` — full-wrap: the whole outline inset ${ski.edgeInset}mm.`) : " — full outline (no edge inset set)."} Set the inset & wrap mode back in the Dimensions → base/edge controls.
+                    </div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
                       {camOpt.baseCutter !== "router" && <div><div style={camSmall}>Blade offset {uu}</div><input type="number" value={camOpt.bladeOffset} step={st} min={0.05} onChange={e => setCam("bladeOffset", parseFloat(e.target.value) || 0)} style={camInput} /></div>}
                       {camOpt.baseCutter !== "router" && <div><div style={camSmall}>Lead-in {uu}</div><input type="number" value={camOpt.dragLeadIn} step={st} min={0} onChange={e => setCam("dragLeadIn", parseFloat(e.target.value) || 0)} style={camInput} /></div>}
                       <div><div style={camSmall}>Past the bottom of the sheet {uu}</div><input type="number" value={camOpt.baseCutThrough} step={st} min={0} onChange={e => setCam("baseCutThrough", parseFloat(e.target.value) || 0)} style={camInput} /></div>
                     </div>
-                    <Tip>
+                    <div style={{ color: C.labelDim, fontSize: 10, marginTop: 8, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
                       {camOpt.baseCutter === "router" ? <>The bit runs just outside the base line, so the base keeps the exact shape of the line (the waste side takes the cut). It cuts in passes of Depth per pass, down through the whole sheet ({camOpt.baseStockThick} {uu}) and on into the spoilboard by Past the bottom of the sheet, using the same milling direction as cutting out the core. There are no holding tabs, so tape or vacuum the sheet down well: small offcuts come loose as it finishes. A smaller bit follows tight corners at the tip and tail more closely.</> : <>Put the drag knife in the spindle and set the blade offset for your blade. The blade goes through the whole sheet ({camOpt.baseStockThick} {uu}, under Your material sizes) and on into the spoilboard by Past the bottom of the sheet, so it cuts all the way through: {+((camOpt.baseStockThick || 0) + (camOpt.baseCutThrough || 0)).toFixed(camOpt.units === "inch" ? 3 : 2)} {uu} below the top of the sheet in all. The spindle stays off. It plunges in the waste, runs a short lead-in to line the blade up, then follows the base line, swiveling at corners. Tape or vacuum the base down.</>}
-                    </Tip>
-                  </Card>
+                    </div>
+                  </div>
                 ) : (
-                  <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
+                  <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
                     <div style={{ ...camLabel, color: C.heading }}>Shape the top face (thickness taper)</div>
                     <div style={camSmall}>Path</div>
                     <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
                       {[["loops", "Loops, outside in"], ["zigzag", "Zigzag"], ["oneway", "One-way"]].map(([v, l]) => (<button key={v} onClick={() => setCam("taperPattern", v)} style={camSeg((camOpt.taperPattern || "loops") === v)}>{l}</button>))}
                     </div>
                     {(camOpt.taperPattern || "loops") === "loops" ? (
-                      <Tip>
+                      <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 6, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
                         The bit works from the outside in, in loops: down one side the full length, across past the end, back up the other side, then one step in, and so on to the center line. The core is always on the bit's right as it moves (seen from above), so every pass along a glued-on sidewall cuts it the same way, with the bit pressing the wall toward the core instead of pulling it off. Recommended whenever the core has glued-on sidewalls.
                         {!camOpt.spindleCW && " Your spindle is set to turn counterclockwise, so the loops run the other way round to cut the walls the same way."}
-                      </Tip>
+                      </div>
                     ) : (<>
                     {camOpt.taperPattern === "oneway" && (<div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
                       {[["+", "Tail → Tip"], ["-", "Tip → Tail"]].map(([v, l]) => (<button key={v} onClick={() => setCam("profDir", v)} style={camSeg(camOpt.profDir === v)}>{l}</button>))}
                     </div>)}
-                    <div style={{ color: C.amber, fontSize: 12, marginBottom: 6, lineHeight: 1.45, fontFamily: FONT }}>
+                    <div style={{ color: C.amber, fontSize: 10, marginBottom: 6, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
                       Straight lanes back and forth: only the two outermost lanes are set to a fixed direction. Wherever the core is narrower than its widest point (the waist, and toward the tip and tail), the glued-on sidewall is cut by the inner lanes, and half of them run the wrong way for it, which can tear the wall off. Use Loops for a core with glued-on sidewalls.
                     </div>
                     <div style={camSmall}>Direction of the two outermost lanes</div>
@@ -13231,32 +14459,32 @@ export default function App() {
                     </div>
                     </>)}
                     <div><div style={camSmall}>Edge overlap {uu}</div><NumberInput value={camOpt.edgeOverlap} step={st} min={0} onCommit={v => setCam("edgeOverlap", v)} style={camInput} /></div>
-                    <Tip>
-                      Edge overlap pushes the bit a little past the assembled core's edge so the walls and corners cut clean. The carve already covers the assembled width you measured, sidewalls included.
-                    </Tip>
+                    <div style={{ color: C.labelDim, fontSize: 10, marginTop: 6, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                      The carve reaches out to your assembled core's edge automatically — it uses the assembled width you measured up top, which already includes the glued-on sidewalls, so you don't re-enter the wall thickness here. Edge overlap just pushes the cutter a hair further past that edge so the walls and corners cut clean all the way through.
+                    </div>
                     {(() => {
                       const tR = (camOpt.taperToolDia || 0) / 2, hasV = !!(ski.vcutTip || ski.vcutTail);
                       return (
-                        <Card data-wn="cam-endover" style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginTop: 10 }}>
-                          <div style={{ ...camLabel, color: C.heading }}>Past the tip and tail ends</div>
-                          <Tip>
+                        <div data-wn="cam-endover" style={{ border: `1px solid ${C.amber}`, background: `rgba(${C.amberRGB},0.08)`, borderRadius: 4, padding: 8, marginTop: 10 }}>
+                          <div style={{ color: C.amber, fontSize: 11.5, fontWeight: 700, marginBottom: 4, fontFamily: "'JetBrains Mono', monospace" }}>Past the tip and tail ends</div>
+                          <div style={{ color: C.label, fontSize: 10.5, lineHeight: 1.5, marginBottom: 6, fontFamily: "'JetBrains Mono', monospace" }}>
                             Every pass already runs past both ends of the core: the bit's center goes half the bit's width ({+tR.toFixed(camOpt.units === "inch" ? 3 : 2)} {uu} with this bit) beyond the furthest point, so the whole bit passes over the ends{hasV ? ", including the very point of your V-cuts" : ""}, as long as the core sits exactly where the file expects it.
                             {" "}If your core could sit a little off (it was placed by hand, or the pins have some play), add that much here so nothing is left uncut at the ends.
-                          </Tip>
-                          <div style={{ maxWidth: 220 }}><div style={camSmall}>Extra past the ends {uu}</div><NumberInput value={camOpt.taperEndOver || 0} step={st} min={0} onCommit={v => setCam("taperEndOver", Math.max(0, v))} style={camInput} /></div>
-                          <div style={{ color: C.labelDim, fontSize: 12, marginTop: 5, lineHeight: 1.4, fontFamily: FONT }}>
-                            The bit's center goes {+(tR + (camOpt.taperEndOver || 0)).toFixed(camOpt.units === "inch" ? 3 : 2)} {uu} past each end, and its edge another {+tR.toFixed(camOpt.units === "inch" ? 3 : 2)} {uu} beyond that. Keep clamps and pins clear of it.
                           </div>
-                        </Card>);
+                          <div style={{ maxWidth: 220 }}><div style={camSmall}>Extra past the ends {uu}</div><NumberInput value={camOpt.taperEndOver || 0} step={st} min={0} onCommit={v => setCam("taperEndOver", Math.max(0, v))} style={camInput} /></div>
+                          <div style={{ color: C.labelDim, fontSize: 10, marginTop: 5, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
+                            The bit's center goes {+(tR + (camOpt.taperEndOver || 0)).toFixed(camOpt.units === "inch" ? 3 : 2)} {uu} past each end, and its edge another {+tR.toFixed(camOpt.units === "inch" ? 3 : 2)} {uu} beyond that. Leave room on the table for it, and keep clamps and pins clear.
+                          </div>
+                        </div>);
                     })()}
-                  </Card>
+                  </div>
             );
             const outputBody = (<>
                 {camResult.stats && (
                   <>
-                    <div style={{ background: C.inputBg, borderRadius: 7, padding: "8px 10px", marginBottom: 6, fontFamily: FONT, fontSize: 12.5, color: C.heading, lineHeight: 1.5, fontWeight: 600 }}>
-                      {({ "MOLD BLANK": "Mold blank", "BASE SHEET": "Base sheet", "STOCK BLANK": "Blank" })[camResult.stats.stockLbl] || camResult.stats.stockLbl}: {camResult.stats.stockX} × {camResult.stats.stockY} {camResult.stats.unit}
-                      <div style={{ fontWeight: 400, fontSize: 12, marginTop: 2 }}>
+                    <div style={{ background: C.heading, borderRadius: 4, padding: "8px 10px", marginBottom: 6, fontFamily: "'JetBrains Mono', monospace", fontSize: 11.5, color: C.bgDeep, lineHeight: 1.5, fontWeight: 700 }}>
+                      {camResult.stats.stockLbl}: {camResult.stats.stockX} × {camResult.stats.stockY} {camResult.stats.unit}
+                      <div style={{ fontWeight: 400, fontSize: 10.5, marginTop: 2 }}>
                         {camResult.stats.stockKind === "mold"
                           ? `≥ ${camResult.stats.stockT} ${camResult.stats.unit} thick (carve + base) · you set ${camResult.stats.setThick}`
                           : camResult.stats.stockKind === "sheet"
@@ -13264,7 +14492,7 @@ export default function App() {
                           : `${camResult.stats.setThick} ${camResult.stats.unit} thick`}
                       </div>
                     </div>
-                    <div style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "8px 10px", marginBottom: 8, fontFamily: FONT, fontSize: 12.5, color: C.value, lineHeight: 1.6 }}>
+                    <div style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: "8px 10px", marginBottom: 8, fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: C.value, lineHeight: 1.6 }}>
                       {CAM_STEP_NAMES[camOpt.op] || camOpt.op} {"\u00b7"} Z {camResult.stats.minZ} to {camResult.stats.maxZ} {camResult.stats.unit} {"\u00b7"} about <b style={{ color: C.heading }}>{camResult.stats.estMin} min</b> · {camResult.stats.lines.toLocaleString()} lines of G-code
                     </div>
                   </>
@@ -13272,20 +14500,27 @@ export default function App() {
                 {camResult && !camResult.stats && (() => {
                   // Say exactly why there's no file, right above the greyed-out button.
                   const msg = String(camResult.gcode || "").startsWith("; error") ? String(camResult.gcode).split("\n").slice(1).join(" ").replace(/^\s*Error:\s*/, "").trim() : "";
-                  return msg ? <div style={{ background: `rgba(${C.amberRGB},0.10)`, border: `1px solid ${C.amber}`, color: C.amber, borderRadius: 7, padding: "8px 10px", marginBottom: 8, fontSize: 12.5, lineHeight: 1.45, fontFamily: FONT }}>Can't make this file yet: {msg}</div> : null;
+                  return msg ? <div style={{ background: `rgba(${C.amberRGB},0.10)`, border: `1px solid ${C.amber}`, color: C.amber, borderRadius: 4, padding: "8px 10px", marginBottom: 8, fontSize: 11, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>Can't make this file yet: {msg}</div> : null;
                 })()}
                 <div style={{ display: "flex", gap: 8 }}>
                   <button onClick={downloadCAM} disabled={!camResult || !camResult.stats} title={!camResult || !camResult.stats ? "Fix the problem shown above first" : undefined} style={{ ...primaryBtn, flex: 1, padding: "10px 8px", opacity: (!camResult || !camResult.stats) ? 0.45 : 1, cursor: (!camResult || !camResult.stats) ? "not-allowed" : "pointer" }}>Download file</button>
-                  <button onClick={openSetupSheet} title="Printable setup sheet: tool, stock, zeroing, run time" style={{ ...secondaryBtn, color: C.label, padding: "10px 14px", whiteSpace: "nowrap" }}>Setup sheet</button>
+                  <button onClick={openSetupSheet} title="Printable setup sheet: tool, stock, zeroing, run time" style={{ ...secondaryBtn, color: C.label, padding: "10px 14px", whiteSpace: "nowrap" }}>▤ Setup sheet</button>
                 </div>
-                <button onClick={() => setSimReq(n => n + 1)} disabled={!camResult || !camResult.stats} style={{ ...secondaryBtn, width: "100%", marginTop: 6, opacity: (!camResult || !camResult.stats) ? 0.45 : 1 }} title="Plays the bit along this file in the preview, showing what it has cut so far">Simulate the cut in the preview</button>
-                <div style={{ color: C.labelDim, fontSize: 12, marginTop: 8, lineHeight: 1.45, fontFamily: FONT }}>
+                <button onClick={() => setSimReq(n => n + 1)} disabled={!camResult || !camResult.stats} style={{ ...secondaryBtn, width: "100%", marginTop: 6, opacity: (!camResult || !camResult.stats) ? 0.45 : 1 }} title="Plays the bit along this file in the preview, showing what it has cut so far">{"\u25B6"} Simulate the cut in the preview</button>
+                <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 8, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
                   Units in the file: {camOpt.units === "inch" ? "inches (G20)" : "millimeters (G21)"}. Tool changes follow the machine profile you picked. Always air-cut above the stock first and check your zero point before cutting.
                 </div>
             </>);
             return (
               <>
-                <Group k="camSetup" isOpen={camSec.setup} onToggle={() => toggleCamSec("setup")} title="Machine setup">
+                <div style={{ color: C.value, fontSize: 12, lineHeight: 1.5, marginBottom: 10 }}>
+                  This makes the machine files (G-code) for your CNC router. Pick what you're cutting, then work through the steps in order. Each step that makes a file has its own settings, preview, and download.
+                </div>
+                <div style={{ display: "flex", gap: 6, marginBottom: 6, justifyContent: "flex-end" }}>
+                  <button onClick={() => setAllCamSec(true)} style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.labelDim, borderRadius: 3, padding: "3px 8px", fontSize: 10, cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>Expand all</button>
+                  <button onClick={() => setAllCamSec(false)} style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.labelDim, borderRadius: 3, padding: "3px 8px", fontSize: 10, cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>Collapse all</button>
+                </div>
+                <AccordionSection isOpen={camSec.setup} onToggle={() => toggleCamSec("setup")} title="Machine setup">
                 <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
                   <div style={{ flex: 1 }}>
                     <div style={camLabel}>Units</div>
@@ -13296,122 +14531,122 @@ export default function App() {
                   <div style={{ flex: 1 }}>
                     <div style={camLabel}>Where Z = 0 is set</div>
                     <div style={{ display: "flex", gap: 4 }}>
-                      {[["bed", "Table"], ["stocktop", "Top of stock"]].map(([v, l]) => (<button key={v} onClick={() => setCam("zZero", v)} style={camSeg(camOpt.zZero === v)}>{l}</button>))}
+                      {[["bed", "Machine bed"], ["stocktop", "Top of the stock"]].map(([v, l]) => (<button key={v} onClick={() => setCam("zZero", v)} style={camSeg(camOpt.zZero === v)}>{l}</button>))}
                     </div>
                   </div>
                 </div>
-                <div style={{ ...camLabel, marginTop: 8 }}>Zero point</div>
+                <div style={{ ...camLabel, marginTop: 8 }}>Spindle and zero point</div>
                 <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 8, flexWrap: "wrap" }}>
-                  {[["corner", "Corner"], ["center", "Center"], ["tailmark", "Centerline mark"]].map(([v, l]) => (<button key={v} onClick={() => setCam("origin", v)} style={camSeg(camOpt.origin === v)}>{l}</button>))}
-                </div>
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13, fontFamily: FONT, marginBottom: 8 }}>
-                    <input type="checkbox" checked={camOpt.spindleCW} onChange={e => setCam("spindleCW", e.target.checked)} /> Spindle turns clockwise
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>
+                    <input type="checkbox" checked={camOpt.spindleCW} onChange={e => setCam("spindleCW", e.target.checked)} /> Spindle CW
                   </label>
+                  {[["corner", "Corner"], ["center", "Center"], ["tailmark", "Centerline mark"]].map(([v, l]) => (<button key={v} onClick={() => setCam("origin", v)} style={{ ...camSeg(camOpt.origin === v), flex: "none", padding: "6px 10px" }}>{v === "tailmark" ? l : l + " origin"}</button>))}
+                </div>
                 {camOpt.origin === "tailmark" && <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
                   <div style={camSmall}>Behind the ski's tail end {camOpt.units === "inch" ? "in" : "mm"}</div>
                   <NumberInput value={camOpt.zeroMarkGap} step={camOpt.units === "inch" ? 0.25 : 5} min={0} onCommit={v => setCam("zeroMarkGap", Math.max(0, v))} style={{ ...camInput, width: 80 }} />
                 </div>}
-                <Tip>The zero point is where you set X0 Y0 for files that don't use the alignment holes. Centerline mark puts it on the ski's centerline, a set distance behind the tail end, so the core and the base share one reference: draw the centerline on each blank or sheet and mark the point. Core files on alignment pins zero on the tail hole, and the mold ribs and a recess always zero on a corner.</Tip>
-                </Group>
-                <Group k="camMaterials" isOpen={camSec.materials} onToggle={() => toggleCamSec("materials")} title="Your material sizes">
+                <div style={{ ...camSmall, lineHeight: 1.4, marginBottom: 6 }}>Where X and Y are zeroed for files that don't use the alignment holes, such as the base sheet. Centerline mark: a mark on the ski's centerline, this far behind where the ski's tail end will be, the same for every file of the ski, so the core and the base share one reference. Draw the centerline on each blank or sheet and mark the point. Core files on the alignment pins zero on the tail alignment hole, which is also on the centerline. The press mold ribs and a recess always zero on a corner.</div>
+                </AccordionSection>
+                <AccordionSection isOpen={camSec.materials} onToggle={() => toggleCamSec("materials")} title="Your material sizes">
                 {(camOpt.batchN || 1) > 1 && (camOpt.job === "core" || camOpt.job === "coreInserts") && (() => {
                   const inchB = camOpt.units === "inch", gap = camOpt.batchGap != null ? camOpt.batchGap : (inchB ? 1 : 25.4);
                   const bw = camOpt.batchBlankW > 0 ? camOpt.batchBlankW : (camOpt.stockW > 0 ? camOpt.stockW : null), fmtB = v => +(+v).toFixed(inchB ? 3 : 1);
                   return (
-                    <Card style={{ marginBottom: 10, padding: 9, border: `1px solid ${C.inputBorder}`, borderRadius: 7 }}>
-                      <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>{camOpt.batchN} blanks, side by side</div>
+                    <div style={{ marginBottom: 10, padding: 9, border: `1px solid ${C.heading}`, borderRadius: 5, background: C.inputBg }}>
+                      <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>{camOpt.batchN} BLANKS, SIDE BY SIDE</div>
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
                         <div><div style={camSmall}>Width of one blank {uu}</div><NumberInput value={bw != null ? bw : ""} step={inchB ? 0.125 : 1} min={0} onCommit={v => setCam("batchBlankW", Math.max(0, v))} style={camInput} /></div>
                         <div><div style={camSmall}>Gap between blanks {uu}</div><NumberInput value={gap} step={inchB ? 0.125 : 1} min={0} onCommit={v => setCam("batchGap", Math.max(0, v))} style={camInput} /></div>
                       </div>
                       <div style={{ ...camSmall, lineHeight: 1.45, marginTop: 5 }}>{bw != null ? `Blanks ${fmtB(bw + gap)} ${uu} apart, corner to corner (and center to center). Each core is cut centered in its own blank. Same settings as in Cores at once below; keep them the same for every file in the batch.` : "Enter the width of one blank, so the app knows how far apart the blanks sit."}</div>
-                    </Card>
+                    </div>
                   );
                 })()}
-                <Card style={{ marginBottom: 10, padding: 9, border: `1px solid ${C.inputBorder}`, borderRadius: 7 }}>
+                <div style={{ marginBottom: 10, padding: 9, border: `1px solid ${C.heading}`, borderRadius: 5, background: C.inputBg }}>
                   {(camOpt.op === "taper" || isMold) ? (<>
-                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>Your assembled core, measured after gluing the walls</div>
-                    <Tip>
-                      This cut runs on the <b style={{ color: C.value }}>finished blank</b> (the core with its sidewalls glued on), not the raw stock. Once the glue has cured, measure the <b style={{ color: C.value }}>widest point (at the tip)</b>, walls included, for Width, and the overall <b style={{ color: C.value }}>length</b> for Length.
-                    </Tip>
+                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>① YOUR ASSEMBLED CORE — measure after gluing walls</div>
+                    <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.55, fontFamily: "'JetBrains Mono', monospace" }}>
+                      This cut runs on the <b style={{ color: C.value }}>finished blank</b> — core with sidewalls glued on, NOT the raw stock. 1) Glue &amp; cure the walls. 2) Measure the <b style={{ color: C.value }}>widest point (at the tip)</b>, walls included → Width. 3) Measure overall <b style={{ color: C.value }}>length</b> → Length.
+                    </div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                       {[["Length", "stockL"], ["Width at the tip", "stockW"], ["Thickness", "stockThick"]].map(([lab, key]) => (
                         <div key={key}><div style={camSmall}>{lab}</div><NumberInput value={camOpt[key]} step={camOpt.units === "inch" ? 0.25 : 5} min={0} onCommit={v => setCam(key, v)} style={camInput} /></div>
                       ))}
                     </div>
                     {camOpt.pinOrigin && ski.alignMarks ? (
-                    <div style={{ marginTop: 8, padding: 7, border: `1px solid ${C.accent}`, borderRadius: 7, color: C.value, fontSize: 12, lineHeight: 1.5, fontFamily: FONT }}>
+                    <div style={{ marginTop: 8, padding: 7, border: `1px solid ${C.heading}`, borderRadius: 4, color: C.value, fontSize: 10.5, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
                       <b style={{ color: C.heading }}>On the machine:</b> set the core top face up on its alignment pins, the same way it was cut out (tail at the same end). This file is zeroed on the center of the tail alignment hole, so keep that zero; don't zero on a corner. The sizes above are only used to check the carve stays on the core.
                     </div>) : (
-                    <div style={{ marginTop: 8, padding: 7, border: `1px solid ${C.accent}`, borderRadius: 7, color: C.value, fontSize: 12, lineHeight: 1.5, fontFamily: FONT }}>
-                      <b style={{ color: C.heading }}>On the machine:</b> the core has sidecut, so it isn't a rectangle. Line it up down the <b>centerline of the bed</b>, then zero X / Y / Z at the <b>bottom-left corner of its rectangular envelope</b> (the box around the widest points, not the tapered edge itself). Do <b>not</b> set a work offset. This cut is always zeroed right at the corner.
+                    <div style={{ marginTop: 8, padding: 7, border: `1px solid ${C.heading}`, borderRadius: 4, color: C.value, fontSize: 10.5, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
+                      <b style={{ color: C.heading }}>On the machine:</b> the core has sidecut, so it isn't a rectangle. Line it up down the <b>centerline of the bed</b>, then zero X / Y / Z at the <b>bottom-left corner of its rectangular envelope</b> (the bounding box around the widest points — not the tapered edge itself). Do <b>not</b> set a work offset. This cut never centers — it's zeroed right at the corner.
                     </div>)}
-                    {camStock && <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 6, fontFamily: FONT, color: camStock.fits ? C.ok : C.torch }}>{camStock.fits ? "✓ Fits your measured core" : `✗ Too big by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
+                    {camStock && <div style={{ fontSize: 11, fontWeight: 700, marginTop: 6, fontFamily: "'JetBrains Mono', monospace", color: camStock.fits ? C.ok : "#e8552a" }}>{camStock.fits ? "✓ toolpath fits your measured core" : `✗ toolpath exceeds it by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
                   </>) : isOutline ? (<>
-                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>Your core blank</div>
-                    <div style={{ color: C.labelDim, fontSize: 12, marginBottom: 6, fontFamily: FONT }}>{camResult.stats ? `Needs at least ${camResult.stats.stockX} × ${camResult.stats.stockY} ${uu}` : `In ${uu}`}</div>
+                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>① YOUR RAW CORE BLANK</div>
+                    <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 6, fontFamily: "'JetBrains Mono', monospace" }}>The blank you cut the profile FROM ({camOpt.units === "inch" ? "in" : "mm"}){camResult.stats ? ` · min needed ${camResult.stats.stockX}×${camResult.stats.stockY}` : ""}</div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                       {[["Length", "stockL"], ["Width", "stockW"], ["Thickness", "stockThick"]].map(([lab, key]) => (
                         <div key={key}><div style={camSmall}>{lab}</div><NumberInput value={camOpt[key]} step={camOpt.units === "inch" ? 0.25 : 5} min={0} onCommit={v => setCam(key, v)} style={camInput} /></div>
                       ))}
                     </div>
                     {camOpt.pinOrigin && ski.alignMarks ? (
-                      <div style={{ color: C.labelDim, fontSize: 12, marginTop: 6, lineHeight: 1.45, fontFamily: FONT }}>This file is zeroed on the tail alignment hole, on the blank's lengthwise centerline, so the core is cut centered in the blank. See the steps below for where to set X0 Y0.</div>
+                      <div style={{ color: C.labelDim, fontSize: 10, marginTop: 6, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>This file is zeroed on the tail alignment hole, on the blank's lengthwise centerline, so the core is cut centered in the blank. See the steps below for where to set X0 Y0.</div>
                     ) : (<>
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: camOpt.centerInStock ? C.accentText : C.label, fontSize: 12.5, fontFamily: FONT, marginTop: 7 }}>
-                      <input type="checkbox" checked={camOpt.centerInStock} onChange={e => setCam("centerInStock", e.target.checked)} /> Center the core in the blank
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: camOpt.centerInStock ? C.heading : C.label, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace", marginTop: 7 }}>
+                      <input type="checkbox" checked={camOpt.centerInStock} onChange={e => setCam("centerInStock", e.target.checked)} /> Center profile in stock (follows the stringer)
                     </label>
-                    <Tip>Centering keeps the core on the blank's middle strip. Zero at the blank's bottom-left corner.</Tip>
+                    <div style={{ color: C.labelDim, fontSize: 9.5, marginTop: 3, fontFamily: "'JetBrains Mono', monospace" }}>Only the outline cut centers — zero at the blank's bottom-left corner.</div>
                     </>)}
-                    {camStock && <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 6, fontFamily: FONT, color: camStock.fits ? C.ok : C.torch }}>{camStock.fits ? "✓ Fits your stock" : `✗ Too big by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
+                    {camStock && <div style={{ fontSize: 11, fontWeight: 700, marginTop: 6, fontFamily: "'JetBrains Mono', monospace", color: camStock.fits ? C.ok : "#e8552a" }}>{camStock.fits ? "✓ toolpath fits your stock" : `✗ exceeds stock by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
                   </>) : isBaseOp ? (<>
-                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>Your base sheet (P-tex)</div>
-                    <div style={{ color: C.labelDim, fontSize: 12, marginBottom: 8, lineHeight: 1.5, fontFamily: FONT }}>
-                      {camResult.stats ? `Needs at least ${camResult.stats.stockX} × ${camResult.stats.stockY} ${camResult.stats.unit}` : `In ${uu}`}
+                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>① YOUR BASE MATERIAL (P-tex sheet)</div>
+                    <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
+                      This is the base sheet you're cutting, NOT the core blank. It's thin and usually oversized. Enter the sheet you're laying on the bed.{camResult.stats ? ` Min needed ${camResult.stats.stockX}×${camResult.stats.stockY} ${camResult.stats.unit}.` : ""}
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                       {[["Length", "baseStockL"], ["Width", "baseStockW"], ["Thickness", "baseStockThick"]].map(([lab, key]) => (
                         <div key={key}><div style={camSmall}>{lab}</div><NumberInput value={camOpt[key]} step={camOpt.units === "inch" ? (key === "baseStockThick" ? 0.01 : 0.5) : (key === "baseStockThick" ? 0.5 : 10)} min={0} onCommit={v => setCam(key, v)} style={camInput} /></div>
                       ))}
                     </div>
-                    <div style={{ color: C.labelDim, fontSize: 11.5, marginTop: 5, fontFamily: FONT }}>Zero at the bottom-left corner of the base sheet. Tape or vacuum it down flat.</div>
-                    {camStock && <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 6, fontFamily: FONT, color: camStock.fits ? C.ok : C.torch }}>{camStock.fits ? "✓ Fits your base sheet" : `✗ Too big by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
+                    <div style={{ color: C.labelDim, fontSize: 9.5, marginTop: 5, fontFamily: "'JetBrains Mono', monospace" }}>Zero at the bottom-left corner of the base sheet. Tape or vacuum it down flat.</div>
+                    {camStock && <div style={{ fontSize: 11, fontWeight: 700, marginTop: 6, fontFamily: "'JetBrains Mono', monospace", color: camStock.fits ? C.ok : "#e8552a" }}>{camStock.fits ? "✓ toolpath fits your base sheet" : `✗ exceeds sheet by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
                   </>) : (<>
                     {isSlat ? (<>
-                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>Your rib sheet (MDF or plywood)</div>
-                    <Tip>
+                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>① YOUR RIB SHEET (MDF or plywood)</div>
+                    <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>
                       The sheet the ribs are cut from, not the core blank. Its thickness is how thick each rib is. The ribs lie along the sheet's length and stack across its width; when a column of ribs fills the width, the next column starts beside it along the length.
-                    </Tip>
+                    </div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                       {[["Length", "slatSheetL"], ["Width", "slatSheetW"], ["Thickness", "slatStockThick"]].map(([lab, key]) => (
                         <div key={key}><div style={camSmall}>{lab}</div><NumberInput value={camOpt[key] != null ? camOpt[key] : ""} step={camOpt.units === "inch" ? (key === "slatStockThick" ? 0.01 : 1) : (key === "slatStockThick" ? 0.5 : 10)} min={0} onCommit={v => setCam(key, v)} style={camInput} /></div>
                       ))}
                     </div>
-                    {!(camOpt.slatStockThick > 0) && <div style={{ color: C.amber, fontSize: 12, marginTop: 5, fontFamily: FONT }}>Enter the sheet's thickness.</div>}
-                    <div style={{ color: C.labelDim, fontSize: 11.5, marginTop: 5, fontFamily: FONT }}>Zero at the bottom-left corner of the sheet.</div>
-                    {camStock && <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 6, fontFamily: FONT, color: camStock.fits ? C.ok : C.torch }}>{camStock.fits ? "✓ Fits your sheet" : `✗ Too big by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
+                    {!(camOpt.slatStockThick > 0) && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 5, fontFamily: "'JetBrains Mono', monospace" }}>Enter the sheet's thickness.</div>}
+                    <div style={{ color: C.labelDim, fontSize: 9.5, marginTop: 5, fontFamily: "'JetBrains Mono', monospace" }}>Zero at the bottom-left corner of the sheet.</div>
+                    {camStock && <div style={{ fontSize: 11, fontWeight: 700, marginTop: 6, fontFamily: "'JetBrains Mono', monospace", color: camStock.fits ? C.ok : "#e8552a" }}>{camStock.fits ? "✓ toolpath fits your sheet" : `✗ exceeds it by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
                   </>) : isPocket ? (<>
-                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>The piece you're cutting the recess into</div>
-                    <div style={{ color: C.labelDim, fontSize: 12, marginBottom: 6, fontFamily: FONT }}>{camResult.stats ? `Needs at least ${camResult.stats.stockX} × ${camResult.stats.stockY} ${uu}` : `In ${uu}`}</div>
+                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>① THE PIECE YOU'RE CUTTING THE RECESS INTO</div>
+                    <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 6, fontFamily: "'JetBrains Mono', monospace" }}>Its own sizes, kept apart from the core blank ({camOpt.units === "inch" ? "in" : "mm"}){camResult.stats ? ` · min needed ${camResult.stats.stockX}×${camResult.stats.stockY}` : ""}</div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                       {[["Length", "pocketStockL"], ["Width", "pocketStockW"], ["Thickness", "pocketStockThick"]].map(([lab, key]) => (
                         <div key={key}><div style={camSmall}>{lab}</div><NumberInput value={camOpt[key]} step={camOpt.units === "inch" ? 0.25 : 5} min={0} onCommit={v => setCam(key, v)} style={camInput} /></div>
                       ))}
                     </div>
-                    {camStock && <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 6, fontFamily: FONT, color: camStock.fits ? C.ok : C.torch }}>{camStock.fits ? "✓ Fits your piece" : `✗ Too big by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
+                    {camStock && <div style={{ fontSize: 11, fontWeight: 700, marginTop: 6, fontFamily: "'JetBrains Mono', monospace", color: camStock.fits ? C.ok : "#e8552a" }}>{camStock.fits ? "✓ toolpath fits your piece" : `✗ exceeds it by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
                   </>) : (<>
-                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>Your core blank</div>
-                    <div style={{ color: C.labelDim, fontSize: 12, marginBottom: 6, fontFamily: FONT }}>{camResult.stats ? `Needs at least ${camResult.stats.stockX} × ${camResult.stats.stockY} ${uu}` : `In ${uu}`}</div>
+                    <div style={{ ...camLabel, color: C.heading, marginBottom: 5 }}>① YOUR CORE BLANK</div>
+                    <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 6, fontFamily: "'JetBrains Mono', monospace" }}>The blank the core is cut from ({camOpt.units === "inch" ? "in" : "mm"}){camResult.stats ? ` · min needed ${camResult.stats.stockX}×${camResult.stats.stockY}` : ""}</div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                       {[["Length", "stockL"], ["Width", "stockW"], ["Thickness", "stockThick"]].map(([lab, key]) => (
                         <div key={key}><div style={camSmall}>{lab}</div><NumberInput value={camOpt[key]} step={camOpt.units === "inch" ? 0.25 : 5} min={0} onCommit={v => setCam(key, v)} style={camInput} /></div>
                       ))}
                     </div>
-                    {camStock && <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 6, fontFamily: FONT, color: camStock.fits ? C.ok : C.torch }}>{camStock.fits ? "✓ Fits your stock" : `✗ Too big by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
+                    {camStock && <div style={{ fontSize: 11, fontWeight: 700, marginTop: 6, fontFamily: "'JetBrains Mono', monospace", color: camStock.fits ? C.ok : "#e8552a" }}>{camStock.fits ? "✓ toolpath fits your stock" : `✗ exceeds it by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</div>}
                   </>)}
                   </>)}
-                </Card>
-                </Group>
+                </div>
+                </AccordionSection>
                 {(() => {
                   const job = camOpt.job || (designInsertPts.length ? "coreInserts" : "core");
                   const cvG = v => camOpt.units === "inch" ? +(v / 25.4).toFixed(3) : +v.toFixed(1);
@@ -13653,11 +14888,11 @@ export default function App() {
                     const W = 170, H = 270;
                     if (sc.kind === "bench") return (
                       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ display: "block" }}>
-                        <rect x="8" y="150" width={W - 16} height="10" fill="rgba(176,130,78,0.35)" />
-                        <rect x="22" y="160" width="8" height="70" fill="rgba(176,130,78,0.25)" /><rect x={W - 30} y="160" width="8" height="70" fill="rgba(176,130,78,0.25)" />
+                        <rect x="8" y="150" width={W - 16} height="10" fill="rgba(200,147,90,0.35)" />
+                        <rect x="22" y="160" width="8" height="70" fill="rgba(200,147,90,0.25)" /><rect x={W - 30} y="160" width="8" height="70" fill="rgba(200,147,90,0.25)" />
                         <rect x="30" y="138" width={W - 60} height="12" rx="3" fill={`rgba(${C.boneRGB},0.25)`} stroke={`rgba(${C.boneRGB},0.6)`} />
-                        <text x={W / 2} y="110" textAnchor="middle" fill={C.heading} fontSize="12" fontWeight="700" fontFamily={FONT}>{sc.label || "Off the machine"}</text>
-                        <text x={W / 2} y="128" textAnchor="middle" fill={C.label} fontSize="9.5" fontFamily={FONT}>off the machine</text>
+                        <text x={W / 2} y="110" textAnchor="middle" fill={C.heading} fontSize="12" fontWeight="700" fontFamily="JetBrains Mono, monospace">{sc.label || "Off the machine"}</text>
+                        <text x={W / 2} y="128" textAnchor="middle" fill={C.label} fontSize="9.5" fontFamily="JetBrains Mono, monospace">off the machine</text>
                       </svg>);
                     const bx = 14, by = 26, bw = W - 28, bh = H - 52;            // the table
                     const px = W / 2, pw = 34, py0 = by + 20, py1 = by + bh - 20;  // the part, tail at the bottom
@@ -13670,61 +14905,60 @@ export default function App() {
                     return (
                       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ display: "block" }}>
                         <rect x={bx} y={by} width={bw} height={bh} fill={`rgba(${C.dimRGB},0.06)`} stroke={`rgba(${C.dimRGB},0.45)`} strokeDasharray="3 3" />
-                        <text x={bx + 4} y={by - 6} fill={C.label} fontSize="9" fontFamily={FONT}>Machine table</text>
+                        <text x={bx + 4} y={by - 6} fill={C.label} fontSize="8.5" fontFamily="JetBrains Mono, monospace">MACHINE TABLE</text>
                         {sc.part === "blank"
-                          ? <rect x={px - pw / 2} y={py0 - 8} width={pw} height={py1 - py0 + 16} fill={sc.face === "bottom" ? `rgba(${C.blueRGB},0.16)` : "rgba(176,130,78,0.18)"} stroke={faceCol} strokeWidth="1.4" />
-                          : <path d={coreShape} fill={sc.face === "bottom" ? `rgba(${C.blueRGB},0.16)` : "rgba(176,130,78,0.18)"} stroke={faceCol} strokeWidth="1.4" />}
-                        {sc.channel && [-1, 1].map(sg => <line key={sg} x1={px + sg * 11} y1={hy(0.1)} x2={px + sg * 11} y2={hy(0.88)} stroke={C.torch} strokeWidth="3" opacity="0.8" />)}
-                        {sc.channel && <text x={px + pw / 2 + 6} y={hy(0.82)} fill={C.torch} fontSize="9" fontFamily={FONT}>channel</text>}
+                          ? <rect x={px - pw / 2} y={py0 - 8} width={pw} height={py1 - py0 + 16} fill={sc.face === "bottom" ? `rgba(${C.blueRGB},0.16)` : "rgba(200,147,90,0.18)"} stroke={faceCol} strokeWidth="1.4" />
+                          : <path d={coreShape} fill={sc.face === "bottom" ? `rgba(${C.blueRGB},0.16)` : "rgba(200,147,90,0.18)"} stroke={faceCol} strokeWidth="1.4" />}
+                        {sc.channel && [-1, 1].map(sg => <line key={sg} x1={px + sg * 11} y1={hy(0.1)} x2={px + sg * 11} y2={hy(0.88)} stroke="#e8552a" strokeWidth="3" opacity="0.8" />)}
+                        {sc.channel && <text x={px + pw / 2 + 6} y={hy(0.82)} fill="#e8552a" fontSize="8" fontFamily="JetBrains Mono, monospace">channel</text>}
                         <line x1={px} y1={py0 - 8} x2={px} y2={py1 + 8} stroke={`rgba(${C.boneRGB},0.3)`} strokeDasharray="4 3" />
-                        <text x={px} y={py1 + 20} textAnchor="middle" fill={C.label} fontSize="9" fontFamily={FONT}>Tail</text>
-                        <text x={px} y={py0 - 12} textAnchor="middle" fill={C.label} fontSize="9" fontFamily={FONT}>Tip</text>
-                        <text x={px + pw / 2 + 6} y={hy(0.55)} fill={faceCol} fontSize="9" fontWeight="700" fontFamily={FONT}>{sc.face === "bottom" ? "Bottom" : "Top"}</text>
-                        <text x={px + pw / 2 + 6} y={hy(0.55) + 10} fill={faceCol} fontSize="9" fontWeight="700" fontFamily={FONT}>face up</text>
+                        <text x={px} y={py1 + 20} textAnchor="middle" fill={C.label} fontSize="8.5" fontFamily="JetBrains Mono, monospace">TAIL</text>
+                        <text x={px} y={py0 - 12} textAnchor="middle" fill={C.label} fontSize="8.5" fontFamily="JetBrains Mono, monospace">TIP</text>
+                        <text x={px + pw / 2 + 6} y={hy(0.55)} fill={faceCol} fontSize="8.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">{(sc.face || "top").toUpperCase()}</text>
+                        <text x={px + pw / 2 + 6} y={hy(0.55) + 10} fill={faceCol} fontSize="8.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">FACE UP</text>
                         {(sc.pins || sc.drill) && holes.map((y, i) => <circle key={i} cx={px} cy={y} r="3.6" fill={sc.pins ? C.blue : "none"} stroke={C.blue} strokeWidth="1.3" />)}
-                        {sc.drill && <text x={px - pw / 2 - 4} y={holes[0] + 3} textAnchor="end" fill={C.blue} fontSize="9" fontFamily={FONT}>holes</text>}
-                        {sc.pins && <text x={px - pw / 2 - 4} y={holes[0] + 3} textAnchor="end" fill={C.blue} fontSize="9" fontFamily={FONT}>pins</text>}
+                        {sc.drill && <text x={px - pw / 2 - 4} y={holes[0] + 3} textAnchor="end" fill={C.blue} fontSize="8" fontFamily="JetBrains Mono, monospace">holes</text>}
+                        {sc.pins && <text x={px - pw / 2 - 4} y={holes[0] + 3} textAnchor="end" fill={C.blue} fontSize="8" fontFamily="JetBrains Mono, monospace">pins</text>}
                         {(sc.zero === "set" || sc.zero === "keep" || sc.zero === "pin") && (() => { const zc = sc.zero === "keep" ? C.label : C.torch; return (<g>
                           <line x1={px - 11} y1={tailY} x2={px + 11} y2={tailY} stroke={zc} strokeWidth="1.5" /><line x1={px} y1={tailY - 11} x2={px} y2={tailY + 11} stroke={zc} strokeWidth="1.5" />
-                          <text x={px - pw / 2 - 4} y={tailY + 14} textAnchor="end" fill={zc} fontSize="9" fontWeight="700" fontFamily={FONT}>{sc.zero === "keep" ? "same X0 Y0" : "X0 Y0 here"}</text>
+                          <text x={px - pw / 2 - 4} y={tailY + 14} textAnchor="end" fill={zc} fontSize="8" fontWeight="700" fontFamily="JetBrains Mono, monospace">{sc.zero === "keep" ? "same X0 Y0" : "X0 Y0 here"}</text>
                         </g>); })()}
                         {sc.zero === "corner" && (<g>
-                          <line x1={px - pw / 2 - 8} y1={py1 + 8} x2={px - pw / 2 + 8} y2={py1 + 8} stroke={C.torch} strokeWidth="1.5" /><line x1={px - pw / 2} y1={py1} x2={px - pw / 2} y2={py1 + 16} stroke={C.torch} strokeWidth="1.5" />
-                          <text x={px - pw / 2 - 3} y={py1 + 28} textAnchor="end" fill={C.torch} fontSize="9" fontWeight="700" fontFamily={FONT}>X0 Y0</text>
+                          <line x1={px - pw / 2 - 8} y1={py1 + 8} x2={px - pw / 2 + 8} y2={py1 + 8} stroke="#e8552a" strokeWidth="1.5" /><line x1={px - pw / 2} y1={py1} x2={px - pw / 2} y2={py1 + 16} stroke="#e8552a" strokeWidth="1.5" />
+                          <text x={px - pw / 2 - 3} y={py1 + 28} textAnchor="end" fill="#e8552a" fontSize="8" fontWeight="700" fontFamily="JetBrains Mono, monospace">X0 Y0</text>
                         </g>)}
                         {sc.flip && (<g>
                           <path d={`M ${px + pw / 2 + 10} ${hy(0.22)} a 14 9 0 1 1 16 -10`} fill="none" stroke={C.amber} strokeWidth="1.5" />
                           <path d={`M ${px + pw / 2 + 26} ${hy(0.22) - 10} l -1 -6 l 5 3 z`} fill={C.amber} />
-                          <text x={px + pw / 2 + 6} y={hy(0.22) + 18} fill={C.amber} fontSize="9" fontFamily={FONT}>turned over</text>
-                          <text x={px + pw / 2 + 6} y={hy(0.22) + 28} fill={C.amber} fontSize="9" fontFamily={FONT}>sideways</text>
+                          <text x={px + pw / 2 + 6} y={hy(0.22) + 18} fill={C.amber} fontSize="8" fontFamily="JetBrains Mono, monospace">turned over</text>
+                          <text x={px + pw / 2 + 6} y={hy(0.22) + 28} fill={C.amber} fontSize="8" fontFamily="JetBrains Mono, monospace">sideways</text>
                         </g>)}
                       </svg>);
                   };
                   const openStep = s => setCamMany({ op: s.op, ...(s.side ? { outlineSide: s.side } : {}), ...(s.slat ? { slatSide: s.slat } : {}) });
-                  const fileTip = "Safe height is how high the bit lifts to move between cuts. Depth per pass is how deep each pass cuts." + (isOutline || isSlat || isBore || isAlignOp ? "" : " Stepover is how far the bit moves sideways between passes.");
-                  const partHead = (t, tip) => <div style={{ color: C.heading, fontSize: 12.5, fontWeight: 600, margin: "10px 0 6px", paddingTop: 8, borderTop: `1px solid ${C.inputBorder}`, fontFamily: FONT, display: "flex", alignItems: "center", gap: 4 }}>{t}{tip && <InfoBubble about={t}>{tip}</InfoBubble>}</div>;
+                  const partHead = t => <div style={{ color: C.heading, fontSize: 11.5, fontWeight: 700, margin: "10px 0 6px", paddingTop: 8, borderTop: `1px solid ${C.inputBorder}`, fontFamily: "'JetBrains Mono', monospace" }}>{t}</div>;
                   const showAlign = camOpt.op === alignDrillOp || (!ski.alignMarks && (isBore || isOutline));
                   const isBand = camOpt.op === "rabbet" || camOpt.op === "channel";
                   const inset0 = ski.coreInset || 0;
                   const numIn = (key, label, allowNull) => (<div><div style={camSmall}>{label} {uu}</div><input type="number" value={camOpt[key] == null ? "" : camOpt[key]} placeholder={allowNull ? "enter" : undefined} step={st} min={0} onChange={e => { const v = parseFloat(e.target.value); setCam(key, isFinite(v) && v >= 0 ? v : (allowNull ? null : 0)); }} style={camInput} /></div>);
                   const bandPanel = camOpt.op === "channel" ? (
-                    <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
+                    <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
                       <div style={{ ...camLabel, color: C.heading }}>Sidewall channel</div>
                       <div style={{ ...camSmall, marginBottom: 4 }}>Channel depth</div>
                       <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
                         {[[false, "Same depth all around"], [true, "Follows the core thickness"]].map(([v, l]) => <button key={l} onClick={() => setCam("chanProfiled", v)} style={{ ...camSeg(!!camOpt.chanProfiled === v), padding: "5px 6px" }}>{l}</button>)}
                       </div>
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>{numIn("chanWidth", "Channel width")}{camOpt.chanProfiled ? numIn("chanExtra", "Extra depth over the core") : numIn("chanSkin", "Wood left under it")}</div>
-                      <Tip>The inside wall of the channel is the core's edge: the ski's outline moved in by your {cvG(inset0)} {uu} sidewall thickness. So the channel reaches {cvG(Math.max(0, (camOpt.chanWidth || 0) * (camOpt.units === "inch" ? 25.4 : 1) - inset0))} {uu} past the outline, and when the core is cut out later, the cut goes through poly. {camOpt.chanProfiled
+                      <div style={{ ...camSmall, marginTop: 6, lineHeight: 1.45 }}>The inside wall of the channel is the core's edge: the ski's outline moved in by your {cvG(inset0)} {uu} sidewall thickness. So the channel reaches {cvG(Math.max(0, (camOpt.chanWidth || 0) * (camOpt.units === "inch" ? 25.4 : 1) - inset0))} {uu} past the outline, and when the core is cut out later, the cut goes through poly. {camOpt.chanProfiled
                         ? <>It's cut from the bottom face, as deep as the finished core is thick at each point plus {cvG((camOpt.units === "inch" ? 25.4 : 1) * (camOpt.chanExtra || 0))} {uu}, so it's shallow toward the tip and tail. After the pour you level the poly flush with the bottom and don't plane the blank, and shaping the top face later only takes off that extra poly instead of a full-depth wall, so it uses much less poly. Deepest point: {cvG(coreTMax + (camOpt.units === "inch" ? 25.4 : 1) * (camOpt.chanExtra || 0))} {uu}, in your {camOpt.stockThick} {uu} blank.</>
-                        : <>Depth = stock thickness minus the wood left under it = {cvG((camOpt.units === "inch" ? 25.4 : 1) * pourPlaned)} {uu}.</>} The bit can't be wider than the channel; a narrower bit makes extra passes using the stepover.</Tip>
-                    </Card>) : camOpt.op === "rabbet" ? (
-                    <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
+                        : <>Depth = stock thickness minus the wood left under it = {cvG((camOpt.units === "inch" ? 25.4 : 1) * pourPlaned)} {uu}.</>} The bit can't be wider than the channel; a narrower bit makes extra passes using the stepover.</div>
+                    </div>) : camOpt.op === "rabbet" ? (
+                    <div style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
                       <div style={{ ...camLabel, color: C.heading }}>Edge rabbet</div>
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>{numIn("rabbetDepth", "Thickness (depth)", true)}{numIn("rabbetWidth", "Inset from finished edge", true)}{numIn("edgeOverlap", "Edge overlap")}</div>
-                      <Tip>Inset is measured from the finished outer edge (the outside of the sidewall) inward. The cut runs from there out past the edge so no lip is left: {isPour ? "poured walls were cut on the outline," : "glued sidewalls can stick out past the outline (by however much the assembled core you measured for Shape the top face, under Width at the tip, is wider than the design),"} plus the edge overlap. It's cut on the underside, with the core on the alignment pins, and every pass is conventional milling so a glued sidewall isn't pulled off.</Tip>
-                      {!(camOpt.rabbetWidth > 0 && camOpt.rabbetDepth > 0) && <div style={{ color: C.amber, fontSize: 12, marginTop: 4, fontFamily: FONT }}>Enter the thickness and inset for your edges.</div>}
-                    </Card>) : null;
+                      <div style={{ ...camSmall, marginTop: 6, lineHeight: 1.45 }}>Inset is measured from the finished outer edge (the outside of the sidewall) inward. The cut runs from there out past the edge so no lip is left: {isPour ? "poured walls were cut on the outline," : "glued sidewalls can stick out past the outline (by however much the assembled core you measured for Shape the top face, under Width at the tip, is wider than the design),"} plus the edge overlap. It's cut on the underside, with the core on the alignment pins, and every pass is conventional milling so a glued sidewall isn't pulled off.</div>
+                      {!(camOpt.rabbetWidth > 0 && camOpt.rabbetDepth > 0) && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 4, fontFamily: "'JetBrains Mono', monospace" }}>Enter the thickness and inset for your edges.</div>}
+                    </div>) : null;
                   const rabbetHowRow = (
                     <div style={{ marginTop: 8 }}>
                       <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
@@ -13734,57 +14968,58 @@ export default function App() {
                   const rabLim = coreSideLimits(ski), rabCv = v => cvG(v) + " " + uu;
                   const alv = (k, fb) => camOpt["align" + k] != null ? camOpt["align" + k] : camOpt[fb];   // until set, the cut-out bit's feed and plunge
                   const body = isAlignOp ? (<>
-                    {partHead("This file", "Until you change them, the feed and plunge match the bit you cut the core out with. The bit's tool number and size are under Alignment holes, below.")}{commonRow}
+                    {partHead("This file")}{commonRow}
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 4 }}>
                       {[["Feed rate", "Feed", "outlineFeed"], ["Plunge rate", "Plunge", "outlinePlunge"]].map(([lab, k, fb]) => (
                         <div key={k}><div style={camSmall}>{lab} {uf}</div><input type="number" value={alv(k, fb)} step={stf} onChange={e => setCam("align" + k, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                       ))}
                     </div>
+                    <div style={{ ...camSmall, marginBottom: 6, lineHeight: 1.4 }}>Until you change them, the feed and plunge match the bit you cut the core out with. The bit's tool number and size are under Alignment holes, below.</div>
                     <FeedsHelper toolDiaMM={camOpt.alignToolDia || 6.35} C={C} uu={uu} uf={uf} onApply={(fd, pl, rpm) => { setCam("alignFeed", fd); setCam("alignPlunge", pl); setCam("spindle", rpm); }} />
                     {partHead("Alignment holes")}{alignBox}
                     {partHead("Get the file")}{outputBody}
                   </>) : camOpt.op === "rabbet" && camOpt.rabbetHow !== "cnc" ? (<>
                     {rabbetHowRow}
-                    <div style={{ ...camSmall, lineHeight: 1.5, fontSize: 12 }}>
+                    <div style={{ ...camSmall, lineHeight: 1.5, fontSize: 10.5 }}>
                       Done by hand, so there's no file. The edge tangs lap over the base and add a little thickness there; a shallow step along each side of the core's bottom gives them room, so the base and edges sit flat against the core.
                       <br /><br />Most builders cut it on a router table with a pattern bit, after the core is shaped and its sidewalls are on, and before the top is shaped. Set the bit height to the step's thickness and the cut width to how far it reaches in from the finished outer edge (the outside of the sidewall). Cut along the sides only, not the ends: {rabLim.full ? "your core runs the full length, so stop at the contact points (" + rabCv(rabLim.tailC) + " and " + rabCv(rabLim.tipC) + " from the tail end)." : "stop where the tip and tail filler starts (" + rabCv(rabLim.xa) + " and " + rabCv(rabLim.xb) + " from the tail end)."}
                       <br /><br />Choose CNC to have it cut as its own file on the underside, lined up on the alignment holes.
                     </div>
                   </>) : isBand ? (<>
                     {camOpt.op === "rabbet" && rabbetHowRow}
-                    {camOpt.op === "rabbet" && !ski.alignMarks && <><div style={{ color: C.amber, fontSize: 12, margin: "4px 0 6px", lineHeight: 1.4, fontFamily: FONT }}>The CNC rabbet needs the alignment holes, drilled in the first file (through the blank into the spoilboard), so the core can go back on pins in the same place.</div>{alignBox}</>}
-                    {partHead("This file", fileTip)}{commonRow}{toolRow(camOpt.op)}{feedsHelper}
+                    {camOpt.op === "rabbet" && !ski.alignMarks && <><div style={{ color: C.amber, fontSize: 10.5, margin: "4px 0 6px", lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>The CNC rabbet needs the alignment holes, drilled in the first file (through the blank into the spoilboard), so the core can go back on pins in the same place.</div>{alignBox}</>}
+                    {partHead("This file")}{commonRow}{toolRow(camOpt.op)}{feedsHelper}
                     {camOpt.op === "channel" && <>{partHead("Alignment holes")}{alignBox}</>}
                     {bandPanel}
                     {partHead("Get the file")}{outputBody}
                   </>) : isBore ? (<>
-                    {partHead("This file", fileTip)}{commonRow}
+                    {partHead("This file")}{commonRow}
                     {partHead("Alignment holes")}{alignBox}
                     {partHead("Insert holes")}{toolRow("bore")}{feedsHelper}{opPanel}
                     {camOpt.boreWithProfile && !pinsOut && <>{partHead("Cut out the core shape")}{toolRow("outline")}{outlinePanel}</>}
-                    {!pinsOut && <details style={{ margin: "8px 0 2px", fontFamily: FONT }}>
-                      <summary style={{ cursor: "pointer", color: C.label, fontSize: 12.5 }}>Do this step differently</summary>
-                      <label style={{ display: "flex", alignItems: "flex-start", gap: 6, cursor: "pointer", color: C.label, fontSize: 12.5, marginTop: 6 }}>
+                    {!pinsOut && <details style={{ margin: "8px 0 2px", fontFamily: "'JetBrains Mono', monospace" }}>
+                      <summary style={{ cursor: "pointer", color: C.label, fontSize: 11 }}>Do this step differently</summary>
+                      <label style={{ display: "flex", alignItems: "flex-start", gap: 6, cursor: "pointer", color: C.label, fontSize: 11.5, marginTop: 6 }}>
                         <input type="checkbox" checked={!camOpt.boreWithProfile} onChange={e => setCam("boreWithProfile", !e.target.checked)} style={{ marginTop: 2 }} />
-                        <span>Cut out the core shape as its own file<span style={{ display: "block", color: C.labelDim, fontSize: 12, marginTop: 2, lineHeight: 1.4 }}>Adds a separate step right after this one, run in the same setup before anything is moved.</span></span>
+                        <span>Cut out the core shape as its own file<span style={{ display: "block", color: C.labelDim, fontSize: 10, marginTop: 2, lineHeight: 1.4 }}>Adds a separate step right after this one, run in the same setup before anything is moved.</span></span>
                       </label>
                     </details>}
                     {partHead("Get the file")}{outputBody}
                   </>) : isBaseOp ? (<>
-                    {partHead("This file", camOpt.baseCutter === "router" ? "Until you change them, the bit settings match the bit you cut the core out with." : "Safe height is how high the knife lifts to move between cuts. The spindle stays off for this file.")}{baseCutterRow}{camOpt.baseCutter === "router" ? baseBitRow : knifeRow}
+                    {partHead("This file")}{baseCutterRow}{camOpt.baseCutter === "router" ? baseBitRow : knifeRow}
                     {opPanel}
                     {partHead("Get the file")}{outputBody}
                   </>) : (<>
-                    {partHead("This file", fileTip)}{commonRow}{toolRow(camOpt.op)}{feedsHelper}
+                    {partHead("This file")}{commonRow}{toolRow(camOpt.op)}{feedsHelper}
                     {showAlign && <>{partHead("Alignment holes")}{alignBox}</>}
                     {roughBox}{opPanel}
                     {partHead("Get the file")}{outputBody}
                   </>);
                   let num = 0;
                   return (<>
-                    <div style={{ ...camLabel, color: C.heading, fontWeight: 600, marginTop: 4, marginBottom: 6 }}>What are you cutting?</div>
+                    <div style={{ ...camLabel, color: C.heading, fontWeight: 700, marginTop: 4, marginBottom: 6 }}>What are you cutting?</div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 14 }}>
-                      {JOBS.map(([k, t, d]) => (<button key={k} onClick={() => pickJob(k)} style={{ textAlign: "left", padding: "8px 9px", borderRadius: 7, cursor: "pointer", background: job === k ? C.accentSoft : C.panel, border: `1px solid ${job === k ? C.accent : C.inputBorder}`, color: C.label, fontFamily: FONT }}><div style={{ fontSize: 13, fontWeight: 600, color: job === k ? C.accentText : C.heading }}>{t}</div><div style={{ fontSize: 12, color: C.labelDim, marginTop: 2 }}>{d}</div></button>))}
+                      {JOBS.map(([k, t, d]) => (<button key={k} onClick={() => pickJob(k)} style={{ textAlign: "left", padding: "8px 9px", borderRadius: 5, cursor: "pointer", background: C.inputBg, border: job === k ? `2px solid ${C.heading}` : `1px solid ${C.inputBorder}`, color: C.label, fontFamily: "'JetBrains Mono', monospace" }}><div style={{ fontSize: 12, fontWeight: 700, color: job === k ? C.heading : C.label }}>{t}</div><div style={{ fontSize: 10, color: C.labelDim, marginTop: 2 }}>{d}</div></button>))}
                     </div>
                     {(job === "coreInserts" || job === "core") && (() => {
                       const one = camOneSetup(camOpt), inchK = camOpt.units === "inch";
@@ -13803,15 +15038,15 @@ export default function App() {
                       let turns = 0; for (let i = 1; i < opsK.length; i++) { const a = opsK[i - 1] === "align" ? faceOf(opsK[i]) : faceOf(opsK[i - 1]); if (faceOf(opsK[i]) !== a) turns++; }
                       const turnTxt = turns === 0 ? "The blank is never turned over." : "The blank is turned over " + (turns === 1 ? "once" : turns === 2 ? "twice" : turns + " times") + (isPour && turns === 2 ? ": the bottom-face work has to wait until the channel is filled and the bottom planed, since planing would take off anything cut into the bottom before it." : turns === 1 ? ", for the bottom-face work, which comes first." : ".");
                       return (<>
-                        <Card data-wn="cam-onesetup" style={{ border: `1px solid ${one ? C.accent : C.inputBorder}`, borderRadius: 7, padding: 10, marginBottom: 10 }}>
-                          <label style={{ display: "flex", alignItems: "flex-start", gap: 6, cursor: "pointer", color: one ? C.accentText : C.label, fontSize: 12.5, fontFamily: FONT }}>
+                        <div data-wn="cam-onesetup" style={{ border: `1px solid ${one ? C.heading : C.inputBorder}`, borderRadius: 6, padding: 10, marginBottom: 10 }}>
+                          <label style={{ display: "flex", alignItems: "flex-start", gap: 6, cursor: "pointer", color: one ? C.heading : C.label, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace" }}>
                             <input type="checkbox" checked={one} onChange={e => setOne(e.target.checked)} style={{ marginTop: 2 }} />
-                            <span>Keep the blank on the table<Tip>For a blank screwed or clamped down (no vacuum table). The core stays in the blank, held by tabs, until the last file cuts it out, and the top face is shaped before that. The alignment holes go in the blank past the tip and tail.{one ? " " + turnTxt : ""}</Tip></span>
+                            <span>Keep the blank on the table<span style={{ display: "block", color: C.labelDim, fontSize: 10, marginTop: 2, lineHeight: 1.45 }}>For a blank screwed or clamped down (no vacuum table). The core stays in the blank, held by tabs, until the last file cuts it out, and the top face is shaped before that. The alignment holes go in the blank past the tip and tail.{one ? " " + turnTxt : ""}</span></span>
                           </label>
                           {one && (job === "coreInserts" || camOpt.rabbetHow === "cnc") && <div style={{ ...camSmall, marginTop: 6, lineHeight: 1.45 }}>{[job === "coreInserts" ? "The insert holes" : null, camOpt.rabbetHow === "cnc" ? "the CNC edge rabbet" : null].filter(Boolean).join(" and ").replace(/^t/, "T")} {job === "coreInserts" && camOpt.rabbetHow === "cnc" ? "are" : "is"} cut into the bottom face, so {job === "coreInserts" && camOpt.rabbetHow === "cnc" ? "they need" : "it needs"} the blank turned over.{camOpt.rabbetHow === "cnc" ? " Routing the rabbet by hand instead takes it off the CNC." : ""}</div>}
-                          {one && !(ski.alignEndGap > 0) && <div style={{ color: C.amber, fontSize: 12, marginTop: 6, fontFamily: FONT }}>Enter how far past the tip and tail the alignment holes go, under Alignment holes{blankMm > 0 ? "" : " (or enter the blank's length under Your material sizes for a suggestion)"}.</div>}
-                        </Card>
-                        <Card data-wn="cam-sidewalls" style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 10, marginBottom: 10 }}>
+                          {one && !(ski.alignEndGap > 0) && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 6, fontFamily: "'JetBrains Mono', monospace" }}>Enter how far past the tip and tail the alignment holes go, under Alignment holes{blankMm > 0 ? "" : " (or enter the blank's length under Your material sizes for a suggestion)"}.</div>}
+                        </div>
+                        <div data-wn="cam-sidewalls" style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 6, padding: 10, marginBottom: 10 }}>
                           <div style={{ ...camLabel, color: C.heading, marginBottom: 4 }}>Sidewalls</div>
                           <div style={{ display: "flex", gap: 4, marginBottom: 4, flexWrap: "wrap" }}>
                             {(one ? [["none", "No sidewalls"], ["pour", "In a channel"]] : [["glue", "Glued-on strips"], ["pour", "In a channel"]]).map(([m, l]) => <button key={m} onClick={() => pickWalls(m)} style={{ ...camSeg(m === "pour" ? isPour : !isPour), padding: "4px 8px" }}>{l}</button>)}
@@ -13820,10 +15055,10 @@ export default function App() {
                             <span style={camSmall}>Filled with</span>
                             {[["pour", "Poured poly"], ["strips", "Glued-in strips"]].map(([m, l]) => <button key={m} onClick={() => setCam("chanFill", m)} style={{ ...camSeg((camOpt.chanFill || "pour") === m), flex: "none", padding: "4px 8px" }}>{l}</button>)}
                           </div>}
-                          <Tip>{isPour
+                          <div style={{ ...camSmall, lineHeight: 1.4 }}>{isPour
                             ? (camOpt.chanProfiled ? "A channel is cut into the bottom of the blank first, as deep as the core will be thick plus a little, and filled. After it cures you level the fill flush, and the core is later cut out through it on the ski's outline." : "A channel is cut into the blank first and filled. After it cures you plane the bottom, then the core is cut out through the fill on the ski's outline.") + ((camOpt.chanFill || "pour") === "strips" ? " Glue sidewall or hardwood strips into the channel instead of pouring." : "") + " Every file is lined up on alignment pins, so this turns on Drill alignment holes; the first file drills them. The channel step sets its depth" + (one ? "." : ", and Alignment holes sets where the holes go.")
-                            : one ? "The core wood runs out to the ski's edge, with no separate sidewall (an all-ash core, for example). The core is cut out on the ski's outline." : "Sidewall strips are glued to the core after it's cut out."}</Tip>
-                        </Card>
+                            : one ? "The core wood runs out to the ski's edge, with no separate sidewall (an all-ash core, for example). The core is cut out on the ski's outline." : "Sidewall strips are glued to the core after it's cut out."}</div>
+                        </div>
                       </>);
                     })()}
                     {(job === "coreInserts" || job === "core") && (() => {
@@ -13833,46 +15068,46 @@ export default function App() {
                       const pitch = blankW != null ? blankW + gap : null, fmtB = v => +(+v).toFixed(inchB ? 3 : 1);
                       const pick = n => { const patch = { batchN: n }; if (n > 1) { patch.pinOrigin = true; if (camOpt.batchGap == null) patch.batchGap = inchB ? 1 : 25.4; if (!(camOpt.batchBlankW > 0) && camOpt.stockW > 0) patch.batchBlankW = camOpt.stockW; if (!ski.alignMarks) setSki(s => ({ ...s, alignMarks: true })); } setCamMany(patch); };
                       return (
-                        <Card data-wn="cam-batch" style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 10, marginBottom: 10 }}>
+                        <div data-wn="cam-batch" style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 6, padding: 10, marginBottom: 10 }}>
                           <div style={{ ...camLabel, color: C.heading, marginBottom: 4 }}>Cores at once</div>
                           <div style={{ display: "flex", gap: 4, marginBottom: 4 }}>
                             {[1, 2, 4].map(n => <button key={n} onClick={() => pick(n)} style={camSeg(bn === n)}>{n === 1 ? "1 core" : n + " cores"}</button>)}
                           </div>
-                          {bn === 1 ? <Tip>Cut 2 or 4 cores in one go from separate blanks laid side by side on the bed. Every machine step then covers all of them.</Tip> : (<>
+                          {bn === 1 ? <div style={{ ...camSmall, lineHeight: 1.4 }}>Cut 2 or 4 cores in one go from separate blanks laid side by side on the bed. Every machine step then covers all of them.</div> : (<>
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 4 }}>
                               <div><div style={camSmall}>Width of one blank {uu}</div><NumberInput value={blankW != null ? blankW : ""} step={inchB ? 0.125 : 1} min={0} onCommit={v => setCam("batchBlankW", Math.max(0, v))} style={camInput} /></div>
                               <div><div style={camSmall}>Gap between blanks {uu}</div><NumberInput value={gap} step={inchB ? 0.125 : 1} min={0} onCommit={v => setCam("batchGap", Math.max(0, v))} style={camInput} /></div>
                             </div>
                             <div style={{ ...camSmall, lineHeight: 1.4, marginTop: 4 }}>{pitch != null ? `Blanks ${fmtB(pitch)} ${uu} apart, corner to corner (the same as center to center) · ${fmtB((bn - 1) * pitch + blankW)} ${uu} across all ${bn}` : "Enter the width of one blank."}</div>
-                            <label style={{ display: "flex", alignItems: "flex-start", gap: 6, cursor: "pointer", color: C.label, fontSize: 12.5, marginTop: 7, fontFamily: FONT }}>
+                            <label style={{ display: "flex", alignItems: "flex-start", gap: 6, cursor: "pointer", color: C.label, fontSize: 11.5, marginTop: 7, fontFamily: "'JetBrains Mono', monospace" }}>
                               <input type="checkbox" checked={!!camOpt.batchMirror} onChange={e => setCam("batchMirror", e.target.checked)} style={{ marginTop: 2 }} />
-                              <span>Mirror every other core<Tip>Mirrored, cores 2 and 4 come out as mirror images (the other foot's ski), so each pair is a left and a right. Only matters if the two edges of your ski differ; a symmetric ski comes out the same either way.</Tip></span>
+                              <span>Mirror every other core<span style={{ display: "block", color: C.labelDim, fontSize: 10, marginTop: 2, lineHeight: 1.4 }}>Cores 2 and 4 come out as mirror images (the other foot's ski), so each pair is a left and a right. Only matters if the two edges of your ski differ; a symmetric ski comes out the same either way.</span></span>
                             </label>
-                            <Tip>
+                            <div style={{ ...camSmall, lineHeight: 1.45, marginTop: 6 }}>
                               Lay the blanks side by side with the gap between them, each core centered in its own blank. Core 1's blank is the one at X0 Y0; the others follow in +{camOpt.partAxis === "x" ? "Y" : "X"}. Marking the centerline on the ends of each blank makes lining them up easy: each core's alignment holes and cuts sit on its blank's centerline. Each core gets its own pair of alignment holes, every file in this batch is zeroed on core 1's tail hole, and each core goes back on its own pins. The gap starts at 1 inch. In each file the bit finishes one core before moving to the next, and each tool runs on all the cores before the next tool change.
-                            </Tip>
-                            <div style={{ color: C.amber, fontSize: 12, lineHeight: 1.45, marginTop: 6, fontFamily: FONT }}>
+                            </div>
+                            <div style={{ color: C.amber, fontSize: 10.5, lineHeight: 1.45, marginTop: 6, fontFamily: "'JetBrains Mono', monospace" }}>
                               Keep the blank width, the gap and the number of cores the same for every file in this batch. The alignment holes are drilled where the first file puts them; changing any of them afterward moves the later files off the holes.
                             </div>
                           </>)}
-                        </Card>
+                        </div>
                       );
                     })()}
-                    {walkPages.length > 0 && <button data-wn="cam-walk" onClick={() => setCamWalk(0)} style={{ width: "100%", background: C.accent, border: "none", color: C.onAccent, borderRadius: 7, padding: "9px 10px", marginBottom: 10, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: FONT }}>Walk me through it, step by step</button>}
-                    <div style={{ ...camLabel, color: C.heading, fontWeight: 600, marginBottom: 6 }}>{"Your steps"}</div>
+                    {walkPages.length > 0 && <button data-wn="cam-walk" onClick={() => setCamWalk(0)} style={{ width: "100%", background: C.heading, border: "none", color: C.bgDeep, borderRadius: 5, padding: "9px 10px", marginBottom: 10, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>{"\u25B6"} Walk me through it, step by step</button>}
+                    <div style={{ ...camLabel, color: C.heading, fontWeight: 700, marginBottom: 6 }}>{"Your steps"}</div>
                     {camWalk != null && walkPages[camWalk] && (() => {
                       const pg = walkPages[camWalk], n = walkPages.length, last = camWalk === n - 1;
-                      const nb = (lbl, fn, primary, dis) => <button onClick={fn} disabled={dis} style={{ background: primary ? C.accentSoft : "transparent", color: primary ? C.accentText : C.label, border: primary ? "none" : `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "7px 12px", fontSize: 12.5, fontWeight: primary ? 600 : 500, cursor: dis ? "default" : "pointer", opacity: dis ? 0.4 : 1, fontFamily: FONT }}>{lbl}</button>;
+                      const nb = (lbl, fn, primary, dis) => <button onClick={fn} disabled={dis} style={{ background: primary ? C.heading : "transparent", color: primary ? C.bgDeep : C.label, border: primary ? "none" : `1px solid ${C.inputBorder}`, borderRadius: 4, padding: "7px 12px", fontSize: 11.5, fontWeight: primary ? 700 : 400, cursor: dis ? "default" : "pointer", opacity: dis ? 0.4 : 1, fontFamily: "'JetBrains Mono', monospace" }}>{lbl}</button>;
                       return (
                         <div onClick={() => setCamWalk(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.72)", zIndex: 1400, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-                          <div onClick={e => e.stopPropagation()} role="dialog" aria-label={"Walk-through: " + pg.title} style={{ background: C.panel || C.bgDeep, border: `1px solid ${C.accent}`, borderRadius: 8, width: "min(640px, 100%)", maxHeight: "90vh", overflow: "auto", padding: 16, fontFamily: FONT }}>
+                          <div onClick={e => e.stopPropagation()} role="dialog" aria-label={"Walk-through: " + pg.title} style={{ background: C.panel || C.bgDeep, border: `1px solid ${C.heading}`, borderRadius: 8, width: "min(640px, 100%)", maxHeight: "90vh", overflow: "auto", padding: 16, fontFamily: "'JetBrains Mono', monospace" }}>
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                              <div style={{ color: C.heading, fontSize: 14, fontWeight: 600 }}>Step {camWalk + 1} {"\u00b7"} {pg.title}</div>
-                              <div style={{ color: C.labelDim, fontSize: 12, whiteSpace: "nowrap" }}>{camWalk + 1} of {n}</div>
+                              <div style={{ color: C.heading, fontSize: 14, fontWeight: 700 }}>Step {camWalk + 1} {"\u00b7"} {pg.title}</div>
+                              <div style={{ color: C.labelDim, fontSize: 10.5, whiteSpace: "nowrap" }}>{camWalk + 1} of {n}</div>
                             </div>
                             <div style={{ display: "flex", gap: 14, marginTop: 10, flexWrap: "wrap" }}>
-                              <div style={{ flex: "0 0 auto", border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 4 }}>{walkScene(pg.scene)}</div>
-                              <ol style={{ flex: "1 1 260px", margin: 0, paddingLeft: 18, color: C.label, fontSize: 12.5, lineHeight: 1.55 }}>
+                              <div style={{ flex: "0 0 auto", border: `1px solid ${C.inputBorder}`, borderRadius: 6, padding: 4 }}>{walkScene(pg.scene)}</div>
+                              <ol style={{ flex: "1 1 260px", margin: 0, paddingLeft: 18, color: C.label, fontSize: 11.5, lineHeight: 1.55 }}>
                                 {pg.points.map((t, k) => <li key={k} style={{ marginBottom: 6 }}>{t}</li>)}
                               </ol>
                             </div>
@@ -13886,13 +15121,13 @@ export default function App() {
                         </div>);
                     })()}
                     {steps.map((s, i) => { const n = s.alt ? null : ++num, active = isActive(s); return (
-                      <div key={i} data-wn={s.wn} style={{ border: `1px solid ${active ? C.accent : C.inputBorder}`, borderRadius: 7, padding: 10, marginBottom: 8 }}>
+                      <div key={i} data-wn={s.wn} style={{ border: active ? `2px solid ${C.heading}` : `1px solid ${C.inputBorder}`, borderRadius: 6, padding: 10, marginBottom: 8, background: active ? "transparent" : C.inputBg }}>
                         <div onClick={s.op && !active ? () => openStep(s) : undefined} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, cursor: s.op && !active ? "pointer" : "default" }}>
-                          <span style={{ color: active ? C.heading : C.label, fontSize: 13, fontWeight: 600, fontFamily: FONT }}>{n ? "Step " + n + " \u00b7 " : ""}{s.title}</span>
-                          <span style={{ color: s.op ? C.heading : C.labelDim, fontSize: 12, whiteSpace: "nowrap", fontFamily: FONT }}>{!s.op ? "No file" : active ? (s.noFile ? "By hand" : "1 file") : "Open \u2192"}</span>
+                          <span style={{ color: active ? C.heading : C.label, fontSize: 12.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>{n ? "Step " + n + " \u00b7 " : ""}{s.title}</span>
+                          <span style={{ color: s.op ? C.heading : C.labelDim, fontSize: 10, whiteSpace: "nowrap", fontFamily: "'JetBrains Mono', monospace" }}>{!s.op ? "No file" : active ? (s.noFile ? "By hand" : "1 file") : "Open \u2192"}</span>
                         </div>
-                        <div style={{ color: C.labelDim, fontSize: 12, marginTop: 4, lineHeight: 1.45, fontFamily: FONT }}>{s.sub}</div>
-                        {s.parts && <div style={{ marginTop: 6 }}>{s.parts.map(([nm, ok, msg], pi) => (<div key={pi} style={{ fontSize: 12.5, color: C.label, margin: "3px 0", fontFamily: FONT }}><span style={{ color: ok ? "#6fbf73" : C.amber, marginRight: 6 }}>{ok ? "\u2713" : "!"}</span>{pi + 1}. {nm}{msg ? <span style={{ color: ok ? C.labelDim : C.amber }}>{" \u00b7 " + msg}</span> : null}</div>))}</div>}
+                        <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 4, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>{s.sub}</div>
+                        {s.parts && <div style={{ marginTop: 6 }}>{s.parts.map(([nm, ok, msg], pi) => (<div key={pi} style={{ fontSize: 11, color: C.label, margin: "3px 0", fontFamily: "'JetBrains Mono', monospace" }}><span style={{ color: ok ? "#6fbf73" : C.amber, marginRight: 6 }}>{ok ? "\u2713" : "!"}</span>{pi + 1}. {nm}{msg ? <span style={{ color: ok ? C.labelDim : C.amber }}>{" \u00b7 " + msg}</span> : null}</div>))}</div>}
                         {active && body}
                       </div>); })}
                   </>);
@@ -13903,63 +15138,63 @@ export default function App() {
             </div>
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 12, padding: 16, overflow: "auto" }}>
               <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                <button onClick={() => setCamMachineOpen(o => !o)} style={{ display: "flex", alignItems: "center", gap: 6, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "6px 10px", color: C.accentText, fontSize: 12.5, fontFamily: FONT, fontWeight: 600, cursor: "pointer" }}>{camMachineOpen ? "▾" : "▸"} Machine and controller</button>
-                {!camMachineOpen && <span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>{(POST_PROFILES[camOpt.postKey] || POST_PROFILES.centroid).name.split(" ")[0]} · bed {camOpt.units === "inch" ? (camOpt.machineX / 25.4).toFixed(0) + "×" + (camOpt.machineY / 25.4).toFixed(0) + "in" : Math.round(camOpt.machineX) + "×" + Math.round(camOpt.machineY) + "mm"}{camOpt.arcOut ? " · arcs" : ""}</span>}
+                <button onClick={() => setCamMachineOpen(o => !o)} style={{ display: "flex", alignItems: "center", gap: 6, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: "6px 10px", color: C.heading, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, cursor: "pointer" }}>{camMachineOpen ? "▾" : "▸"} Machine &amp; post</button>
+                {!camMachineOpen && <span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>{(POST_PROFILES[camOpt.postKey] || POST_PROFILES.centroid).name.split(" ")[0]} · bed {camOpt.units === "inch" ? (camOpt.machineX / 25.4).toFixed(0) + "×" + (camOpt.machineY / 25.4).toFixed(0) + "in" : Math.round(camOpt.machineX) + "×" + Math.round(camOpt.machineY) + "mm"}{camOpt.arcOut ? " · arcs" : ""}</span>}
                 <div style={{ display: "flex", gap: 4 }}>
                   {[[false, "2D"], [true, "3D"]].map(([v, l]) => (
-                    <button key={l} onClick={() => setPreview3D(v)} style={{ padding: "6px 12px", fontSize: 12.5, fontFamily: FONT, background: preview3D === v ? C.accentSoft : C.inputBg, color: preview3D === v ? C.accentText : C.label, border: `1px solid ${preview3D === v ? C.accentSoft : C.inputBorder}`, borderRadius: 7, cursor: "pointer", fontWeight: preview3D === v ? 600 : 500 }}>{l}</button>
+                    <button key={l} onClick={() => setPreview3D(v)} style={{ padding: "6px 12px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: preview3D === v ? C.heading : C.inputBg, color: preview3D === v ? C.bgDeep : C.label, border: `1px solid ${preview3D === v ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer", fontWeight: preview3D === v ? 700 : 400 }}>{l}</button>
                   ))}
                 </div>
-                <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13, fontFamily: FONT }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>
                   <input type="checkbox" checked={camOpt.showMachine} onChange={e => setCam("showMachine", e.target.checked)} /> Show bed
                 </label>
-                {!preview3D && <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13, fontFamily: FONT }}>
+                {!preview3D && <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>
                   <input type="checkbox" checked={!!camOpt.showGrid} onChange={e => setCam("showGrid", e.target.checked)} /> Grid
                 </label>}
-                {!preview3D && camOpt.showGrid && <span style={{ display: "flex", alignItems: "center", gap: 5, color: C.labelDim, fontSize: 12.5, fontFamily: FONT }}>
-                  every <input type="number" min={0} step={(camOpt.gridUnit || "cm") === "in" ? 0.5 : 1} value={camOpt.gridStep > 0 ? camOpt.gridStep : ((camOpt.gridUnit || "cm") === "in" ? 2 : 5)} onChange={e => { const v = parseFloat(e.target.value); setCam("gridStep", v > 0 ? v : null); }} style={{ width: 56, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "3px 5px", color: C.value, fontSize: 12.5, fontFamily: FONT }} />
-                  {[["cm", "cm"], ["in", "in"]].map(([v, l]) => <button key={v} onClick={() => setCamMany({ gridUnit: v, gridStep: null })} style={{ padding: "3px 7px", fontSize: 12, fontFamily: FONT, cursor: "pointer", borderRadius: 7, background: (camOpt.gridUnit || "cm") === v ? C.accentSoft : C.inputBg, color: (camOpt.gridUnit || "cm") === v ? C.accentText : C.label, border: `1px solid ${(camOpt.gridUnit || "cm") === v ? C.accentSoft : C.inputBorder}` }}>{l}</button>)}
+                {!preview3D && camOpt.showGrid && <span style={{ display: "flex", alignItems: "center", gap: 5, color: C.labelDim, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }}>
+                  every <input type="number" min={0} step={(camOpt.gridUnit || "cm") === "in" ? 0.5 : 1} value={camOpt.gridStep > 0 ? camOpt.gridStep : ((camOpt.gridUnit || "cm") === "in" ? 2 : 5)} onChange={e => { const v = parseFloat(e.target.value); setCam("gridStep", v > 0 ? v : null); }} style={{ width: 56, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "3px 5px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace" }} />
+                  {[["cm", "cm"], ["in", "in"]].map(([v, l]) => <button key={v} onClick={() => setCamMany({ gridUnit: v, gridStep: null })} style={{ padding: "3px 7px", fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", cursor: "pointer", borderRadius: 3, background: (camOpt.gridUnit || "cm") === v ? C.heading : C.inputBg, color: (camOpt.gridUnit || "cm") === v ? C.bgDeep : C.label, border: `1px solid ${(camOpt.gridUnit || "cm") === v ? C.heading : C.inputBorder}` }}>{l}</button>)}
                 </span>}
                 {camResult.stats && camMachine && (
-                  <span style={{ marginLeft: "auto", fontFamily: FONT, fontSize: 13, fontWeight: 600, color: camMachine.fits ? C.ok : C.torch }}>
-                    {camMachine.fits ? "✓ Fits the bed" : "✗ Bigger than the bed"} · part {camResult.stats.stockX}×{camResult.stats.stockY} {camResult.stats.unit}
+                  <span style={{ marginLeft: "auto", fontFamily: "'JetBrains Mono', monospace", fontSize: 12.5, fontWeight: 700, color: camMachine.fits ? C.ok : "#e8552a" }}>
+                    {camMachine.fits ? "✓ fits the bed" : "✗ exceeds the bed"} · part {camResult.stats.stockX}×{camResult.stats.stockY} {camResult.stats.unit}
                   </span>
                 )}
               </div>
               {camMachineOpen && (
-              <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap", padding: 11, background: C.inputBg, borderRadius: 7, border: `1px solid ${C.inputBorder}` }}>
-                {[["Bed X, short side", "machineX"], ["Bed Y, long side", "machineY"]].map(([lab, key]) => {
+              <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap", padding: 11, background: C.inputBg, borderRadius: 6, border: `1px solid ${C.inputBorder}` }}>
+                {[["Bed X · short", "machineX"], ["Bed Y · long", "machineY"]].map(([lab, key]) => {
                   const inch = camOpt.units === "inch", shown = inch ? camOpt[key] / 25.4 : camOpt[key];
                   return (
                   <div key={key}>
-                    <div style={{ color: C.label, fontSize: 12, marginBottom: 2, fontFamily: FONT }}>{lab} ({inch ? "in" : "mm"})</div>
-                    <input type="number" value={+shown.toFixed(inch ? 1 : 0)} step={inch ? 1 : 10} onChange={e => setCam(key, (parseFloat(e.target.value) || 0) * (inch ? 25.4 : 1))} style={{ width: 110, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "6px 9px", color: C.value, fontSize: 13, fontFamily: FONT, outline: "none" }} />
+                    <div style={{ color: C.label, fontSize: 10, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" }}>{lab} ({inch ? "in" : "mm"})</div>
+                    <input type="number" value={+shown.toFixed(inch ? 1 : 0)} step={inch ? 1 : 10} onChange={e => setCam(key, (parseFloat(e.target.value) || 0) * (inch ? 25.4 : 1))} style={{ width: 110, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 9px", color: C.value, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", outline: "none" }} />
                   </div>
                   );
                 })}
-                {camStock && <span style={{ fontFamily: FONT, fontSize: 12.5, fontWeight: 600, color: camStock.fits ? C.ok : C.torch, alignSelf: "center" }}>{camStock.fits ? "✓ Fits the stock" : `✗ Too big by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</span>}
+                {camStock && <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, fontWeight: 700, color: camStock.fits ? C.ok : "#e8552a", alignSelf: "center" }}>{camStock.fits ? "✓ fits stock" : `✗ over by ${Math.max(camStock.overX, camStock.overY)} ${camOpt.units === "inch" ? "in" : "mm"}`}</span>}
                 <div style={{ marginLeft: 4 }}>
-                  <div style={{ color: C.label, fontSize: 12, marginBottom: 2, fontFamily: FONT }}>Work offset ({camOpt.units === "inch" ? "in" : "mm"}) - to clear clamps</div>
+                  <div style={{ color: C.label, fontSize: 10, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" }}>Work offset ({camOpt.units === "inch" ? "in" : "mm"}) - clamp clearance</div>
                   <div style={{ display: "flex", gap: 4 }}>
                     {[["X+", "offsetX"], ["Y+", "offsetY"]].map(([lab, key]) => (
                       <div key={key} style={{ display: "flex", alignItems: "center", gap: 3 }}>
-                        <span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>{lab}</span>
-                        <input type="number" value={camOpt[key]} step={camOpt.units === "inch" ? 0.25 : 5} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={{ width: 70, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "6px 8px", color: C.value, fontSize: 13, fontFamily: FONT, outline: "none" }} />
+                        <span style={{ color: C.labelDim, fontSize: 10, fontFamily: "'JetBrains Mono', monospace" }}>{lab}</span>
+                        <input type="number" value={camOpt[key]} step={camOpt.units === "inch" ? 0.25 : 5} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={{ width: 70, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 8px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none" }} />
                       </div>
                     ))}
                   </div>
                 </div>
                 <div style={{ marginLeft: 4 }}>
-                  <div style={{ color: C.label, fontSize: 12, marginBottom: 2, fontFamily: FONT }}>Part orientation</div>
+                  <div style={{ color: C.label, fontSize: 10, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" }}>Part orientation</div>
                   <div style={{ display: "flex", gap: 4 }}>
                     {[["y", "Length \u2192 Y (long)"], ["x", "Length \u2192 X"]].map(([v, l]) => (
-                      <button key={v} onClick={() => setCam("partAxis", v)} style={{ padding: "6px 10px", fontSize: 12.5, fontFamily: FONT, background: camOpt.partAxis === v ? C.accentSoft : C.inputBg, color: camOpt.partAxis === v ? C.accentText : C.label, border: `1px solid ${camOpt.partAxis === v ? C.accentSoft : C.inputBorder}`, borderRadius: 7, cursor: "pointer", fontWeight: camOpt.partAxis === v ? 600 : 500 }}>{l}</button>
+                      <button key={v} onClick={() => setCam("partAxis", v)} style={{ padding: "6px 10px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: camOpt.partAxis === v ? C.heading : C.inputBg, color: camOpt.partAxis === v ? C.bgDeep : C.label, border: `1px solid ${camOpt.partAxis === v ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer", fontWeight: camOpt.partAxis === v ? 700 : 400 }}>{l}</button>
                     ))}
                   </div>
                 </div>
                 <div style={{ marginLeft: 4 }}>
-                  <div style={{ color: C.label, fontSize: 12, marginBottom: 2, fontFamily: FONT }}>Post-processor (controller)</div>
-                  <select value={camOpt.postKey} onChange={e => setCamOpt(o => { const n = { ...o, postKey: e.target.value, postOverride: null }; try { localStorage.setItem("bcs_cam", JSON.stringify(n)); } catch (er) {} return n; })} style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "6px 9px", color: C.value, fontSize: 13, fontFamily: FONT, outline: "none" }}>
+                  <div style={{ color: C.label, fontSize: 10, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" }}>Post-processor (controller)</div>
+                  <select value={camOpt.postKey} onChange={e => setCamOpt(o => { const n = { ...o, postKey: e.target.value, postOverride: null }; try { localStorage.setItem("bcs_cam", JSON.stringify(n)); } catch (er) {} return n; })} style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "6px 9px", color: C.value, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", outline: "none" }}>
                     <option value="centroid">Centroid CNC12 / Avid</option>
                     <option value="grbl">GRBL / Shapeoko / X-Carve</option>
                     <option value="mach">Mach3 / Mach4</option>
@@ -13973,8 +15208,8 @@ export default function App() {
                   const eff = k => ov[k] != null ? ov[k] : prof[k];
                   const setOv = (k, v) => setCam("postOverride", { ...ov, [k]: v });
                   const changed = Object.keys(ov).some(k => JSON.stringify(ov[k]) !== JSON.stringify(prof[k]));
-                  const sel = { background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "5px 7px", color: C.value, fontSize: 12.5, fontFamily: FONT, outline: "none" };
-                  const lab = { color: C.label, fontSize: 12, marginBottom: 2, fontFamily: FONT };
+                  const sel = { background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "5px 7px", color: C.value, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace", outline: "none" };
+                  const lab = { color: C.label, fontSize: 10, marginBottom: 2, fontFamily: "'JetBrains Mono', monospace" };
                   return (
                     <div style={{ marginLeft: 4, display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
                       <div>
@@ -13999,21 +15234,21 @@ export default function App() {
                           <option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
                         </select>
                       </div>
-                      <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer", color: C.label, fontSize: 12.5, fontFamily: FONT, paddingBottom: 5 }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer", color: C.label, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace", paddingBottom: 5 }}>
                         <input type="checkbox" checked={!!eff("lineNum")} onChange={e => setOv("lineNum", e.target.checked)} /> Line numbers
                       </label>
-                      {changed && <button onClick={() => setCam("postOverride", null)} style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.labelDim, borderRadius: 7, padding: "5px 8px", fontSize: 12, cursor: "pointer", fontFamily: FONT, marginBottom: 1 }}>reset to {prof.name.split(" ")[0]}</button>}
+                      {changed && <button onClick={() => setCam("postOverride", null)} style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.labelDim, borderRadius: 3, padding: "5px 8px", fontSize: 10.5, cursor: "pointer", fontFamily: "'JetBrains Mono', monospace", marginBottom: 1 }}>reset to {prof.name.split(" ")[0]}</button>}
                     </div>
                   );
                 })()}
-                <label style={{ marginLeft: 4, display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: camOpt.arcOut ? C.accentText : C.label, fontSize: 13, fontFamily: FONT }} title="Fits curved runs of moves into G2/G3 arcs — smaller files, smoother motion. Universally supported on the profiles here.">
-                  <input type="checkbox" checked={camOpt.arcOut} onChange={e => setCam("arcOut", e.target.checked)} /> Arc moves (G2/G3), for smaller, smoother files
+                <label style={{ marginLeft: 4, display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: camOpt.arcOut ? C.heading : C.label, fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }} title="Fits curved runs of moves into G2/G3 arcs — smaller files, smoother motion. Universally supported on the profiles here.">
+                  <input type="checkbox" checked={camOpt.arcOut} onChange={e => setCam("arcOut", e.target.checked)} /> Arc output (G2/G3) — smaller, smoother
                 </label>
               </div>
               )}
               <ToolpathSimPane key={themeName} gcode={camResult.gcode} ok={!!camResult.stats} preview3D={preview3D} machine={camMachine} stock={camStock} toolDias={simToolDias} playReq={simReq} C={C} grid={camOpt.showGrid && !preview3D ? (() => { const gu = camOpt.gridUnit || "cm", stepG = camOpt.gridStep > 0 ? camOpt.gridStep : (gu === "in" ? 2 : 5), mmPerG = gu === "in" ? 25.4 : 10, mmPerF = camOpt.units === "inch" ? 25.4 : 1; return { step: stepG * mmPerG / mmPerF, toLabel: mmPerF / mmPerG, unit: gu }; })() : null} />
-              <div style={{ display: "flex", gap: 16, alignItems: "center", fontFamily: FONT, fontSize: 12.5, color: C.labelDim }}>
-                <span>Dashed lines are moves above the work. Cuts are colored by depth.</span>
+              <div style={{ display: "flex", gap: 16, alignItems: "center", fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: C.labelDim }}>
+                <span>rapids dashed · cuts colored by depth</span>
                 {camResult.stats && <span style={{ marginLeft: "auto" }}>Z {camResult.stats.minZ}…{camResult.stats.maxZ} {camResult.stats.unit} · ~{(camResult.stats.cutDistMM / 1000).toFixed(1)} m · {camResult.stats.estMin} min · {camResult.stats.lines.toLocaleString()} lines</span>}
               </div>
             </div>
@@ -14026,40 +15261,40 @@ export default function App() {
         <div onClick={() => setPreviewSvg(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.78)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div onClick={e => e.stopPropagation()} style={{ background: C.panel, border: `1px solid ${C.panelBorder}`, borderRadius: 8, padding: 16, width: "min(1040px, 95vw)", maxHeight: "92vh", display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <span style={{ color: C.heading, fontSize: 13, fontWeight: 600, fontFamily: FONT }}>Build card</span>
+              <span style={{ color: C.heading, fontSize: 12, fontWeight: 700, letterSpacing: 1.5, fontFamily: "'JetBrains Mono', monospace" }}>BUILD CARD PREVIEW</span>
               <button onClick={() => setPreviewSvg(null)} aria-label="Close" style={{ background: "transparent", border: "none", color: C.label, fontSize: 18, cursor: "pointer", lineHeight: 1 }}>{"\u2715"}</button>
             </div>
-            <div style={{ overflow: "auto", border: `1px solid ${C.panelBorder}`, borderRadius: 7, background: "#141210" }}>
+            <div style={{ overflow: "auto", border: `1px solid ${C.panelBorder}`, borderRadius: 4, background: "#141210" }}>
               <img src={"data:image/svg+xml;utf8," + encodeURIComponent(previewSvg)} alt="Build card preview" style={{ display: "block", width: "100%", height: "auto" }} />
             </div>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <button onClick={() => exportSpecSheet("png")} style={{ background: C.accent, border: "none", color: C.onAccent, padding: "9px 16px", borderRadius: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 600, fontFamily: FONT }}>Download PNG</button>
-              <button onClick={() => exportSpecSheet("svg")} style={{ background: "transparent", border: `1px solid ${C.accent}`, color: C.accentText, padding: "9px 16px", borderRadius: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 600, fontFamily: FONT }}>Download SVG</button>
-              <button onClick={() => setPreviewSvg(null)} style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.label, padding: "9px 16px", borderRadius: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 600, fontFamily: FONT }}>{t("btn.close", "Close")}</button>
+              <button onClick={() => exportSpecSheet("png")} style={{ background: C.heading, border: "none", color: C.bgDeep, padding: "9px 16px", borderRadius: 4, cursor: "pointer", fontSize: 11.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Download PNG</button>
+              <button onClick={() => exportSpecSheet("svg")} style={{ background: "transparent", border: `1px solid ${C.heading}`, color: C.heading, padding: "9px 16px", borderRadius: 4, cursor: "pointer", fontSize: 11.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Download SVG</button>
+              <button onClick={() => setPreviewSvg(null)} style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.label, padding: "9px 16px", borderRadius: 4, cursor: "pointer", fontSize: 11.5, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>{t("btn.close", "Close")}</button>
             </div>
           </div>
         </div>
       )}
       {wnOpen && (
         <div onClick={closeWhatsNew} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.72)", zIndex: 2500, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-          <div onClick={e => e.stopPropagation()} role="dialog" aria-label={WHATS_NEW.title} style={{ background: C.panel || C.bgDeep, border: `1px solid ${C.accent}`, borderRadius: 8, maxWidth: 520, width: "100%", maxHeight: "86vh", overflow: "auto", padding: 18, fontFamily: FONT }}>
+          <div onClick={e => e.stopPropagation()} role="dialog" aria-label={WHATS_NEW.title} style={{ background: C.panel || C.bgDeep, border: `1px solid ${C.heading}`, borderRadius: 8, maxWidth: 520, width: "100%", maxHeight: "86vh", overflow: "auto", padding: 18, fontFamily: "'JetBrains Mono', monospace" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
-              <div style={{ color: C.heading, fontSize: 15, fontWeight: 600 }}>{WHATS_NEW.title}</div>
+              <div style={{ color: C.heading, fontSize: 15, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>{WHATS_NEW.title}</div>
               <button onClick={closeWhatsNew} aria-label="Close" style={{ background: "transparent", border: "none", color: C.labelDim, fontSize: 18, cursor: "pointer" }}>{"\u00d7"}</button>
             </div>
-            <div style={{ color: C.labelDim, fontSize: 12, marginBottom: 12 }}>Changes since your last visit. Take the tour to step through each one, or Show me to start at a particular one.</div>
+            <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 12 }}>Changes since your last visit. Take the tour to step through each one, or Show me to start at a particular one.</div>
             {WHATS_NEW.items.map((it, i) => (
               <div key={i} style={{ borderTop: `1px solid ${C.inputBorder}`, padding: "10px 0" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
-                  <div style={{ color: C.value, fontSize: 13, fontWeight: 600 }}>{it.title}</div>
-                  {it.target && <button onClick={() => goTourStep(i)} style={{ background: "transparent", border: `1px solid ${C.accent}`, color: C.accentText, borderRadius: 7, padding: "3px 9px", fontSize: 12, cursor: "pointer", whiteSpace: "nowrap", fontFamily: FONT }}>Show me</button>}
+                  <div style={{ color: C.value, fontSize: 12.5, fontWeight: 700 }}>{it.title}</div>
+                  {it.target && <button onClick={() => goTourStep(i)} style={{ background: "transparent", border: `1px solid ${C.heading}`, color: C.heading, borderRadius: 4, padding: "3px 9px", fontSize: 10.5, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "'JetBrains Mono', monospace" }}>Show me</button>}
                 </div>
-                <div style={{ color: C.label, fontSize: 12.5, lineHeight: 1.5, marginTop: 4 }}>{it.body}</div>
+                <div style={{ color: C.label, fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>{it.body}</div>
               </div>
             ))}
             <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-              <button onClick={() => goTourStep(0)} style={{ flex: 1, background: C.accent, color: C.onAccent, border: "none", borderRadius: 7, padding: "9px 10px", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: FONT }}>Take the tour</button>
-              <button onClick={closeWhatsNew} style={{ flex: 1, background: "transparent", color: C.label, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "9px 10px", fontSize: 13, cursor: "pointer", fontFamily: FONT }}>Skip, go to the app</button>
+              <button onClick={() => goTourStep(0)} style={{ flex: 1, background: C.heading, color: C.bgDeep, border: "none", borderRadius: 4, padding: "9px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>Take the tour</button>
+              <button onClick={closeWhatsNew} style={{ flex: 1, background: "transparent", color: C.label, border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: "9px 10px", fontSize: 12, cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>Skip, go to the app</button>
             </div>
           </div>
         </div>
@@ -14068,21 +15303,21 @@ export default function App() {
         const it = WHATS_NEW.items[wnStep], n = WHATS_NEW.items.length, last = wnStep === n - 1;
         const vh = typeof window !== "undefined" ? window.innerHeight : 900;
         const cardTop = wnRect && (wnRect.y + wnRect.h / 2) > vh / 2;   // spot in the lower half: card goes on top
-        const navBtn = (lbl, fn, primary, dis) => <button onClick={fn} disabled={dis} style={{ background: primary ? C.accentSoft : "transparent", color: primary ? C.accentText : C.label, border: primary ? "none" : `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "7px 12px", fontSize: 12.5, fontWeight: primary ? 600 : 500, cursor: dis ? "default" : "pointer", opacity: dis ? 0.4 : 1, fontFamily: FONT }}>{lbl}</button>;
+        const navBtn = (lbl, fn, primary, dis) => <button onClick={fn} disabled={dis} style={{ background: primary ? C.heading : "transparent", color: primary ? C.bgDeep : C.label, border: primary ? "none" : `1px solid ${C.inputBorder}`, borderRadius: 4, padding: "7px 12px", fontSize: 11.5, fontWeight: primary ? 700 : 400, cursor: dis ? "default" : "pointer", opacity: dis ? 0.4 : 1, fontFamily: "'JetBrains Mono', monospace" }}>{lbl}</button>;
         return (<>
           {wnRect && (
             <div style={{ position: "fixed", inset: 0, zIndex: 3000, pointerEvents: "none" }}>
-              <style>{"@keyframes bcsWnPulse{0%,100%{box-shadow:0 0 0 0 rgba("+C.accentRGB+",0.55),0 0 0 9999px rgba(0,0,0,0.45)}50%{box-shadow:0 0 0 8px rgba("+C.accentRGB+",0.15),0 0 0 9999px rgba(0,0,0,0.45)}}"}</style>
-              <div style={{ position: "absolute", left: wnRect.x - 6, top: wnRect.y - 6, width: wnRect.w + 12, height: wnRect.h + 12, border: `2px solid ${C.accent}`, borderRadius: 7, animation: "bcsWnPulse 1.4s ease-in-out infinite" }} />
+              <style>{"@keyframes bcsWnPulse{0%,100%{box-shadow:0 0 0 0 rgba(232,85,42,0.55),0 0 0 9999px rgba(0,0,0,0.45)}50%{box-shadow:0 0 0 8px rgba(232,85,42,0.15),0 0 0 9999px rgba(0,0,0,0.45)}}"}</style>
+              <div style={{ position: "absolute", left: wnRect.x - 6, top: wnRect.y - 6, width: wnRect.w + 12, height: wnRect.h + 12, border: "2px solid #e8552a", borderRadius: 6, animation: "bcsWnPulse 1.4s ease-in-out infinite" }} />
             </div>
           )}
-          <div role="dialog" aria-label={"What's new: " + it.title} style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", ...(cardTop ? { top: 16 } : { bottom: 16 }), zIndex: 3001, width: "min(460px, calc(100vw - 32px))", background: C.panel || C.bgDeep, border: `1px solid ${C.heading}`, borderRadius: 8, padding: 14, boxShadow: "0 8px 30px rgba(0,0,0,0.5)", fontFamily: FONT }}>
+          <div role="dialog" aria-label={"What's new: " + it.title} style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", ...(cardTop ? { top: 16 } : { bottom: 16 }), zIndex: 3001, width: "min(460px, calc(100vw - 32px))", background: C.panel || C.bgDeep, border: `1px solid ${C.heading}`, borderRadius: 8, padding: 14, boxShadow: "0 8px 30px rgba(0,0,0,0.5)", fontFamily: "'JetBrains Mono', monospace" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-              <div style={{ color: C.heading, fontSize: 13, fontWeight: 600 }}>New: {it.title}</div>
-              <div style={{ color: C.labelDim, fontSize: 12, whiteSpace: "nowrap" }}>{wnStep + 1} of {n}</div>
+              <div style={{ color: C.heading, fontSize: 12.5, fontWeight: 700 }}>New: {it.title}</div>
+              <div style={{ color: C.labelDim, fontSize: 10.5, whiteSpace: "nowrap" }}>{wnStep + 1} of {n}</div>
             </div>
-            <div style={{ color: C.label, fontSize: 12.5, lineHeight: 1.5, marginTop: 6 }}>{it.body}</div>
-            {wnLost && <div style={{ color: C.amber, fontSize: 12, marginTop: 6 }}>Couldn't bring this spot on screen here. You can still go on to the next one.</div>}
+            <div style={{ color: C.label, fontSize: 11, lineHeight: 1.5, marginTop: 6 }}>{it.body}</div>
+            {wnLost && <div style={{ color: C.amber, fontSize: 10.5, marginTop: 6 }}>Couldn't bring this spot on screen here. You can still go on to the next one.</div>}
             <div style={{ display: "flex", gap: 6, marginTop: 10, alignItems: "center" }}>
               {navBtn("End tour", endTour, false, false)}
               <span style={{ flex: 1 }} />
@@ -14093,7 +15328,7 @@ export default function App() {
         </>);
       })()}
       {dbMsg && (
-        <div style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 1100, background: C.panel || C.inputBg, border: `1px solid ${C.accent}`, color: C.value, padding: "12px 18px", borderRadius: 7, fontSize: 13, fontFamily: FONT, maxWidth: "92vw", boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }}>
+        <div style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 1100, background: C.panel || C.inputBg, border: `1px solid ${C.heading}`, color: C.value, padding: "12px 18px", borderRadius: 6, fontSize: 12, fontFamily: "'JetBrains Mono', monospace", maxWidth: "92vw", boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }}>
           {dbMsg}
         </div>
       )}
