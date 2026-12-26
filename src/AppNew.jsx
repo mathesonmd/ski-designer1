@@ -9654,9 +9654,13 @@ const TD_HARMONY = [
   ["quad", "Four-way", [0, 90, 180, 270], "Two pairs of opposites. Let one color lead."],
 ];
 
-function TdColor({ value, onChange, used, C }) {
+// `main` is the color this one goes with: the first color of a gradient, or the fill inside an outline. While it is
+// given, the suggestions stay with it, so its matches remain on the wheel while the second color is picked.
+function TdColor({ value, onChange, used, main, mainName }) {
   const [c, setC] = useState(() => tdToWheel(value));
-  const [base, setBase] = useState(c);        // the color the suggestions are for; picking a suggestion doesn't move it
+  const [own, setBase] = useState(c);         // the color the suggestions are for; picking a suggestion doesn't move it
+  const base = useMemo(() => (main ? tdToWheel(main) : own), [main, own]);
+  const bright = useRef(0.9), dimmed = useRef(false);   // the brightness to pick with; whether this color was made dark on purpose
   const [rule, setRule] = useState("comp");
   const [txt, setTxt] = useState(value);
   const cv = useRef(null), mine = useRef(value), drag = useRef(false), typing = useRef(false);
@@ -9664,40 +9668,49 @@ function TdColor({ value, onChange, used, C }) {
   useEffect(() => {                            // changed from outside: another object, undo, the color picker tool
     if (!typing.current) setTxt(value);
     if (value === mine.current) return;
-    mine.current = value; const n = tdToWheel(value); setC(n); setBase(n);
+    mine.current = value; dimmed.current = false; const n = tdToWheel(value); setC(n); setBase(n);
   }, [value]);
   const set = (n, keepBase) => { const hex = tdFromWheel(n); mine.current = hex; setC(n); if (!keepBase) setBase(n); setTxt(hex); onChange(hex); };
   const angles = TD_HARMONY.find(r => r[0] === rule)[2];
   useEffect(() => {
     const el = cv.current; if (!el) return;
     const d = Math.min(3, window.devicePixelRatio || 1), n = Math.round(size * d); el.width = el.height = n;
-    const ctx = el.getContext("2d"), im = ctx.createImageData(n, n), m = n / 2, r = R * d, lit = Math.max(0.35, base.v);
+    const ctx = el.getContext("2d"), im = ctx.createImageData(n, n), m = n / 2, r = R * d;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const dx = x + 0.5 - m, dy = y + 0.5 - m, q = Math.hypot(dx, dy); if (q > r + 1) continue;
-      const rgb = tdHsvRgb(tdWheelToHue(Math.atan2(dy, dx) * 180 / Math.PI + 90), Math.min(1, q / r), lit), i = (y * n + x) * 4;
+      const rgb = tdHsvRgb(tdWheelToHue(Math.atan2(dy, dx) * 180 / Math.PI + 90), Math.min(1, q / r), 1), i = (y * n + x) * 4;
       im.data[i] = rgb[0]; im.data[i + 1] = rgb[1]; im.data[i + 2] = rgb[2]; im.data[i + 3] = 255 * Math.max(0, Math.min(1, r + 0.5 - q));
     }
     ctx.putImageData(im, 0, 0); ctx.scale(d, d);
     const at = (a, s) => { const t = (a - 90) * Math.PI / 180; return [size / 2 + Math.cos(t) * s * R, size / 2 + Math.sin(t) * s * R]; };
     const dot = (a, s, rad, fill) => { const [x, y] = at(a, s); ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke(); };
-    if (base.s > 0.06) angles.forEach(o => { if (!o) return; const [x, y] = at(base.a + o, base.s); ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(size / 2, size / 2); ctx.lineTo(x, y); ctx.stroke(); dot(base.a + o, base.s, 4.5, tdFromWheel({ ...base, a: base.a + o })); });
+    if (base.s > 0.06) angles.forEach(o => { if (!o && !main) return; const [x, y] = at(base.a + o, base.s); ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(size / 2, size / 2); ctx.lineTo(x, y); ctx.stroke(); dot(base.a + o, base.s, 4.5, tdFromWheel({ ...base, a: base.a + o })); });
     dot(c.a, c.s, 7, tdFromWheel(c));
-  }, [c, base, angles, size]);
-  const pick = e => { const r = cv.current.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; set({ a: Math.atan2(y, x) * 180 / Math.PI + 90, s: Math.min(1, Math.hypot(x, y) / R), v: c.v < 0.12 ? 0.8 : c.v }); };
+  }, [c, base, angles, size, main]);
+  // The wheel is always drawn bright, so a pick is bright too, even if the color it replaces was gray or very dark.
+  // Turning the brightness down is respected. Pressing on a match takes exactly that match.
+  const pick = (e, press) => {
+    const r = cv.current.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    if (press && base.s > 0.06) {
+      const o = angles.find(q => { const t = (base.a + q - 90) * Math.PI / 180; return (q || main) && Math.hypot(Math.cos(t) * base.s * R - x, Math.sin(t) * base.s * R - y) < 8; });
+      if (o !== undefined) { set({ ...base, a: base.a + o }, true); return false; }
+    }
+    set({ a: Math.atan2(y, x) * 180 / Math.PI + 90, s: Math.min(1, Math.hypot(x, y) / R), v: !dimmed.current && (c.s <= 0.06 || c.v < 0.35) ? bright.current : c.v }); return true;
+  };
   const chip = (hex, i, big) => <button key={i} type="button" className={"chip" + (big ? " big" : "") + (hex === value ? " on" : "")} style={{ background: hex }} title={hex} aria-label={"Use " + hex} onClick={() => set(tdToWheel(hex), true)} />;
   return (<>
     <div className="wheelrow">
       <canvas ref={cv} style={{ width: size, height: size }} aria-label="Color wheel"
-        onPointerDown={e => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); pick(e); }} onPointerMove={e => drag.current && pick(e)} onPointerUp={() => { drag.current = false; }} onPointerCancel={() => { drag.current = false; }} />
+        onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = pick(e, true); }} onPointerMove={e => drag.current && pick(e)} onPointerUp={() => { drag.current = false; }} onPointerCancel={() => { drag.current = false; }} />
       <div className="wheelside">
         <span className="now" style={{ background: value }} />
         <input className="hex" value={txt} aria-label="Color code" spellCheck={false} onFocus={() => { typing.current = true; }} onBlur={() => { typing.current = false; setTxt(value); }} onKeyDown={e => e.key === "Enter" && e.target.blur()}
           onChange={e => { setTxt(e.target.value); const h = tdParseHex(e.target.value); if (h) { mine.current = h; const n = tdToWheel(h); setC(n); setBase(n); onChange(h); } }} />
-        <label>Brightness<input type="range" min="0" max="100" value={Math.round(c.v * 100)} onChange={e => set({ ...c, v: e.target.value / 100 })} /></label>
+        <label>Brightness<input type="range" min="0" max="100" value={Math.round(c.v * 100)} onChange={e => { const v = e.target.value / 100; dimmed.current = true; if (v >= 0.35) bright.current = v; set({ ...c, v }); }} /></label>
         <label>Strength<input type="range" min="0" max="100" value={Math.round(c.s * 100)} onChange={e => set({ ...c, s: e.target.value / 100 })} /></label>
       </div>
     </div>
-    <div className="matchhead"><span>Matches</span><InfoBubble about="matching colors">{TD_HARMONY.map(r => <span className="tip" key={r[0]}><b>{r[1]}.</b> {r[3]}</span>)}</InfoBubble>
+    <div className="matchhead"><span>{main ? `Matches the ${mainName}` : "Matches"}</span><InfoBubble about="matching colors">{TD_HARMONY.map(r => <span className="tip" key={r[0]}><b>{r[1]}.</b> {r[3]}</span>)}</InfoBubble>
       <select value={rule} aria-label="How to match" onChange={e => setRule(e.target.value)}>{TD_HARMONY.map(r => <option key={r[0]} value={r[0]}>{r[1]}</option>)}</select></div>
     {base.s <= 0.06 || base.v <= 0.06 ? <p className="note">Black, white and gray go with anything. Pick a color on the wheel to see its matches.</p> : (
       <div className="matches">{angles.map(o => { const b = { ...base, a: base.a + o }; return <div key={o}>{chip(tdFromWheel(b), "b", true)}{chip(tdFromWheel({ ...b, s: b.s * 0.42, v: 1 - (1 - b.v) * 0.35 }), "l")}{chip(tdFromWheel({ ...b, s: Math.min(1, b.s * 1.08), v: b.v * 0.5 }), "d")}</div>; })}</div>)}
@@ -10206,11 +10219,13 @@ function TopsheetDesigner({ ski, C, onClose, onApply, layers, setLayers }) {
   const slider = (label, val, min, max, st, on, unit) => <div className="tdrow"><span>{label}</span><input type="range" aria-label={label} min={min} max={max} step={st} value={val} onChange={e => on(+e.target.value)} /><TdNum label="" title={label} unit={unit} value={val} min={min} max={max} step={st} onCommit={on} /></div>;
   const gradOf = !sel.length ? (bg.kind === "gradient" ? { ...bg } : null) : s && s.grad;
   const gradKind = gradOf ? (gradOf.radial ? "radial" : "linear") : "solid";
+  const secondFor = hex => { const q = tdToWheel(hex); return tdFromWheel(q.s <= 0.06 ? { a: 0, s: 0, v: q.v > 0.6 ? 0.45 : 0.9 } : { a: q.a + 45, s: q.s, v: Math.max(q.v, 0.6) }); };
   const setGrad = k => {
-    if (!sel.length) upd(bg.id, { kind: k === "solid" ? "solid" : "gradient", radial: k === "radial" || undefined });
-    else upd(s.id, { grad: k === "solid" ? undefined : { c2: tdFromWheel({ ...tdToWheel(s.color), v: tdToWheel(s.color).v * 0.35 }), angle: 0, ...s.grad, radial: k === "radial" || undefined }, ...(k !== "solid" && s.type === "shape" ? { fill: true } : null) });
+    if (!sel.length) upd(bg.id, { kind: k === "solid" ? "solid" : "gradient", radial: k === "radial" || undefined, ...(k !== "solid" && bg.c2 === "#3a3a3a" ? { c2: secondFor(bg.color) } : null) });
+    else upd(s.id, { grad: k === "solid" ? undefined : { c2: secondFor(s.color), angle: 0, ...s.grad, radial: k === "radial" || undefined }, ...(k !== "solid" && s.type === "shape" ? { fill: true } : null) });
     setTarget(k === "solid" ? "fill" : "c2");
   };
+  const mainColor = tgt !== "fill" && lead.fill !== false && tdToWheel(lead.color).s > 0.06 ? tdParseHex(lead.color) : null;
   const canGrad = !many && (!s || s.type === "text" || (s.type === "shape" && s.shape !== "line" && (s.closed || s.shape !== "path")));
   const swatch = (k, label, hex, off) => <button type="button" key={k} className={"target" + (tgt === k ? " on" : "")} aria-pressed={tgt === k} onClick={() => setTarget(k)}><i className={off ? "none" : ""} style={off ? undefined : { background: hex }} />{label}</button>;
   const outlineable = s && canStroke;
@@ -10307,7 +10322,7 @@ function TopsheetDesigner({ ski, C, onClose, onApply, layers, setLayers }) {
               {s && s.type === "shape" && s.shape !== "line" && tgt === "fill" && s.fill !== false && <button type="button" className="btn small" onClick={() => { upd(s.id, { fill: false, grad: undefined, stroke: s.stroke || 4, strokeColor: s.stroke ? s.strokeColor : s.color }); setStyle(v => ({ ...v, fill: false })); setTarget("stroke"); }}>No fill, outline only</button>}
               {outlineable && tgt === "stroke" && slider("Outline width", r1(s.stroke || 0), 0, 30, 0.5, v => { upd(s.id, { stroke: v }); if (s.type === "shape") setStyle(q => ({ ...q, stroke: v, fill: s.fill !== false })); }, "mm")}
               {gradOf && !gradOf.radial && slider("Angle", Math.round((((gradOf.angle || 0) % 360) + 360) % 360), 0, 360, 1, v => (s ? upd(s.id, { grad: { ...s.grad, angle: v } }) : upd(bg.id, { angle: v })), "°")}
-              <TdColor value={color} onChange={setColor} used={used} C={C} />
+              <TdColor value={color} onChange={setColor} used={used} main={mainColor} mainName={gradOf ? "first" : "fill"} />
             </fieldset>
           </section>}
           </div>
