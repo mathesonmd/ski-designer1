@@ -7,7 +7,7 @@
 //   ?ui=new       open the new layout (send this one to people you want feedback from)
 //   ?ui=previous  go back to the previous layout
 //   ?ui=invite    see the invitation card yourself, as if INVITE were true
-export const INVITE = false;
+export const INVITE = true;
 
 const CHOICE_KEY = "bcs_ui";                  // "new" or "previous"
 const INVITED_KEY = "bcs_ui_invited";         // this browser always gets the invitation (it used one of the addresses)

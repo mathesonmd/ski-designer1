@@ -12260,6 +12260,7 @@ export default function App({ handoff, bridge, onPrevious }) {
   const [wnReturning] = useState(() => { try { return ["bcs_sections_open", "bcs_groups", "bcs_cam", "bcs_autosave", "bcs_autosave_ski", "bcs_autosave_board", "bcs_last_mode", "bcs-lang", "bcs-theme", "bcs_study"].some(k => localStorage.getItem(k) != null); } catch (e) { return false; } });
   const [wnOpen, setWnOpen] = useState(false);
   const [walkOpen, setWalkOpen] = useState(false);     // the welcome to the new layout
+  const [keepAsk, setKeepAsk] = useState(false);       // after the walkthrough: keep this layout or go back
   const [tour, setTour] = useState("new");           // which list the tour is on: "new" (What's new) or "walk"
   const tourItems = tour === "walk" ? WALK : WHATS_NEW.items;
   const [wnStep, setWnStep] = useState(null);      // index into WHATS_NEW.items while the guided tour runs
@@ -13379,6 +13380,15 @@ export default function App({ handoff, bridge, onPrevious }) {
             <button type="button" className="btn primary" onClick={() => goWalk(0)}>Show me around</button>
             <button type="button" className="btn" onClick={closeWalk}>Skip</button>
             {onPrevious && <button type="button" className="btn" style={{ marginLeft: "auto" }} onClick={onPrevious}>Previous layout</button>}
+          </div>
+        </Dialog>
+      )}
+      {keepAsk && (
+        <Dialog title="Keep the new layout?" onClose={() => setKeepAsk(false)} width={440}>
+          <p style={{ marginTop: 0 }}>You can change your mind at any time. Previous layout is under {isMobile ? "Menu" : "Help"}, and your open design comes with you.</p>
+          <div className="dialogbtns">
+            <button type="button" className="btn primary" onClick={() => setKeepAsk(false)}>Keep the new layout</button>
+            <button type="button" className="btn" onClick={onPrevious}>Go back to the previous layout</button>
           </div>
         </Dialog>
       )}
@@ -14728,7 +14738,7 @@ export default function App({ handoff, bridge, onPrevious }) {
               {navBtn("End tour", endTour, false, false)}
               <span style={{ flex: 1 }} />
               {navBtn("Back", () => go(wnStep - 1), false, wnStep === 0)}
-              {navBtn(last ? "Done" : "Next", () => (last ? endTour() : go(wnStep + 1)), true, false)}
+              {navBtn(last ? "Done" : "Next", () => (last ? (endTour(), walk && onPrevious && setKeepAsk(true)) : go(wnStep + 1)), true, false)}
             </div>
           </div>
         </>);
