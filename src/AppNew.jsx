@@ -9229,13 +9229,17 @@ const CAT_COLORS = { "Carving": "#6ba3d6", "All-Mountain": "#c8935a", "Freeride"
 
 // Industry explorer: scatter of waist (x) vs sidecut radius (y) at each ski's mid length, colored by
 // category. Tap a dot to select, then load its dimensions or drop it in as a ghost overlay.
-function ExploreChart({ list, onApply, onGhost }) {
+// Newer entries carry a radius only for the lengths it was published for, and some have their own widths per length.
+const dbMidRadius = s => { const k = s.lengths.filter(x => x.r); return k[Math.floor(k.length / 2)]; };
+const dbSeason = s => s.season || String(s.year);
+const dbPick = (s, len) => ({ brand: s.brand, model: s.model, tip: len.tip || s.tip, waist: len.waist || s.waist, tail: len.tail || s.tail, length: len.l, radius: len.r });
+function ExploreChart({ list: all, onApply, onGhost }) {
+  const list = useMemo(() => all.filter(dbMidRadius), [all]);
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
   const ptsRef = useRef([]);
   const [sel, setSel] = useState(null);
   const [size, setSize] = useState({ w: 600, h: 340 });
-  const midR = (s) => s.lengths[Math.floor(s.lengths.length / 2)];
   useEffect(() => {
     const el = wrapRef.current; if (!el) return;
     const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: Math.max(260, Math.min(420, el.clientWidth * 0.6)) }));
@@ -9250,7 +9254,7 @@ function ExploreChart({ list, onApply, onGhost }) {
     if (!list.length) { ctx.fillStyle = C.labelDim; ctx.font = `12px ${FONT}`; ctx.textAlign = "center"; ctx.fillText("No skis match those filters.", W / 2, H / 2); ptsRef.current = []; return; }
     const padL = 46, padR = 14, padT = 14, padB = 34;
     const plotW = W - padL - padR, plotH = H - padT - padB;
-    const waists = list.map(s => s.waist), rads = list.map(s => midR(s).r);
+    const waists = list.map(s => s.waist), rads = list.map(s => dbMidRadius(s).r);
     const wMin = Math.min(...waists) - 3, wMax = Math.max(...waists) + 3;
     const rMin = Math.max(0, Math.min(...rads) - 2), rMax = Math.max(...rads) + 2;
     const xOf = (w) => padL + ((w - wMin) / (wMax - wMin || 1)) * plotW;
@@ -9265,8 +9269,8 @@ function ExploreChart({ list, onApply, onGhost }) {
     ctx.save(); ctx.translate(13, padT + plotH / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("sidecut radius (m)", 0, 0); ctx.restore();
     const pts = [];
     list.forEach(s => {
-      const r = midR(s), x = xOf(s.waist), y = yOf(r.r), col = CAT_COLORS[s.category] || C.heading;
-      const on = sel && sel.brand === s.brand && sel.model === s.model;
+      const r = dbMidRadius(s), x = xOf(s.waist), y = yOf(r.r), col = CAT_COLORS[s.category] || C.heading;
+      const on = sel && sel.brand === s.brand && sel.model === s.model && sel.year === s.year;
       ctx.beginPath(); ctx.arc(x, y, on ? 6 : 4, 0, Math.PI * 2); ctx.globalAlpha = on ? 1 : 0.85; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = 1;
       if (on) { ctx.strokeStyle = C.value; ctx.lineWidth = 1.5; ctx.stroke(); }
       pts.push({ x, y, s, len: r.l, rad: r.r });
@@ -9277,7 +9281,7 @@ function ExploreChart({ list, onApply, onGhost }) {
     const rect = canvasRef.current.getBoundingClientRect(); const mx = e.clientX - rect.left, my = e.clientY - rect.top;
     let best = null, bd = 18 * 18;
     ptsRef.current.forEach(p => { const d = (p.x - mx) ** 2 + (p.y - my) ** 2; if (d < bd) { bd = d; best = p; } });
-    if (best) setSel({ ...best.s, _len: best.len, _rad: best.rad });
+    if (best) setSel({ ...best.s, _len: best.len, _rad: best.rad, _at: best.s.lengths.find(x => x.l === best.len) });
   };
   return (
     <div>
@@ -9293,11 +9297,11 @@ function ExploreChart({ list, onApply, onGhost }) {
       </div>
       {sel && (
         <div style={{ marginTop: 10, padding: "10px 12px", border: `1px solid ${C.inputBorder}`, borderRadius: 7, background: C.inputBg }}>
-          <div style={{ color: C.value, fontSize: 13, fontWeight: 600, fontFamily: FONT }}>{sel.brand} {sel.model} <span style={{ color: C.labelDim, fontSize: 12.5 }}>{sel.year}</span></div>
+          <div style={{ color: C.value, fontSize: 13, fontWeight: 600, fontFamily: FONT }}>{sel.brand} {sel.model} <span style={{ color: C.labelDim, fontSize: 12.5 }}>{dbSeason(sel)}</span></div>
           <div style={{ color: C.heading, fontSize: 13, marginTop: 4, fontFamily: FONT }}>{sel.tip}–{sel.waist}–{sel.tail} mm · R{sel._rad} @ {sel._len}cm</div>
           <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-            <button onClick={() => onApply({ brand: sel.brand, model: sel.model, tip: sel.tip, waist: sel.waist, tail: sel.tail, length: sel._len, radius: sel._rad })} style={{ flex: 1, background: C.accent, border: "none", color: C.onAccent, padding: "8px", borderRadius: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 600, fontFamily: FONT }}>Use dimensions</button>
-            <button onClick={() => onGhost({ brand: sel.brand, model: sel.model, tip: sel.tip, waist: sel.waist, tail: sel.tail, length: sel._len })} style={{ flex: 1, background: "transparent", border: `1px solid ${C.accent}`, color: C.accentText, padding: "8px", borderRadius: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 600, fontFamily: FONT }}>Ghost overlay</button>
+            <button onClick={() => onApply(dbPick(sel, sel._at))} style={{ flex: 1, background: C.accent, border: "none", color: C.onAccent, padding: "8px", borderRadius: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 600, fontFamily: FONT }}>Use dimensions</button>
+            <button onClick={() => onGhost(dbPick(sel, sel._at))} style={{ flex: 1, background: "transparent", border: `1px solid ${C.accent}`, color: C.accentText, padding: "8px", borderRadius: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 600, fontFamily: FONT }}>Ghost overlay</button>
           </div>
         </div>
       )}
@@ -9319,21 +9323,23 @@ function SkiDatabaseModal({ kind = "ski", onClose, onApply, onGhost }) {
   const [cat, setCat] = useState("All");
   const [band, setBand] = useState("all");
   const [sort, setSort] = useState("brand");
+  const [when, setWhen] = useState("new");   // "new" (the latest season) | "old" | "all"; only offered when the file has a season
   useEffect(() => { setStatus("loading"); loadDesignDb(kind).then(d => { setDb(d); setStatus("ok"); }).catch(() => setStatus("error")); }, [kind]);
 
   const skis = (db && db.skis) || [];
   const cats = ["All", ...((db && db.meta && db.meta.categories) || [...new Set(skis.map(s => s.category))])];
   const bandDef = bandsDef.find(b => b.key === band) || bandsDef[0];
   const ql = q.trim().toLowerCase();
-  let list = skis.filter(s =>
+  const latest = skis.reduce((m, s) => s.season && (!m || s.year > m.year) ? s : m, null);
+  const inWhen = s => !latest || when === "all" || (s.year === latest.year) === (when === "new");
+  const matches = skis.filter(s =>
     (cat === "All" || s.category === cat) &&
     bandDef.test(s.waist) &&
     (!ql || (`${s.brand} ${s.model}`).toLowerCase().includes(ql))
   );
-  list = list.slice().sort((a, b) =>
+  const list = matches.filter(inWhen).sort((a, b) =>
     sort === "waist" ? a.waist - b.waist :
-    sort === "year" ? (b.year - a.year) || a.brand.localeCompare(b.brand) :
-    (a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model)));
+    (a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model, undefined, { numeric: true }) || b.year - a.year));
 
   const chip = (active, label, onClick, key) => (
     <button key={key} onClick={onClick} style={{
@@ -9369,11 +9375,14 @@ function SkiDatabaseModal({ kind = "ski", onClose, onApply, onGhost }) {
             <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
               {cats.map(c => chip(cat === c, c, () => setCat(c), c))}
             </div>
+            {latest && <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              {[["new", latest.season], ["old", "Older"], ["all", "All seasons"]].map(([k, l]) => chip(when === k, l, () => setWhen(k), k))}
+            </div>}
             <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
               {bandsDef.map(b => chip(band === b.key, b.label, () => setBand(b.key), b.key))}
               <div style={{ flex: 1 }} />
               <span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>Sort</span>
-              {[["brand", "A\u2013Z"], ["waist", "Waist"], ["year", "Year"]].map(([k, l]) => chip(sort === k, l, () => setSort(k), k))}
+              {[["brand", "A\u2013Z"], ["waist", "Waist"]].map(([k, l]) => chip(sort === k, l, () => setSort(k), k))}
             </div>
           </div>
         )}
@@ -9385,13 +9394,13 @@ function SkiDatabaseModal({ kind = "ski", onClose, onApply, onGhost }) {
               Couldn't load <b>{dbFile}</b>. Make sure the file is in your site's <b>public/</b> folder (served at <b>/ski-database.json</b>), then hard-refresh.
             </div>
           )}
-          {status === "ok" && mode === "list" && list.length === 0 && <div style={{ color: C.labelDim, fontSize: 13, textAlign: "center", padding: 40, fontFamily: FONT }}>No skis match those filters.</div>}
+          {status === "ok" && mode === "list" && list.length === 0 && <div style={{ color: C.labelDim, fontSize: 13, textAlign: "center", padding: 40, fontFamily: FONT }}>No {isBoard ? "boards" : "skis"} match those filters.{matches.length > 0 && <div style={{ marginTop: 12 }}><button onClick={() => setWhen("all")} style={{ background: "transparent", border: 0, color: C.accentText, cursor: "pointer", fontSize: 13, fontFamily: FONT }}>Show {matches.length} from other seasons</button></div>}</div>}
           {status === "ok" && mode === "list" && list.map((s, i) => (
             <div key={`${s.brand}-${s.model}-${i}`} style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "12px 14px", marginBottom: 10, background: C.panel }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
                 <div>
                   <span style={{ color: C.value, fontSize: 14, fontWeight: 600, fontFamily: FONT }}>{s.brand} {s.model}</span>
-                  <span style={{ color: C.labelDim, fontSize: 12.5, marginLeft: 8, fontFamily: FONT }}>{s.year}</span>
+                  <span style={{ color: C.labelDim, fontSize: 12.5, marginLeft: 8, fontFamily: FONT }}>{dbSeason(s)}</span>
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                   {s.shape && <span style={{ background: C.inputBg, color: C.label, border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: "2px 8px", fontSize: 12, fontFamily: FONT }}>{s.shape}</span>}
@@ -9403,14 +9412,14 @@ function SkiDatabaseModal({ kind = "ski", onClose, onApply, onGhost }) {
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
                 {s.lengths.map(len => (
-                  <button key={len.l} onClick={() => onApply({ brand: s.brand, model: s.model, tip: s.tip, waist: s.waist, tail: s.tail, length: len.l, radius: len.r })}
+                  <button key={len.l} onClick={() => onApply(dbPick(s, len))}
                     title={`Load ${s.brand} ${s.model} ${len.l}cm dimensions into the designer`}
                     style={{ background: "transparent", border: `1px solid ${C.inputBorder}`, color: C.accentText, borderRadius: 7, padding: "6px 10px", cursor: "pointer", fontSize: 12.5, fontFamily: FONT, fontWeight: 600 }}>
-                    {len.l} cm <span style={{ color: C.labelDim, fontWeight: 400 }}>R {len.r} m</span>
+                    {len.l} cm {len.r && <span style={{ color: C.labelDim, fontWeight: 400 }}>R {len.r} m</span>}
                   </button>
                 ))}
               </div>
-              <button onClick={() => onGhost({ brand: s.brand, model: s.model, tip: s.tip, waist: s.waist, tail: s.tail, length: s.lengths[Math.floor(s.lengths.length / 2)].l })}
+              <button onClick={() => onGhost(dbPick(s, s.lengths[Math.floor(s.lengths.length / 2)]))}
                 style={{ marginTop: 8, background: "transparent", border: 0, color: C.accentText, padding: "4px 0", cursor: "pointer", fontSize: 12.5, fontFamily: FONT }}>Draw its outline over your design</button>
             </div>
           ))}
