@@ -1,0 +1,9 @@
+{
+  // Cloudflare Workers settings, used for branch previews and for the live site.
+  "name": "ski-designer1",
+  "compatibility_date": "2026-07-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // "npm run build" writes the site to dist
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" }
+}

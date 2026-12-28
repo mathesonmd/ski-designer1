@@ -10398,9 +10398,9 @@ function ClassDesigner() {
     </div>);
 }
 
-export default function App() {
+export default function App({ handoff, bridge }) {
   if (CLASS_MODE) return <ClassDesigner />;   // the class design page has its own layout
-  const [ski, setSki] = useState(DEFAULT_SKI);
+  const [ski, setSki] = useState((handoff && handoff.ski) || DEFAULT_SKI);
   const [printOpts, setPrintOpts] = useState({ core: true, profile: true, rocker: true, align: true });
   const [stepBusy, setStepBusy] = useState(false);
   const doStepExport = async () => {
@@ -10499,7 +10499,7 @@ export default function App() {
   }, [ski.layup && ski.layup.stack]);
   // Per-mode in-memory stash: when you toggle away from a mode, its design is parked here so toggling
   // back restores it (rather than mutating one shared design). Keyed "ski" / "snowboard".
-  const modeStash = useRef({});
+  const modeStash = useRef((handoff && handoff.stash) || {});
   // Default view depends on viewport at mount: mobile/tablet → "plan" (interactive rotated
   // ski is the primary experience), desktop → "all" (see everything at once).
   const [activeView, setActiveView] = useState(() => {
@@ -10597,16 +10597,16 @@ export default function App() {
 
   // ── Topsheet artwork overlay ──────────────────────────────────
   // Kept in component state (not the saved ski JSON) so large base64 images don't bloat design files.
-  const [topsheet, setTopsheet] = useState({
+  const [topsheet, setTopsheet] = useState((handoff && handoff.topsheet) || {
     src: null, name: null, opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 0, fit: "cover",
   });
   // Full editable Topsheet Designer layer stack — lifted here so it survives closing the designer and saves
   // with the file (durable, re-editable). Image layers carry a data-URL `src`; the designer decodes `img`.
-  const [tsLayers, setTsLayers] = useState(DEFAULT_TS_LAYERS);
+  const [tsLayers, setTsLayers] = useState((handoff && handoff.tsLayers) || DEFAULT_TS_LAYERS);
   const topsheetFileRef = useRef(null);
   // Base graphics : an image for the base, laid out as you see the base from
   // underneath (tail at the left). Shown on the underside in the 3D view, with its own print template.
-  const [baseArt, setBaseArt] = useState(BASE_ART_BLANK);
+  const [baseArt, setBaseArt] = useState((handoff && handoff.baseArt) || BASE_ART_BLANK);
   const baseFileRef = useRef(null);
   const setBaseArtField = useCallback((k, v) => setBaseArt(t => ({ ...t, [k]: v })), []);
   const baseShown = useMemo(() => baseArt.src && !baseArt.hidden ? baseArt : null, [baseArt]);
@@ -11359,6 +11359,7 @@ export default function App() {
 
   // On mount: restore the last-active mode's autosave if it differs from that mode's default.
   useEffect(() => {
+    if (handoff) return;   // the design came across from the other layout: nothing to restore
     const lastMode = readLastMode();
     const saved = readAutosave(lastMode);
     const baseline = lastMode === "snowboard" ? SNOWBOARD_PRESETS[0] : DEFAULT_SKI;
@@ -11366,6 +11367,15 @@ export default function App() {
       setRecoverBanner({ ...saved, mode: lastMode });
     }
   }, []);
+
+  // What the other layout needs when someone switches with this design open (see main.jsx).
+  useEffect(() => {
+    if (!bridge) return;
+    bridge.current = () => {
+      writeAutosave(ski);
+      return { ski, stash: modeStash.current, topsheet, baseArt, tsLayers: tsLayers.map(l => (l.type === "img" ? { ...l, img: undefined } : l)) };
+    };
+  });
 
   // Debounced autosave: write to localStorage 1 second after the last edit.
   useEffect(() => {
