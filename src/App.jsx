@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { moldRibPolys } from "./moldRibs.js";
+import PressCavity from "./PressCavity.jsx";
 
 // ══════════════ BLACK CHAPEL THEME ══════════════
 const DARK_THEME = {
@@ -367,6 +369,11 @@ function stackToLayers(stack, skiWidth, coreThick, coreHW) {
   return out;
 }
 const _sid = () => "L" + Math.random().toString(36).slice(2, 8);
+// Thickness of the whole pressed ski (mm) at a point along it: base, core and every layer. The edges sit beside the base.
+function skiThickAt(ski, xmm) {
+  const pos = xmm / ski.length, L = ski.layup || {};
+  return stackToLayers(L.stack && L.stack.length ? L.stack : seedStack(L), getWidthAtPos(ski, pos), getCoreThickAt(ski.coreProfile, pos)).reduce((t, l) => l.role === "edge" ? t : t + l.t, 0);
+}
 // Seed a stack from the legacy fixed layup so a design opens with the same stack it already implies.
 function seedStack(layup) {
   const s = [{ id: _sid(), kind: "base" }];
@@ -783,6 +790,8 @@ const WHATS_NEW = {
       body: "Core without inserts (glued sidewalls) now works like the other core jobs: every file is laid out from the center of the tail-side alignment hole, so the top face lines up by the pins instead of by eyeballing a corner. The first file has you pick that point on the blank and drills the holes there. Walk me through it shows each step. You can still turn this off under Alignment holes." },
     { title: "Simulate the cut", go: "cam", target: "cam-sim",
       body: "Below the toolpath preview in the CAM workspace, Simulate the cut plays the bit along the file, in 2D or 3D, and shows what it has cut so far. Play or pause it, drag the slider to any point in the file, or change the speed. The button under Download file starts it too." },
+    { title: "See the mold in your press",
+      body: "In the CAM workspace, pick Press mold, then In the press above the drawing. Enter the length, width and height of your press cavity and you see the bottom and top ribs closed on the ski inside it, with how much room is left at each end, at the sides and above. Suggested by Christopher Chabot." },
     { title: "Holding tabs", go: "cam", op: "outline", target: "cam-tabs",
       body: "When the CNC cuts out a core, the holding tabs now come in matching pairs, one on each side straight across from the other, spaced evenly along the core's sides. Set how many per side and how long they are, next to Tab height. Each tab now comes out exactly the length you set: the bit steps straight up onto it and straight back down after it. The note under the fields shows how much wood is left in the middle of each tab with your bit." },
     { title: "Cutting past the tip and tail", go: "cam", op: "taper", target: "cam-endover",
@@ -9898,7 +9907,7 @@ const CAM_LEN_KEYS = [
   "outlineFeed", "alignFeed", "alignPlunge", "baseFeed", "baseBitFeed", "taperFeed", "moldFeed", "slatFeed", "boreFeed", "pocketFeed",
   "outlinePlunge", "basePlunge", "baseBitPlunge", "baseBitDia", "taperPlunge", "moldPlunge", "slatPlunge", "borePlunge", "pocketPlunge",
   "moldMargin", "slatBase", "slatOverlap", "slatSheetW",
-  "slatHoleDia", "slatHoleH", "slatHoleSpacing", "slatHoleEndZone", "slatTopGap", "slatHoleEndIn",
+  "slatHoleDia", "slatHoleH", "slatHoleSpacing", "slatHoleEndZone", "slatTopGap", "slatHoleEndIn", "pressL", "pressW", "pressH",
   "boreDia", "boreDepth", "boreSpaceX", "boreSpaceY", "insBarrelDia", "insFlangeDia", "insFlangeDepth", "insConeBotDia", "insConeStep", "insStepover", "insBarrelDepth",
   "pocketL", "pocketW", "pocketDepth", "pocketCenterY",
   "roughStepover", "roughStepdown", "finishAllowance",
@@ -10810,6 +10819,7 @@ export default function App({ handoff, bridge }) {
   // Build-sheet PREVIEW — render the spec sheet on screen before exporting so you can see the layup
   // cross-section and every spec. Loads the logo dims first (same as export) so the preview matches 1:1.
   const [previewSvg, setPreviewSvg] = useState(null);
+  const [pressView, setPressView] = useState(false);   // CAM, press mold job: show the ribs in the press instead of the cut file
   const [simReq, setSimReq] = useState(0);   // bumped by the "Simulate the cut" button; the preview pane starts playing
   const [camOpen, setCamOpen] = useState(false);
   const [camWalk, setCamWalk] = useState(null);   // index of the open walk-through page in the CAM steps, or null
@@ -10979,6 +10989,7 @@ export default function App({ handoff, bridge }) {
       moldToolNum: 3, moldToolDia: 12.7, moldFeed: 2500, moldPlunge: 800, moldMargin: 15,
       slatToolNum: 4, slatToolDia: 6.35, slatFeed: 2000, slatPlunge: 600, slatBase: 20, slatSections: "three", slatOverlap: 60, slatCopies: 6, slatSheetW: 1200,
       slatHoles: true, slatHoleDia: 6.35, slatSide: "bottom", slatTopGap: null, slatHoleEndIn: null, slatHoleH: null, slatHoleSpacing: 10, slatHoleEndZone: 300, slatHoleToolNum: 5,
+      pressL: null, pressW: null, pressH: null,   // the press cavity, for the "In the press" view; no default, the builder enters it
       machineX: 1219.2, machineY: 2438.4, showMachine: true, camV: 9,
       boreToolNum: 6, boreToolDia: 6.35, boreFeed: 1500, borePlunge: 400, boreDia: 7, boreDepth: 9, boreHelix: true, boreRows: 2, boreCols: 4, boreSpaceX: 40, boreSpaceY: 40, boreCenter: 0.5, boreSrc: "design", insBarrelDia: null, insFlangeProfile: "flat", insFlangeDia: null, insFlangeDepth: null, insConeBotDia: null, insConeStep: null, insStepover: null, insBarrelMode: "through", insBarrelDepth: null, alignDrillOp: null, alignPinDepth: 1, pinOrigin: false, boreWithProfile: true, outlineSide: "top", postKey: "centroid", postOverride: null, partAxis: "y", roughing: false, roughToolNum: 2, roughToolDia: 12.7, roughStepover: 8, roughStepdown: 4, finishAllowance: 1, offsetX: 0, offsetY: 0, moldInvert: false, pocketToolNum: 1, pocketToolDia: 6.35, pocketFeed: 2000, pocketPlunge: 600, pocketCenterX: 0.5, pocketCenterY: 0, pocketL: 300, pocketW: 60, pocketDepth: 6,
       perimeterSide: "outside", cutThrough: 0.5, tabN: 4, tabPerSide: 2, tabHeight: 2, tabLen: 8, perimDir: "conventional", rampEntry: true, rampLen: 12,
@@ -11001,84 +11012,7 @@ export default function App({ handoff, bridge }) {
   // N copies of each section into columns that respect the sheet width, so a whole rack cuts in one program.
   const slatPolys = useMemo(() => {
     if (camOpt.op !== "slat") return null;
-    const L = ski.length, uLm = camOpt.units === "inch" ? 25.4 : 1;
-    const slatBase = camOpt.slatBase * uLm, overlap = camOpt.slatOverlap * uLm;
-    const sheetY = Math.max(80, (camOpt.slatSheetW || 1200) * uLm), copies = Math.max(1, Math.round(camOpt.slatCopies || 1));
-    const holesOn = !!camOpt.slatHoles, holeH = (camOpt.slatHoleH != null ? camOpt.slatHoleH : camOpt.slatBase / 2) * uLm, holeSp = Math.max(2, (camOpt.slatHoleSpacing || 10) * uLm), holeMargin = Math.max(holeSp, 20);
-    const holeEndZone = Math.max(holeSp, (camOpt.slatHoleEndZone || 300) * uLm);   // holes only within this of each end; middle skipped
-    let bmin = 1e9; for (let x = 0; x <= L; x += 4) bmin = Math.min(bmin, sideProfileHeightAt(ski, x));
-    const topY = x => (sideProfileHeightAt(ski, x) - bmin) + slatBase;
-    const holeDia = (camOpt.slatHoleDia || 0) * uLm, holeEnd = (camOpt.slatHoleEndIn != null ? camOpt.slatHoleEndIn : (camOpt.units === "inch" ? 2 : 50.8)) * uLm;
-    // Full-length ribs (bottom or top): three guide holes for a rod or dowel through the whole stack, one this far in
-    // from each end and one in the middle, each centered top to bottom in the rib where it sits.
-    const guideHoles = (poly, leftX, len, midAt) => {
-      if (!holesOn) return poly;
-      const xs = [holeEnd, len / 2, len - holeEnd].filter(v => v > 0 && v < len);
-      poly._holes = xs.map(hx => ({ x: leftX + hx, y: midAt(hx) }));
-      return poly;
-    };
-    if ((camOpt.slatSide || "bottom") === "top") {
-      // Top ribs: flat on top, and the bottom edge is the bottom ribs' curve moved away from it by the gap, measured
-      // square to the curve (so the gap stays even up the rocker, not just straight up). The flat top sits Base height
-      // above the highest point of that edge.
-      if (camOpt.slatTopGap == null || !(camOpt.slatTopGap >= 0)) { const e = []; e._error = "Enter the gap between the bottom and top ribs: the ski plus any rubber or bladder."; return e; }
-      const gapT = camOpt.slatTopGap * uLm, N = 400, dx = L / N, raw = [];
-      const bc = x => sideProfileHeightAt(ski, Math.max(0, Math.min(L, x))) - bmin;
-      for (let i = 0; i <= N; i++) { const x = i * dx, s = (bc(x + 0.5) - bc(x - 0.5)), nl = Math.hypot(s, 1); raw.push({ x: x - gapT * s / nl, y: bc(x) + gapT / nl }); }
-      // Keep the edge running one way along the ski (offsetting up a steep rocker can fold back on itself at the ends).
-      const edge = []; for (const p of raw) { if (!edge.length || p.x > edge[edge.length - 1].x + 1e-6) edge.push(p); }
-      const x0 = Math.max(0, edge[0].x), x1 = Math.min(L, edge[edge.length - 1].x);
-      const at = x => { for (let i = 1; i < edge.length; i++) if (edge[i].x >= x) { const a = edge[i - 1], b = edge[i], t = (x - a.x) / ((b.x - a.x) || 1); return a.y + (b.y - a.y) * t; } return edge[edge.length - 1].y; };
-      let eMin = 1e9, eMax = -1e9; for (const p of edge) { eMin = Math.min(eMin, p.y); eMax = Math.max(eMax, p.y); }
-      const topFlat = (eMax - eMin) + slatBase, len = x1 - x0;
-      const mkTop = (colX, yShift, label) => { const pts = [], M = 240; for (let i = 0; i <= M; i++) { const x = x0 + len * i / M; pts.push({ x: colX + (x - x0), y: at(x) - eMin + yShift }); } pts.push({ x: colX + len, y: topFlat + yShift }); pts.push({ x: colX, y: topFlat + yShift }); pts._label = label; return pts; };
-      const gapS = 18, colGapS = 30, outT = []; let colX = 0, y = 0;
-      for (let c = 0; c < copies; c++) {
-        if (y > 0 && y + topFlat > sheetY) { colX += len + colGapS; y = 0; }
-        const yy = y; outT.push(guideHoles(mkTop(colX, yy, "top #" + (c + 1)), colX, len, hx => yy + ((at(x0 + hx) - eMin) + topFlat) / 2));
-        y += topFlat + gapS;
-      }
-      return outT;
-    }
-    const ribH = (x0, x1) => { let m = 0; for (let i = 0; i <= 60; i++) m = Math.max(m, topY(x0 + (x1 - x0) * i / 60)); return m; };
-    const mk = (x0, x1, colX, yShift, label) => { const N = 200, pts = []; for (let i = 0; i <= N; i++) { const x = x0 + (x1 - x0) * i / N; pts.push({ x: colX + (x - x0), y: topY(x) + yShift }); } pts.push({ x: colX + (x1 - x0), y: yShift }); pts.push({ x: colX, y: yShift }); pts._label = label; return pts; };
-    const cp = ski.coreProfile || [];
-    const tc = (cp.find(p => p.contact === "tail") || {}).pos, pc = (cp.find(p => p.contact === "tip") || {}).pos;
-    const xTail = (tc != null ? tc : 0.12) * L, xTip = (pc != null ? pc : 0.88) * L;
-    const gap = 18, colGap = 30, out = [];
-    // Threaded-rod alignment holes: fixed height off the flat bottom; a row every 'spacing' on the long
-    // center slats, one hole per short end piece (near the edge that overlaps the center).
-    const addHoles = (poly, leftX, len, kind) => {
-      if (holesOn) {
-        const y = poly[poly.length - 1].y + holeH, hs = [];
-        if (kind === "center") { for (let hx = holeMargin; hx <= len - holeMargin + 1e-6; hx += holeSp) { if (hx <= holeEndZone || hx >= len - holeEndZone) hs.push({ x: leftX + hx, y }); } }
-        else if (kind === "tail") hs.push({ x: leftX + Math.max(15, len - 25), y });   // inner edge = right end
-        else hs.push({ x: leftX + Math.min(len - 15, 25), y });                        // tip inner edge = left end
-        poly._holes = hs;
-      }
-      return poly;
-    };
-    if (camOpt.slatSections === "whole") {
-      let colX = 0, y = 0;
-      for (let c = 0; c < copies; c++) { const h = ribH(0, L); if (y > 0 && y + h > sheetY) { colX += L + colGap; y = 0; } const yy = y; out.push(guideHoles(mk(0, L, colX, yy, "full #" + (c + 1)), colX, L, hx => yy + topY(hx) / 2)); y += h + gap; }
-      return out;
-    }
-    const boardW = xTip - xTail;                 // longest section → board length in use
-    let colX = 0, y = 0;
-    const nextCol = () => { colX += boardW + colGap; y = 0; };
-    for (let c = 0; c < copies; c++) { const h = ribH(xTail, xTip); if (y > 0 && y + h > sheetY) nextCol(); out.push(addHoles(mk(xTail, xTip, colX, y, "center #" + (c + 1)), colX, boardW, "center")); y += h + gap; }
-    y += gap * 1.5;                              // separate the center stack from the end-piece grid
-    const ends = [];
-    for (let c = 0; c < copies; c++) { ends.push([0, Math.min(L, xTail + overlap), "tail", c + 1]); ends.push([Math.max(0, xTip - overlap), L, "tip", c + 1]); }
-    let rowX = 0, rowMaxH = 0;
-    for (const [x0, x1, kind, ci] of ends) {
-      const len = x1 - x0, h = ribH(x0, x1);
-      if (rowX > 0 && rowX + len > boardW) { y += rowMaxH + gap; rowX = 0; rowMaxH = 0; }   // wrap to next row
-      if (y + h > sheetY) { nextCol(); rowX = 0; rowMaxH = 0; }                              // wrap to next column
-      out.push(addHoles(mk(x0, x1, colX + rowX, y, kind + " #" + ci), colX + rowX, len, kind));
-      rowX += len + gap; rowMaxH = Math.max(rowMaxH, h);
-    }
-    return out;
+    return moldRibPolys(ski, camOpt, sideProfileHeightAt);
   }, [ski, camOpt.op, camOpt.slatBase, camOpt.slatOverlap, camOpt.slatSections, camOpt.slatCopies, camOpt.slatSheetW, camOpt.units, camOpt.slatSide, camOpt.slatTopGap, camOpt.slatHoles, camOpt.slatHoleDia, camOpt.slatHoleEndIn, camOpt.slatHoleH, camOpt.slatHoleSpacing, camOpt.slatHoleEndZone]);
   // Insert positions for the Bore op come from the DESIGN: the snowboard insert packs (stance, setback, pattern)
   // and any binding-mount inserts. {x: along the ski from the tail, y: lateral} in mm. "grid" keeps the older
@@ -14515,7 +14449,7 @@ export default function App({ handoff, bridge }) {
                   <button onClick={downloadCAM} disabled={!camResult || !camResult.stats} title={!camResult || !camResult.stats ? "Fix the problem shown above first" : undefined} style={{ ...primaryBtn, flex: 1, padding: "10px 8px", opacity: (!camResult || !camResult.stats) ? 0.45 : 1, cursor: (!camResult || !camResult.stats) ? "not-allowed" : "pointer" }}>Download file</button>
                   <button onClick={openSetupSheet} title="Printable setup sheet: tool, stock, zeroing, run time" style={{ ...secondaryBtn, color: C.label, padding: "10px 14px", whiteSpace: "nowrap" }}>▤ Setup sheet</button>
                 </div>
-                <button onClick={() => setSimReq(n => n + 1)} disabled={!camResult || !camResult.stats} style={{ ...secondaryBtn, width: "100%", marginTop: 6, opacity: (!camResult || !camResult.stats) ? 0.45 : 1 }} title="Plays the bit along this file in the preview, showing what it has cut so far">{"\u25B6"} Simulate the cut in the preview</button>
+                <button onClick={() => { setPressView(false); setSimReq(n => n + 1); }} disabled={!camResult || !camResult.stats} style={{ ...secondaryBtn, width: "100%", marginTop: 6, opacity: (!camResult || !camResult.stats) ? 0.45 : 1 }} title="Plays the bit along this file in the preview, showing what it has cut so far">{"\u25B6"} Simulate the cut in the preview</button>
                 <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 8, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>
                   Units in the file: {camOpt.units === "inch" ? "inches (G20)" : "millimeters (G21)"}. Tool changes follow the machine profile you picked. Always air-cut above the stock first and check your zero point before cutting.
                 </div>
@@ -15146,6 +15080,14 @@ export default function App({ handoff, bridge }) {
           })()}
             </div>
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 12, padding: 16, overflow: "auto" }}>
+              {camOpt.job === "mold" && (
+                <div data-wn="cam-press" role="group" aria-label="What to show" style={{ display: "flex", gap: 4 }}>
+                  {[[false, "Cut file"], [true, "In the press"]].map(([v, l]) => <button key={l} type="button" aria-pressed={pressView === v} onClick={() => setPressView(v)} style={{ ...camSeg(pressView === v), flex: "none", padding: "7px 14px" }}>{l}</button>)}
+                </div>
+              )}
+              {camOpt.job === "mold" && pressView && <PressCavity ski={ski} o={camOpt} setCam={setCam} C={C} font={"'JetBrains Mono', monospace"} heightAt={sideProfileHeightAt} widthAt={getWidthAtPos} thickAt={skiThickAt}
+                info={(about, tip) => <InfoBubble C={C} width={260}>{tip}</InfoBubble>} />}
+              <div style={{ display: camOpt.job === "mold" && pressView ? "none" : "contents" }}>
               <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                 <button onClick={() => setCamMachineOpen(o => !o)} style={{ display: "flex", alignItems: "center", gap: 6, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 4, padding: "6px 10px", color: C.heading, fontSize: 11.5, fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, cursor: "pointer" }}>{camMachineOpen ? "▾" : "▸"} Machine &amp; post</button>
                 {!camMachineOpen && <span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>{(POST_PROFILES[camOpt.postKey] || POST_PROFILES.centroid).name.split(" ")[0]} · bed {camOpt.units === "inch" ? (camOpt.machineX / 25.4).toFixed(0) + "×" + (camOpt.machineY / 25.4).toFixed(0) + "in" : Math.round(camOpt.machineX) + "×" + Math.round(camOpt.machineY) + "mm"}{camOpt.arcOut ? " · arcs" : ""}</span>}
@@ -15259,6 +15201,7 @@ export default function App({ handoff, bridge }) {
               <div style={{ display: "flex", gap: 16, alignItems: "center", fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: C.labelDim }}>
                 <span>rapids dashed · cuts colored by depth</span>
                 {camResult.stats && <span style={{ marginLeft: "auto" }}>Z {camResult.stats.minZ}…{camResult.stats.maxZ} {camResult.stats.unit} · ~{(camResult.stats.cutDistMM / 1000).toFixed(1)} m · {camResult.stats.estMin} min · {camResult.stats.lines.toLocaleString()} lines</span>}
+              </div>
               </div>
             </div>
           </div>
