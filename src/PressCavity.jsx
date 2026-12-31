@@ -21,6 +21,7 @@ export default function PressCavity({ ski, o, setCam, C, font, info, heightAt, w
     ro.observe(el); return () => ro.disconnect();
   }, []);
   const m = useMemo(() => pressLayout(ski, o, { heightAt, widthAt, thickAt }), [ski, o, heightAt, widthAt, thickAt]);
+  const board = ski.mode === "snowboard" ? "board" : "ski";
   const { cav, room } = m, accent = C.accent || C.blue;
 
   const small = { color: C.label, fontSize: 12, marginBottom: 2, fontFamily: font };
@@ -41,8 +42,8 @@ export default function PressCavity({ ski, o, setCam, C, font, info, heightAt, w
   if (room.L != null) bad(room.L) ? say("bad", `Too long for the press by ${f(-room.L)} ${uu}`) : say("ok", `Length fits, with ${f(open(room.L) / 2)} ${uu} free at each end`);
   if (room.W != null) bad(room.W) ? say("bad", `Too wide for the press by ${f(-room.W)} ${uu}`) : say("ok", `Width fits, with ${f(open(room.W) / 2)} ${uu} free on each side`);
   if (room.H != null) bad(room.H) ? say("bad", `Too tall for the press by ${f(-room.H)} ${uu}`) : say("ok", `Height fits, with ${f(open(room.H))} ${uu} free above the ${m.top.length ? "top" : "bottom"} ribs`);
-  if (m.gap != null && m.gap < m.thickMax) say("bad", `The ski is about ${f(m.thickMax)} ${uu} thick at its thickest, more than the ${f(m.gap)} ${uu} gap between the ribs`);
-  if (m.width && Math.min(m.bottomW, m.topW || m.bottomW) < m.wideMax) say("warn", `The ski is ${f(m.wideMax)} ${uu} at its widest, wider than the ${f(Math.min(m.bottomW, m.topW || m.bottomW))} ${uu} of ribs ${m.topW && m.topW < m.bottomW ? "above" : "under"} it`);
+  if (m.gap != null && m.gap < m.thickMax) say("bad", `The ${board} is about ${f(m.thickMax)} ${uu} thick at its thickest, more than the ${f(m.gap)} ${uu} gap between the ribs`);
+  if (m.width && Math.min(m.bottomW, m.topW || m.bottomW) < m.wideMax) say("warn", `The ${board} is ${f(m.wideMax)} ${uu} at its widest, wider than the ${f(Math.min(m.bottomW, m.topW || m.bottomW))} ${uu} of ribs ${m.topW && m.topW < m.bottomW ? "above" : "under"} it`);
   if (m.gap == null) say("warn", "Enter the gap between the ribs to see the top half");
   if (!m.rib) say("warn", "Enter the rib thickness to see the width");
   if (!cav.L || !cav.W || !cav.H) say("warn", "Enter your press cavity's length, width and height to check the fit");
@@ -86,7 +87,7 @@ export default function PressCavity({ ski, o, setCam, C, font, info, heightAt, w
       </div>
       <div role="status" style={{ display: "flex", flexDirection: "column", gap: 3, fontFamily: font, fontSize: 13 }}>
         {lines.map(([k, t]) => <div key={t} style={{ color: tone[k], fontWeight: k === "ok" ? 500 : 600 }}>{mark[k]} {t}</div>)}
-        <div style={{ color: C.labelDim, fontSize: 12.5 }}>Closed mold: {f(m.x1 - m.x0)} {uu} long, {m.width ? `${f(m.width)} ${uu} wide, ` : ""}{f(m.height)} {uu} high{m.gap != null && m.gap >= m.thickMax ? `. The gap leaves ${f(m.gap - m.thickMax)} ${uu} over the thickest part of the ski (about ${f(m.thickMax)} ${uu}).` : ""}</div>
+        <div style={{ color: C.labelDim, fontSize: 12.5 }}>Closed mold: {f(m.x1 - m.x0)} {uu} long, {m.width ? `${f(m.width)} ${uu} wide, ` : ""}{f(m.height)} {uu} high{m.gap != null && m.gap >= m.thickMax ? `. The gap leaves ${f(m.gap - m.thickMax)} ${uu} over the thickest part of the ${board} (about ${f(m.thickMax)} ${uu}).` : ""}</div>
       </div>
       <div ref={box}>
         {title("From the side", <span role="group" aria-label="Height scale" style={{ display: "flex", gap: 4 }}>{[[1, "True scale"], [3, "Height ×3"]].map(([v, l]) => <button key={v} type="button" aria-pressed={stretch === v} onClick={() => setStretch(v)} style={{ padding: "3px 8px", fontSize: 12, fontFamily: font, cursor: "pointer", borderRadius: 5, background: stretch === v ? (C.accentSoft || C.heading) : C.inputBg, color: stretch === v ? (C.accentText || C.bgDeep) : C.label, border: `1px solid ${C.inputBorder}` }}>{l}</button>)}</span>)}
@@ -121,7 +122,7 @@ export default function PressCavity({ ski, o, setCam, C, font, info, heightAt, w
         ) : <div style={{ color: C.labelDim, fontSize: 12.5, fontFamily: font }}>Enter the rib thickness to see this view.</div>}
       </div>
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", color: C.labelDim, fontSize: 12.5, fontFamily: font }}>
-        {[["Mold ribs", C.coreFill, C.coreStroke], ["Ski", accent, accent]].map(([l, bg, bd]) => <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><i style={{ width: 12, height: 12, background: bg, opacity: l === "Ski" ? 0.7 : 1, border: `1px solid ${bd}` }} />{l}</span>)}
+        {[["Mold ribs", C.coreFill, C.coreStroke], [board === "ski" ? "Ski" : "Board", accent, accent]].map(([l, bg, bd]) => <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><i style={{ width: 12, height: 12, background: bg, opacity: bg === accent ? 0.7 : 1, border: `1px solid ${bd}` }} />{l}</span>)}
         <span>The mold is shown standing on the floor of the cavity and centered.</span>
       </div>
     </div>
