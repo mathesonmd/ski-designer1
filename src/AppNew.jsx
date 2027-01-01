@@ -731,6 +731,10 @@ const DEFAULT_SKI={
   insertRows:4,        // rows per foot centered on the stance point (2x4 and 4x4 only)
   insertExtraTail:0,   // extra rows per foot added on the tail side
   insertExtraNose:0,   // extra rows per foot added on the nose side
+  plate:"none",      // race plate holes, on top of the binding inserts: "none" | a PLATE_PATTERNS key | "custom" (see plateLayout)
+  plateAcross:120,   // mm between the two lengthwise lines of plate holes, center to center
+  plateNose:[],      // mm from the stance center to each row of plate holes, toward the nose
+  plateTail:[],      // the same, toward the tail
   splitboard:false,  // splits down the centerline into two touring skis: adds two inner edges + split hardware.
   // ── Core tip/tail V-cut fill (skis + boards) ──
   // A symmetric V notch where the wood core ENDS: base runs edge-to-edge across the core at the
@@ -781,15 +785,17 @@ const BCSKI_FORMAT = "bcs.ski-design";
 const BCSKI_FORMAT_VERSION = 1;
 const APP_VERSION = "1.0";
 // Build stamp shown in the side panel footer, so you can tell which upload the live site is running.
-const APP_BUILD = "2026-12-26";
+const APP_BUILD = "2026-12-30";
 // ── What's new ──
 // Shown once to returning users when `id` changes. Each item can take them to the spot: `go` is what to open
 // ("dimensions" = the Dimensions panel, "plan" = the plan view, "cam" = the CAM workspace on Core with inserts),
 // `target` is the data-wn attribute of the element to highlight. Change `id` and the items for each release.
 const WHATS_NEW = {
-  id: "2026-12-24",
+  id: "2026-12-30",
   title: "What's new",
   items: [
+    { title: "Snowboards: race plate mounts",
+      body: "Under Stance, Race plate adds the inserts for an alpine race plate to your binding inserts: Allflex for men's GS, Allflex for slalom and women's GS, or rows you enter from your own plate's drawing (UPM, for example). They show on the plan view and go into the DXF and the CNC insert holes. Makers change these patterns, so check the holes against your plate before you drill. Suggested by Christopher Chabot." },
     { title: "Snowboards: choose how many insert rows",
       body: "Under Stance, a 2x4 or 4x4 pattern now lets you set the rows for each foot (as few as one 40 mm square of four holes) and add extra rows toward the tail or the nose, for example to set the stance back for powder. A drawing of one foot's pack shows the spacing, center to center. Suggested by Christopher Chabot." },
     { title: "Keep the blank on the table", go: "cam",
@@ -1918,7 +1924,51 @@ function insertRowLayout(ski) {
   for (let j = 1; j <= en; j++) offsets.push(((n - 1) / 2 + j) * p);
   return { pattern: pat, pitch: p, min, rows: n, extraTail: et, extraNose: en, offsets };
 }
+// Race plate holes (alpine boards), beside whatever binding inserts the board has. Every pattern is rows of
+// holes across the board: d = mm from the stance center to the row (the same toward nose and tail), across =
+// center-to-center width of each pair of holes in it.
+// Allflex: from the two dimensioned drawings pokkis posted June 15, 2019 at
+// forums.alpinesnowboarder.com/topic/48264-plate-insert-patterns-upm-allflex (784 between the outer rows,
+// 64.3 between the inner ones). UPM is left out until its hole drawing can be checked.
+const PLATE_PATTERNS = {
+  allflexM: { label: "Allflex, M-GS", rows: [{ d: 32.15, across: [86, 166] }, { d: 392, across: [88, 164] }] },
+  allflexW: { label: "Allflex, SL and W-GS", rows: [{ d: 32.15, across: [70, 150] }, { d: 392, across: [72, 148] }] },
+};
+const PLATE_OPTIONS = [["none", "None"], ...Object.entries(PLATE_PATTERNS).map(([k, p]) => [k, p.label]), ["custom", "Enter holes"]];
+const parsePlateRows = v => [...new Set((Array.isArray(v) ? v : String(v == null ? "" : v).split(/[^0-9.]+/))
+  .map(Number).filter(d => isFinite(d) && d > 0 && d <= 1000))].sort((a, b) => a - b);
+// null when the board has no race plate.
+function plateLayout(ski) {
+  const pat = PLATE_PATTERNS[ski.plate], custom = ski.plate === "custom";
+  if (ski.mode !== "snowboard" || (!pat && !custom)) return null;
+  const center = (ski.tailLength + ski.length - ski.tipLength) / 2 - (ski.setback || 0);
+  const across = ski.plateAcross > 0 ? ski.plateAcross : 120;
+  const side = v => pat ? pat.rows : parsePlateRows(v).map(d => ({ d, across: [across] }));
+  const nose = side(ski.plateNose), tail = side(ski.plateTail);
+  const rows = [...tail.map(r => ({ ...r, d: -r.d })).reverse(), ...nose];
+  const holes = [];
+  rows.forEach(r => r.across.forEach(w => [-1, 1].forEach(sd => holes.push({ foot: "plate", x: sd * w / 2, y: center + r.d }))));
+  return { label: pat ? pat.label : "Entered by hand", center, across, custom, nose, tail, rows, holes };
+}
+const plateRowsText = rows => rows.map(r => `${r.d} (${r.across.join(" and ")} across)`).join(", ") || "none";
+// Things to put right before drilling plate holes. 10 mm is the radius of a common M6 insert's flange.
+function plateProblems(ski) {
+  const P = plateLayout(ski); if (!P || !P.holes.length) return [];
+  const out = [], R = 10;
+  if (P.holes.some(h => h.y < R || h.y > ski.length - R || Math.abs(h.x) + R > coreHalfAt(ski, getWidthAtPos(ski, h.y / ski.length))))
+    out.push("Some plate holes are too close to the edge of the board or off it. Allow at least 10 mm around each hole's center, inside the core.");
+  if (P.holes.some(h => h.y < ski.tailLength || h.y > ski.length - ski.tipLength)) out.push("Some plate holes sit past a contact point.");
+  const all = computeInserts(ski), own = all.holes.filter(h => h.foot !== "plate");
+  if (P.holes.some(h => own.some(b => Math.hypot(b.x - h.x, b.y - h.y) < 2 * R) || all.slots.some(sl => Math.abs(h.x - sl.x) < sl.width / 2 + R && h.y > sl.y0 - R && h.y < sl.y1 + R)))
+    out.push("Some plate holes run into the binding inserts. Leave at least 20 mm between centers.");
+  if (P.rows.some((d, i) => i && d.d - P.rows[i - 1].d < 2 * R)) out.push("Some rows of plate holes are less than 20 mm apart, too close for most insert flanges.");
+  return out;
+}
 function computeInserts(ski){
+  const ins = computeBindingInserts(ski), P = plateLayout(ski);
+  return P ? { ...ins, holes: [...ins.holes, ...P.holes] } : ins;
+}
+function computeBindingInserts(ski){
   if (ski.mode !== "snowboard") return { holes: [], slots: [], packs: [] };
   if (ski.insertPattern === "none") return { holes: [], slots: [], packs: [] };   // skwal / direct-mount: no insert grid
   const tailC = ski.tailLength;
@@ -2960,6 +3010,8 @@ function measurementRows(ski, extra = {}) {
       const L = insertRowLayout(ski);
       rows.push(["Insert rows per foot", `${L.rows}${L.extraTail ? ` +${L.extraTail} tail` : ""}${L.extraNose ? ` +${L.extraNose} nose` : ""} (${L.pitch} c-c along, 40 c-c across)`]);
     }
+    const P = plateLayout(ski);
+    if (P && P.holes.length) rows.push(["Race plate holes", `${P.label}: ${P.holes.length} holes. Rows from stance center, toward nose ${plateRowsText(P.nose)}; toward tail ${plateRowsText(P.tail)}`]);
   }
   return rows;
 }
@@ -8536,7 +8588,7 @@ const FIND_INDEX = [
   { k: "layup", stage: "layup", title: "Layup", terms: "layup materials fiber fabric glass carbon biax triax metal titanal wood stiffness ud stringer epoxy flax veneer base topsheet recipe strips" },
   { k: "inserts", stage: "layup", title: "Metal and fabric inserts", terms: "metal titanal carbon insert frame strip reinforcement plate" },
   { k: "advConst", stage: "layup", title: "Material constants", terms: "modulus density constants advanced stiffness e mpa" },
-  { k: "snowboard", stage: "stance", title: "Stance and inserts", terms: "stance setback insert binding pack 2x4 4x4 channel rows", mode: "snowboard" },
+  { k: "snowboard", stage: "stance", title: "Stance and inserts", terms: "stance setback insert binding pack 2x4 4x4 channel rows race plate upm allflex alpine", mode: "snowboard" },
   { k: "bindingMount", stage: "stance", title: "Binding mount", terms: "binding mount stance skwal monoski insert drill pattern boot center" },
   { k: "flex", stage: "flex", title: "Flex", terms: "flex stiffness ei bend rating torsion soft stiff" },
   { k: "calibrate", stage: "flex", title: "Match a test bend", terms: "calibrate test bend load span deflection cantilever" },
@@ -10466,6 +10518,17 @@ function CoreStripTopView({ ski, width, height }) {
       {st && <text x={width - 12} y={height - 16} fill={dim} fontSize="11" fontFamily={FONT} textAnchor="end">strip 1 = left edge, looking down with the tip away</text>}
     </svg>
   );
+}
+// A list of distances in mm, typed as "265, 295, 325". Commits when the field is left or on Enter.
+function DistanceList({ value, onCommit, style, label }) {
+  const shown = parsePlateRows(value).join(", ");
+  const [txt, setTxt] = useState(shown);
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setTxt(shown); }, [shown]);
+  return <input type="text" value={txt} style={style} aria-label={label} placeholder="none"
+    onFocus={() => { focused.current = true; }} onChange={e => setTxt(e.target.value)}
+    onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
+    onBlur={() => { focused.current = false; const v = parsePlateRows(txt); setTxt(v.join(", ")); if (v.join(", ") !== shown) onCommit(v); }} />;
 }
 function NumberInput({ value, min, max, step, onCommit, style, onFocus, onBlur, label }) {
   const [txt, setTxt] = useState(value == null ? "" : String(value));
@@ -13003,7 +13066,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                   <Tip>2×4 is the current standard (40 mm across, 20 mm along). 4×4 is the older one (40 mm both ways). Channel is a centered slot for each foot, as Burton uses. With None, set the layout under Binding mount.</Tip>
                   {(ski.insertPattern === "2x4" || ski.insertPattern === "4x4" || !ski.insertPattern) && (() => {
                     // Rows per foot, extra rows toward the tail or nose, and a measured drawing of one foot's pack.
-                    const L = insertRowLayout(ski), ins = computeInserts(ski);
+                    const L = insertRowLayout(ski), ins = computeBindingInserts(ski);
               const perFoot = L.offsets.length * 2, span = L.offsets[L.offsets.length - 1] - L.offsets[0];
               // Checks: the two feet's rows mustn't run into each other or past the contact points.
               const back = ins.holes.filter(h => h.foot === "back").map(h => h.y), front = ins.holes.filter(h => h.foot === "front").map(h => h.y);
@@ -13051,6 +13114,21 @@ export default function App({ handoff, bridge, onPrevious }) {
                 {overlap && <p className="note warn">The two feet's rows run into each other. Use fewer rows or a wider stance.</p>}
                 {past && <p className="note warn">Some inserts sit past a contact point, out toward the {ins.holes.some(h => h.y < tailC) ? "tail" : "tip"}. Check that's where you want them.</p>}
               </div>);
+                  })()}
+                  <Row label="Race plate"><select value={ski.plate || "none"} aria-label="Race plate" onChange={e => { const v = e.target.value; setSki(s => ({ ...s, plate: v })); }}>{PLATE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Row>
+                  <Tip>For alpine race boards: inserts for a plate, added to the binding inserts above and centered on the stance center, midway between the two feet. Makers change these patterns, so check the holes against your own plate before you drill. For UPM or any other plate, choose Enter holes and use the sizes from its drawing.</Tip>
+                  {(() => {
+                    const P = plateLayout(ski); if (!P) return null;
+                    return (<>
+                      {P.custom && (<>
+                        <Row label="Across, center to center"><span className="len"><NumberInput label="Plate holes across" value={P.across} min={40} max={250} step={1} onCommit={v => setSki(s => ({ ...s, plateAcross: v }))} /><span className="unit">mm</span></span></Row>
+                        <Row label="Nose rows, mm"><DistanceList label="Plate rows toward the nose" value={ski.plateNose} onCommit={v => setSki(s => ({ ...s, plateNose: v }))} /></Row>
+                        <Row label="Tail rows, mm"><DistanceList label="Plate rows toward the tail" value={ski.plateTail} onCommit={v => setSki(s => ({ ...s, plateTail: v }))} /></Row>
+                        <Tip>List how far each row is from the stance center, toward the nose and toward the tail, separated by commas.</Tip>
+                      </>)}
+                      <p className="note"><b>{P.holes.length}</b> plate inserts.</p>
+                      {plateProblems(ski).map(w => <p key={w} className="note warn">{w}</p>)}
+                    </>);
                   })()}
                 </Group>
               )}
