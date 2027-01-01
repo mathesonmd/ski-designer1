@@ -800,6 +800,8 @@ const WHATS_NEW = {
       body: "Under Stance, a 2x4 or 4x4 pattern now lets you set the rows for each foot (as few as one 40 mm square of four holes) and add extra rows toward the tail or the nose, for example to set the stance back for powder. A drawing of one foot's pack shows the spacing, center to center. Suggested by Christopher Chabot." },
     { title: "Keep the blank on the table", go: "cam",
       body: "For a blank screwed or clamped down: the core stays in the blank until the last file cuts it out, the top face is shaped before that, and the alignment holes go in the blank past the tip and tail. It works with no sidewalls (an all-ash core, say) or with strips glued or poured into a channel. Anything on the bottom face (insert holes, a CNC edge rabbet) goes in a single turn of the blank, and the steps say how many times it gets turned over. Suggested by Fred Ivar Klemetsen." },
+    { title: "Urethane estimate for poured sidewalls", go: "cam",
+      body: "With poured sidewalls, the sidewall channel step now says how much urethane to mix, by volume and weight, for one ski and for a pair. It's also in the materials list and the build packet. Suggested by Christopher Chabot." },
     { title: "Glued-in strips in the sidewall channel", go: "cam",
       body: "The sidewall channel can now be filled with glued-in sidewall or hardwood strips instead of poured poly, with the steps worded to match." },
     { title: "Ball-end finishing bit for the top face", go: "cam",
@@ -4750,6 +4752,35 @@ function loopSideRun(loop, s, xa, xb) {
   if (best.length > 1 && best[0].x > best[best.length - 1].x) best = best.slice().reverse();
   return best;
 }
+// Poured sidewalls: how much urethane fills the channel the CAM file cuts, for one ski (null when it isn't poured or
+// the channel settings can't be cut). Same geometry as the channel file in buildCoreCAM: the band from the core's edge
+// outward, its depth at each point, and the bit's run-out past each end. The extra covers mixing cups and overfill.
+function pourEstimate(ski, cam) {
+  if (!cam || cam.sidewallMethod !== "pour" || cam.chanFill === "strips") return null;
+  const u = cam.units === "inch" ? 25.4 : 1, w = (cam.chanWidth || 0) * u, inset = ski.coreInset || 0, R = (cam.channelToolDia || 0) * u / 2, stock = (cam.stockThick || 0) * u;
+  const prof = !!cam.chanProfiled, flat = stock - (cam.chanSkin || 0) * u, L = ski.length;
+  if (!(w > inset + 1e-6) || !(R > 0) || 2 * R > w + 1e-6 || !(prof || flat > 0)) return null;
+  const depthAt = x => prof ? getCoreThickAt(ski.coreProfile, Math.min(1, Math.max(0, x / L))) + (cam.chanExtra || 0) * u : flat;
+  if (prof) for (let i = 0; i <= 400; i++) if (depthAt(L * i / 400) >= stock) return null;
+  const mid = inset - w / 2, outl = getFullOutlinePoints(ski);   // the band's middle line, as a distance in from the outline
+  const loop = (mid < 0 ? offsetPolygonOutward(outl, -mid) : offsetPolygonInward(outl, mid)).map(p => ({ x: p.y, y: p.x }));
+  if (loop.length < 3) return null;
+  let mm3 = 0;
+  const along = pts => { for (let i = 1; i < pts.length; i++) mm3 += w * Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) * depthAt((pts[i].x + pts[i - 1].x) / 2); };
+  const lim = coreSideLimits(ski);
+  if (lim.full) along([...loop, loop[0]]);
+  else {
+    const xa = lim.xa - R, xb = lim.xb + R, side = w / 2 - R;
+    // Past each end: the round shape the bit leaves across the channel's width.
+    const cap = 2 * side * R + Math.PI * R * R / 2;
+    for (const s of [1, -1]) { const run = loopSideRun(loop, s, xa, xb); if (run.length < 2) return null; along(run); mm3 += cap * (depthAt(xa) + depthAt(xb)); }
+  }
+  const channelL = mm3 / 1e6, extraPct = cam.pourExtra != null ? cam.pourExtra : 10, liters = channelL * (1 + extraPct / 100);
+  const sw = ski.layup && ski.layup.sidewall, density = sw && sw.mat === "custom" ? sidewallProps(sw).density : SIDEWALL_MATERIALS.pu.density;
+  return { channelL, extraPct, liters, density, kg: liters * density / 1000 };
+}
+// 0.345 L -> "345 mL (11.7 fl oz)"
+const pourAmount = l => (l < 1 ? Math.round(l * 1000) + " mL" : l.toFixed(2) + " L") + " (" + (l * 33.814).toFixed(1) + " US fl oz)";
 function buildCoreCAM(ski, opt) {
   const o = Object.assign({ units: "mm", toolDia: 12.7, feed: 2500, plunge: 800, spindle: 18000,
     stepdown: 3, stepover: 6, safeZ: 6, stockThick: 13, zZero: "bed", doProfile: true, doPerimeter: true,
@@ -11213,7 +11244,7 @@ export default function App({ handoff, bridge, onPrevious }) {
   const bom = useMemo(() => computeBOM(ski), [ski]);
   // Editable per-unit material prices (USD) for the cost estimate. Persisted to localStorage.
   const [bomPrices, setBomPrices] = useState(() => {
-    const defs = { wood: 4, glass: 9, metal: 45, carbon: 38, edge: 2.5, base: 14, topsheet: 16, insert: 0.6, epoxy: 22 };
+    const defs = { wood: 4, glass: 9, metal: 45, carbon: 38, edge: 2.5, base: 14, topsheet: 16, insert: 0.6, epoxy: 22, urethane: 0 };
     try { const raw = localStorage.getItem("bcs_bom_prices"); if (raw) return { ...defs, ...JSON.parse(raw) }; } catch (e) {}
     return defs;
   });
@@ -11535,7 +11566,8 @@ export default function App({ handoff, bridge, onPrevious }) {
       if (stq && bom.blank) stq.forEach((s, i) => { matRows += matRow(`  Strip ${i + 1}: ${(CORE_MATERIALS[s.mat] || {}).name || s.mat}`, "1", `${bom.blank.L} \u00d7 ${Math.round((s.width || 0) * 10) / 10} \u00d7 ${bom.blank.T} mm`, "\u2014"); }); }
     matRows += matRow("Base (P-Tex)", "1", `${mL} \u00d7 ${mW} mm`, areaEach.toFixed(2) + " m\u00b2");
     matRows += matRow("Steel edge", `${(bom.edgeLenM || 0).toFixed(2)} m`, (bom.edgeWrap === "contact" ? "contact\u2013contact" : "full wrap"), "\u2014");
-    if (bom.sidewallMassKg > 0) { const runLen = Math.max(0, ski.length - ski.tipLength - ski.tailLength); matRows += matRow("Sidewall strips", "2", `${Math.round(runLen)} mm each`, "\u2014"); }
+    if (pourEst) matRows += matRow("Sidewall urethane (poured)", "\u2014", `~${pourAmount(pourEst.liters)}, ${pourEst.extraPct}% extra included`, `~${pourEst.kg.toFixed(2)} kg`);
+    else if (bom.sidewallMassKg > 0) { const runLen = Math.max(0, ski.length - ski.tipLength - ski.tailLength); matRows += matRow("Sidewall strips", "2", `${Math.round(runLen)} mm each`, "\u2014"); }
     if (bom.epoxyKg) matRows += matRow("Epoxy (wet-out est)", `~${bom.epoxyKg.toFixed(2)} kg`, "\u2014", "\u2014");
     const checklist = [
       "Cut the outline (DXF/SVG from CNC Export, or the 1:1 tiled print). Cut the base + steel edges to match; bend/weld the edge.",
@@ -11604,11 +11636,13 @@ export default function App({ handoff, bridge, onPrevious }) {
       // practice (10 mm wide, 1 to 2 mm shallower than the stock); both are editable.
       taperEndOver: 0, sidewallMethod: "glue", rabbetHow: "router", rabbetWidth: null, rabbetDepth: null,
       rabbetToolNum: 7, rabbetToolDia: 6.35, rabbetFeed: 1500, rabbetPlunge: 400,
-      chanWidth: 10, chanSkin: 1.5, chanProfiled: false, chanExtra: 1, showGrid: true, gridUnit: "cm", gridStep: null, gridV: 1, channelToolNum: 8, channelToolDia: 6.35, channelFeed: 2000, channelPlunge: 600, pourThick: null };
+      chanWidth: 10, chanSkin: 1.5, chanProfiled: false, chanExtra: 1, showGrid: true, gridUnit: "cm", gridStep: null, gridV: 1, channelToolNum: 8, channelToolDia: 6.35, channelFeed: 2000, channelPlunge: 600, pourThick: null, pourExtra: 10 };
     try { const s = JSON.parse(localStorage.getItem("bcs_cam")); if (s) { const m = { ...d, ...s }; const inch = m.units === "inch"; if (s.tabPerSide === undefined && s.tabN > 0) m.tabPerSide = Math.max(1, Math.round(s.tabN / 2)); if (!s.pinZeroV) { m.pinOrigin = true; m.pinZeroV = 1; } if (!s.taperPattern) m.taperPattern = "loops"; if (!s.ribV) { if (s.slatHoleDia === 6.6) m.slatHoleDia = 6.35; else if (s.slatHoleDia != null && Math.abs(s.slatHoleDia - 6.6 / 25.4) < 1e-3) m.slatHoleDia = 0.25; m.ribV = 1; } if ((s.ribV || 0) < 2) { if (s.slatHoleH === 12 || (s.slatHoleH != null && Math.abs(s.slatHoleH - 12 / 25.4) < 1e-3)) m.slatHoleH = null; m.ribV = 2; }   /* every core job now zeroes on the tail hole by default (once; the user can still untick it) */ if (inch) { for (const k of CAM_LEN_KEYS) { if (s[k] === undefined && typeof d[k] === "number") m[k] = +(d[k] / 25.4).toFixed(4); } } if (m.camV !== d.camV) { m.machineX = d.machineX; m.machineY = d.machineY; m.origin = "corner"; m.slatHoleSpacing = inch ? +(10 / 25.4).toFixed(3) : 10; m.slatHoleH = null; m.slatHoleDia = inch ? +(6.6 / 25.4).toFixed(3) : 6.6; m.slatHoleEndZone = inch ? +(300 / 25.4).toFixed(2) : 300; m.bladeOffset = inch ? +(1 / 25.4).toFixed(3) : 1; m.dragLeadIn = inch ? +(12 / 25.4).toFixed(2) : 12; m.roughToolDia = inch ? +(12.7 / 25.4).toFixed(3) : 12.7; m.finishAllowance = inch ? +(1 / 25.4).toFixed(3) : 1; m.roughStepover = inch ? +(8 / 25.4).toFixed(3) : 8; m.roughStepdown = inch ? +(4 / 25.4).toFixed(3) : 4; m.baseToolDia = inch ? +(3.175 / 25.4).toFixed(3) : 3.175; m.baseFeed = inch ? +(2500 / 25.4).toFixed(1) : 2500; m.basePlunge = inch ? +(800 / 25.4).toFixed(1) : 800; m.tabLen = inch ? +(8 / 25.4).toFixed(3) : 8; m.camV = d.camV; } if (s.matV !== 1) { if (s.baseCutThrough === undefined && s.cutThrough != null) m.baseCutThrough = s.cutThrough; if (s.pocketStockThick === undefined) { if (s.stockL != null) m.pocketStockL = s.stockL; if (s.stockW != null) m.pocketStockW = s.stockW; if (s.stockThick != null) m.pocketStockThick = s.stockThick; } m.matV = 1; } if (s.gridV !== 1) { m.showGrid = true; m.gridUnit = "cm"; m.gridStep = null; m.gridV = 1; } return m; } } catch (e) {}
     return d;
   });
   const setCam = (k, v) => setCamOpt(o => { const n = { ...o, [k]: v }; try { localStorage.setItem("bcs_cam", JSON.stringify(n)); } catch (e) {} return n; });
+  const pourKey = JSON.stringify(["units", "sidewallMethod", "chanFill", "chanWidth", "chanSkin", "chanProfiled", "chanExtra", "channelToolDia", "stockThick", "pourExtra"].map(k => camOpt[k]));
+  const pourEst = useMemo(() => { try { return pourEstimate(ski, camOpt); } catch (e) { return null; } }, [ski, pourKey]);   // urethane for poured sidewalls
   const setCamMany = patch => setCamOpt(o => { const n = { ...o, ...patch }; try { localStorage.setItem("bcs_cam", JSON.stringify(n)); } catch (e) {} return n; });
   // Switching units converts every length/feed field so the physical setup is unchanged (13 mm stays 0.512 in).
   const setCamUnits = u => setCamOpt(o => { if (o.units === u) return o; const fac = u === "inch" ? 1 / 25.4 : 25.4; const n = { ...o, units: u }; for (const k of CAM_LEN_KEYS) if (typeof n[k] === "number") n[k] = +(n[k] * fac).toFixed(u === "inch" ? 4 : 2); try { localStorage.setItem("bcs_cam", JSON.stringify(n)); } catch (e) {} return n; });
@@ -13357,6 +13391,7 @@ export default function App({ handoff, bridge, onPrevious }) {
               { key: "base", label: "Base (P-tex)", qty: bom.baseM2, disp: `${bom.baseM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
               { key: "topsheet", label: "Topsheet", qty: bom.topsheetM2, disp: `${bom.topsheetM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
               { key: "epoxy", label: "Epoxy", qty: bom.epoxyKg, disp: `${bom.epoxyKg.toFixed(2)} kg`, unit: "$/kg" },
+              ...(pourEst ? [{ key: "urethane", label: "Sidewall urethane", qty: pourEst.liters, disp: `${pourAmount(pourEst.liters)}, ${pourEst.kg.toFixed(2)} kg`, unit: "$/L" }] : []),
               ...(bom.inserts > 0 ? [{ key: "insert", label: "Inserts", qty: bom.inserts, disp: `${bom.inserts} ea`, unit: "$/ea" }] : []),
             ];
             const total = rows.reduce((s, r) => s + r.qty * (bomPrices[r.key] || 0), 0);
@@ -13376,6 +13411,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                       {bom.insertMassKg > 0 && stat("Inserts", `~${bom.insertMassKg.toFixed(2)} kg`)}
                       {bom.sidewallMassKg > 0 && stat("Sidewalls", `~${bom.sidewallMassKg.toFixed(2)} kg`)}
                     </div>
+                    {!pourEst && camOpt.sidewallMethod !== "pour" && ski.layup && ski.layup.sidewall && ski.layup.sidewall.mat === "pu" && <p className="note">Pouring the sidewalls? In the CAM workspace, set Sidewalls to In a channel, filled with Poured poly, and the urethane to mix is added here.</p>}
                     <Tip>Amounts come from your shape and layup. Type your own prices in US dollars; they are saved on this device. This is a rough guide, not a quote.</Tip>
                   </Group>
                 );
@@ -14453,6 +14489,16 @@ export default function App({ handoff, bridge, onPrevious }) {
                         {[[false, "Same depth all around"], [true, "Follows the core thickness"]].map(([v, l]) => <button key={l} onClick={() => setCam("chanProfiled", v)} style={{ ...camSeg(!!camOpt.chanProfiled === v), padding: "5px 6px" }}>{l}</button>)}
                       </div>
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>{numIn("chanWidth", "Channel width")}{camOpt.chanProfiled ? numIn("chanExtra", "Extra depth over the core") : numIn("chanSkin", "Wood left under it")}</div>
+                      {pourEst && (() => {
+                        const n = camOpt.batchN || 1, many = n > 1 ? n : ski.mode === "snowboard" ? 1 : 2;
+                        return (<div data-wn="cam-urethane" style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${C.inputBorder}` }}>
+                          <div style={{ ...camLabel, color: C.heading }}>Urethane to mix</div>
+                          <div style={{ color: C.value, fontSize: 13, lineHeight: 1.5, fontFamily: FONT }}>{ski.mode === "snowboard" ? "One board" : "One ski"}: {pourAmount(pourEst.liters)}, {pourEst.kg.toFixed(2)} kg</div>
+                          {many > 1 && <div style={{ color: C.value, fontSize: 13, lineHeight: 1.5, fontFamily: FONT }}>{n > 1 ? "All " + n + " cores" : "A pair"}: {pourAmount(many * pourEst.liters)}, {(many * pourEst.kg).toFixed(2)} kg</div>}
+                          <div style={{ marginTop: 6 }}><div style={camSmall}>Extra for mixing and overfill (%)</div><input type="number" aria-label="Extra urethane percent" value={camOpt.pourExtra != null ? camOpt.pourExtra : 10} step={5} min={0} onChange={e => setCam("pourExtra", Math.max(0, parseFloat(e.target.value) || 0))} style={camInput} /></div>
+                          <Tip>The amount that fills this channel, plus the extra you enter for what stays in the mixing cup and for overfilling. The weight uses {pourEst.density} kg/m³; your urethane's datasheet has the exact figure.</Tip>
+                        </div>);
+                      })()}
                       <Tip>The inside wall of the channel is the core's edge: the ski's outline moved in by your {cvG(inset0)} {uu} sidewall thickness. So the channel reaches {cvG(Math.max(0, (camOpt.chanWidth || 0) * (camOpt.units === "inch" ? 25.4 : 1) - inset0))} {uu} past the outline, and when the core is cut out later, the cut goes through poly. {camOpt.chanProfiled
                         ? <>It's cut from the bottom face, as deep as the finished core is thick at each point plus {cvG((camOpt.units === "inch" ? 25.4 : 1) * (camOpt.chanExtra || 0))} {uu}, so it's shallow toward the tip and tail. After the pour you level the poly flush with the bottom and don't plane the blank, and shaping the top face later only takes off that extra poly instead of a full-depth wall, so it uses much less poly. Deepest point: {cvG(coreTMax + (camOpt.units === "inch" ? 25.4 : 1) * (camOpt.chanExtra || 0))} {uu}, in your {camOpt.stockThick} {uu} blank.</>
                         : <>Depth = stock thickness minus the wood left under it = {cvG((camOpt.units === "inch" ? 25.4 : 1) * pourPlaned)} {uu}.</>} The bit can't be wider than the channel; a narrower bit makes extra passes using the stepover.</Tip>
