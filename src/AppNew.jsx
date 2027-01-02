@@ -803,7 +803,7 @@ const APP_BUILD = "2026-12-30";
 // ("dimensions" = the Dimensions panel, "plan" = the plan view, "cam" = the CAM workspace on Core with inserts),
 // `target` is the data-wn attribute of the element to highlight. Change `id` and the items for each release.
 const WHATS_NEW = {
-  id: "2026-12-30",
+  id: "2027-01-02",
   title: "What's new",
   items: [
     { title: "A new 3D view",
@@ -816,6 +816,10 @@ const WHATS_NEW = {
       body: "Under Export, Cassette plate draws a plate that carries the layup into the press, with holes for pins that hold the steel edge in place. Prompted by Christopher Chabot's question about supporting a cassette." },
     { title: "Use the designer without internet",
       body: "Under Help, Download the offline app saves the whole designer as one file. Open it in a browser in the shop, with no connection. The STEP export still needs internet." },
+    { title: "Press mold: longer, adjustable and marked ribs", go: "cam",
+      body: "Under Press mold in the CAM workspace, Extra past each end makes the ribs longer than the ski to carry the cassette. The top ribs can now be 3-section too, so both halves adjust together. And a V-bit can engrave the outermost rib with a ruler, the centers, the tip and tail ends, and the design's name; on a 3-section mold the end pieces get a scale for the length. The alignment holes on a 3-section mold are now laid out so one of them gives your design's exact length. Suggested by Christopher Chabot." },
+    { title: "Tip and tail labels on the cut files", go: "cam",
+      body: "The 2D and 3D previews in the CAM workspace now label the tail and tip ends, and the setup sheet says which way each one points. Suggested by Christopher Chabot." },
     { title: "Snowboards: race plate mounts",
       body: "Under Stance, Race plate adds the inserts for an alpine race plate to your binding inserts: Allflex for men's GS, Allflex for slalom and women's GS, or rows you enter from your own plate's drawing (UPM, for example). They show on the plan view and go into the DXF and the CNC insert holes. Makers change these patterns, so check the holes against your plate before you drill. Suggested by Christopher Chabot." },
     { title: "Snowboards: choose how many insert rows",
@@ -4792,7 +4796,7 @@ function buildCoreCAM(ski, opt) {
   // User-entered lengths/feeds are in the SELECTED unit; convert to mm so all geometry math stays metric,
   // then convert back on output. This makes an inch program come out in real inches and inch/min (IPM).
   const disp = {};
-  for (const k of ["toolDia", "zeroMarkGap", "stockThick", "stockL", "stockW", "safeZ", "stepover", "stepdown", "cutThrough", "tabHeight", "tabLen", "rampLen", "sidewallThick", "edgeOverlap", "moldMargin", "slatHoleDia", "boreDia", "boreDepth", "insBarrelDia", "insFlangeDia", "insFlangeDepth", "insConeBotDia", "insConeStep", "insStepover", "insBarrelDepth", "insToolDia", "insFeed", "insPlunge", "offsetX", "offsetY", "pocketL", "pocketW", "pocketDepth", "taperEndOver", "rabbetWidth", "rabbetDepth", "chanWidth", "chanSkin", "chanExtra", "roughToolDia", "roughStepover", "roughStepdown", "finishAllowance", "bladeOffset", "dragLeadIn", "feed", "plunge"]) { if (o[k] == null) continue; disp[k] = o[k]; o[k] = o[k] * uL; }
+  for (const k of ["toolDia", "zeroMarkGap", "stockThick", "stockL", "stockW", "safeZ", "stepover", "stepdown", "cutThrough", "tabHeight", "tabLen", "rampLen", "sidewallThick", "edgeOverlap", "moldMargin", "slatHoleDia", "slatMarkDepth", "boreDia", "boreDepth", "insBarrelDia", "insFlangeDia", "insFlangeDepth", "insConeBotDia", "insConeStep", "insStepover", "insBarrelDepth", "insToolDia", "insFeed", "insPlunge", "offsetX", "offsetY", "pocketL", "pocketW", "pocketDepth", "taperEndOver", "rabbetWidth", "rabbetDepth", "chanWidth", "chanSkin", "chanExtra", "roughToolDia", "roughStepover", "roughStepdown", "finishAllowance", "bladeOffset", "dragLeadIn", "feed", "plunge"]) { if (o[k] == null) continue; disp[k] = o[k]; o[k] = o[k] * uL; }
   const pst = Object.assign({}, POST_PROFILES[o.postKey] || POST_PROFILES.centroid, o.postOverride || {});
   const f = n => { const v = n / uL; const dp = pst.decimals != null ? pst.decimals : (inch ? 4 : 3); return v.toFixed(dp); };
   const uu = inch ? "in" : "mm", uf = inch ? "in/min" : "mm/min";
@@ -4970,8 +4974,10 @@ function buildCoreCAM(ski, opt) {
   P(inch ? "G20" : "G21"); P("G90"); P("G17"); P("G94");
   if (o.bottomSide && !o.bandKind) PC("BOTTOM FACE UP. Sections run in order: " + [o.drillAlign ? "dowel holes" : null, o.borePts && o.borePts.length ? "insert bores" : null, o.doPerimeter ? "outer profile" : null].filter(Boolean).join(", ") + ". Each loads its own tool.");
   if (o.alignOnly) PC(`ALIGNMENT HOLES ONLY, ${o.alignFace === "bottom" ? "BOTTOM" : "TOP"} FACE UP. Run this first. Then run the next file in the same setup: don't move the blank or re-zero X and Y.`);
-  // The first bit the file uses: with roughing, the surfacing starts with the roughing bit.
-  if (!o.bottomSide) { toolChange(o.doProfile && o.roughing && o.roughToolNum != null ? o.roughToolNum : o.toolNum); P((o.baseOp && !o.baseRouter) ? "M5" : `S${o.spindle} M3`); } if ((o.baseOp && !o.baseRouter)) PC("DRAG KNIFE — spindle stays OFF (blade is dragged, not spun)"); P(`G0 Z${f(safeZ)}`);
+  // The first bit the file uses: with roughing, the surfacing starts with the roughing bit; marked ribs start with the V-bit.
+  const markPolys = (o.slatPolys || []).filter(p => p._marks && p._marks.length);
+  if (markPolys.length) PC(`V-bit T${o.slatMarkToolNum} engraves the marks first, ${f(o.slatMarkDepth)} ${uu} deep, then T${o.toolNum} cuts the ribs`);
+  if (!o.bottomSide) { toolChange(markPolys.length ? o.slatMarkToolNum : o.doProfile && o.roughing && o.roughToolNum != null ? o.roughToolNum : o.toolNum); P((o.baseOp && !o.baseRouter) ? "M5" : `S${o.spindle} M3`); } if ((o.baseOp && !o.baseRouter)) PC("DRAG KNIFE — spindle stays OFF (blade is dragged, not spun)"); P(`G0 Z${f(safeZ)}`);
   if (o.doProfile) {
     PB(); PC("===== CORE PROFILE (top surface to thickness) =====");
     let minTop = 1e9; for (let x = 0; x <= L; x += 5) minTop = Math.min(minTop, xc ? coreThickAtXY(ski, x / L, 1e6, xc) : topH(x));
@@ -5221,6 +5227,13 @@ function buildCoreCAM(ski, opt) {
   if (o.slatPolys && o.slatPolys.length) {
     PB(); PC("===== MOLD SLATS (camber/rocker ribs cut through sheet) =====");
     const botH = -o.cutThrough, pPass = Math.max(1, Math.ceil((o.stockThick - botH) / o.stepdown - 1e-6));
+    // Marks on the outermost rib, engraved while the sheet is still whole.
+    for (const poly0 of markPolys) {
+      PC(`-- engrave ${poly0._label} --`);
+      const z = MZ(o.stockThick - o.slatMarkDepth);
+      for (const ln of poly0._marks) { g0(ln[0].x, ln[0].y); g0z(MZ(o.stockThick + 1)); g1z(z); for (let i = 1; i < ln.length; i++) { g1(ln[i].x, ln[i].y, z); cutDist += Math.hypot(ln[i].x - ln[i - 1].x, ln[i].y - ln[i - 1].y); } g0z(safeZ); }
+    }
+    if (markPolys.length) useTool(o.toolNum);
     o.slatPolys.forEach((poly0, idx) => {
       let path = poly0;
       try { const op2 = offsetPolygonOutward(poly0, R); if (op2 && op2.length >= 3) path = op2; } catch (e) {}
@@ -5472,9 +5485,20 @@ function buildCoreCAM(ski, opt) {
   else if (o.drillAlign) runDowels();
   if (o._marks) G.push(";@@END");
   PB(); P(`G0 Z${f(safeZ)}`); P("G0 X0 Y0"); pst.end.forEach(e => P(e)); if (pst.pct) G.push("%");
+  // Where the tail and tip are in the file, for the labels on the previews. dx, dy point away from the part.
+  const endAt = (text, x, y, dir) => { const [mx, my] = emitXY(x, y); return { text, x: mx / uL, y: my / uL, dx: o.partAxis === "x" ? dir : 0, dy: o.partAxis === "x" ? 0 : dir }; };
+  const ends = [];
+  if (o.slatPolys) {
+    const cols = new Set();
+    for (const p of o.slatPolys) {
+      const a = p[0].x, b = p[p.length - 2].x, ym = (p[0].y + p[p.length - 1].y) / 2, short = /\b(tail|tip) #(\d+)/.exec(p._label);
+      if (short) { if (short[2] === "1") ends.push(endAt(short[1] === "tail" ? "Tail" : "Tip", (a + b) / 2, ym, 0)); }
+      else if (!cols.has(a)) { cols.add(a); ends.push(endAt("Tail", a, ym, -1), endAt("Tip", b, ym, 1)); }
+    }
+  } else if (!o.doPocket) ends.push(endAt("Tail", sx0, 0, -1), endAt("Tip", sx1, 0, 1));
   let _gc = G.join("\n"), _lines = G.length;
   if (o.arcOut) { const dec = pst.decimals != null ? pst.decimals : (inch ? 4 : 3); _gc = arcFitGcode(_gc, 0.02 / uL, dec, pst.lineNum); _lines = _gc.split("\n").length; }
-  return { gcode: _gc, stats: { lines: _lines, cuts, rapids, cutDistMM: Math.round(cutDist), minZ: +(minZ / uL).toFixed(inch ? 3 : 2), maxZ: +(maxZ / uL).toFixed(inch ? 3 : 2), estMin: +(cutDist / o.feed + rapids * 0.03).toFixed(1), unit: uu, ext: pst.ext, machX: +((maxCX - minCX) / uL).toFixed(inch ? 2 : 0), machY: +((maxCY - minCY) / uL).toFixed(inch ? 2 : 0), stockX: dv(stockX), stockY: dv(stockY), stockT, stockLbl, stockKind: o.slatPolys ? "sheet" : isBase ? "mold" : o.baseOp ? "base" : "blank", setThick: disp.stockThick } };
+  return { gcode: _gc, stats: { ends, lines: _lines, cuts, rapids, cutDistMM: Math.round(cutDist), minZ: +(minZ / uL).toFixed(inch ? 3 : 2), maxZ: +(maxZ / uL).toFixed(inch ? 3 : 2), estMin: +(cutDist / o.feed + rapids * 0.03).toFixed(1), unit: uu, ext: pst.ext, machX: +((maxCX - minCX) / uL).toFixed(inch ? 2 : 0), machY: +((maxCY - minCY) / uL).toFixed(inch ? 2 : 0), stockX: dv(stockX), stockY: dv(stockY), stockT, stockLbl, stockKind: o.slatPolys ? "sheet" : isBase ? "mold" : o.baseOp ? "base" : "blank", setThick: disp.stockThick } };
 }
 
 // Batch: the same core (or alternating mirror images) cut 2 or 4 at a time from separate blanks laid side by side across
@@ -5541,7 +5565,7 @@ function buildBatchCAM(ski, opt, bt) {
   const gcode = g.join("\n"), st = runs.map(r => r.stats);
   const sum = k => st.reduce((a, s) => a + (s[k] || 0), 0);
   const lat = opt.partAxis === "x" ? "machY" : "machX";
-  const stats = { ...s0, lines: g.length, cuts: sum("cuts"), rapids: sum("rapids"), cutDistMM: sum("cutDistMM"), estMin: +sum("estMin").toFixed(1),
+  const stats = { ...s0, ends: st.flatMap(s => s.ends), lines: g.length, cuts: sum("cuts"), rapids: sum("rapids"), cutDistMM: sum("cutDistMM"), estMin: +sum("estMin").toFixed(1),
     minZ: Math.min(...st.map(s => s.minZ)), maxZ: Math.max(...st.map(s => s.maxZ)),
     [lat]: +(s0[lat] + (N - 1) * pitchU).toFixed(inch ? 2 : 0), stockY: +(s0.stockY + (N - 1) * pitchU).toFixed(inch ? 3 : 1), batch: { n: N, pitch: +pitchU.toFixed(inch ? 3 : 1), blankW: blankU, gap: gapU, mirrorAlt: !!bt.mirrorAlt, coreMachX: s0.machX, coreMachY: s0.machY } };
   return { gcode, stats };
@@ -5608,7 +5632,22 @@ function parseToolpath(gcode) {
   mv.moves.forEach((m, i) => { if (m.xy) segs.push({ x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1, z: m.z1, cut: m.cut, i }); });
   return { segs, moves: mv.moves, zMin: mv.zMin, zMax: mv.zMax, bx0: mv.bx0, by0: mv.by0, bx1: mv.bx1, by1: mv.by1 };
 }
-function drawToolpathCanvas(cv, data, machine, view, stock, sim, grid) {
+// Labels the tail and tip ends of the part on a preview, so a symmetrical ski or board can't be mistaken end for end.
+function drawEndLabels(ctx, W, H, ends, toScreen) {
+  const font = `600 11.5px ${FONT}`;
+  ctx.font = font; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.setLineDash([]);
+  for (const e of ends) {
+    const p = toScreen(e.x, e.y), w = ctx.measureText(e.text).width + 10, h = 17;
+    let x = p.x + e.dx * (w / 2 + 5), y = p.y - e.dy * (h / 2 + 5);
+    // At full view the part nearly fills the pane: keep the label inside it.
+    if (p.x > -2 && p.x < W + 2 && p.y > -2 && p.y < H + 2) { x = Math.max(w / 2 + 2, Math.min(W - w / 2 - 2, x)); y = Math.max(h / 2 + 2, Math.min(H - h / 2 - 2, y)); }
+    ctx.fillStyle = C.canvasBg; ctx.fillRect(x - w / 2, y - h / 2, w, h);
+    ctx.strokeStyle = C.accentText; ctx.lineWidth = 1; ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+    ctx.fillStyle = C.accentText; ctx.fillText(e.text, x, y + 0.5);
+  }
+  ctx.textBaseline = "alphabetic";
+}
+function drawToolpathCanvas(cv, data, machine, view, stock, sim, grid, ends) {
   const ctx = cv.getContext("2d"); const W = cv.width, H = cv.height;
   const parsed = typeof data === "string" ? parseToolpath(data) : data;
   const { segs, zMin, zMax, bx0, by0, bx1, by1 } = parsed || { segs: [] };
@@ -5725,16 +5764,17 @@ function drawToolpathCanvas(cv, data, machine, view, stock, sim, grid) {
     ctx.strokeStyle = C.blue; ctx.lineWidth = 1.5; ctx.setLineDash(sim.cutting ? [] : [3, 3]); ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(px - 3, py); ctx.lineTo(px + 3, py); ctx.moveTo(px, py - 3); ctx.lineTo(px, py + 3); ctx.stroke();
   }
+  if (ends) drawEndLabels(ctx, W, H, ends, (gx, gy) => ({ x: MXc(gx, gy), y: MYc(gx, gy) }));
   return { sBase, s, ox, oy, mnx, mny, bw, bh, H };
 }
 
 // Live right-side toolpath view — redraws whenever the G-code or size changes. Zoom (wheel/buttons) + pan (drag).
-function ToolpathView({ gcode, width, height, machine, stock, sim, grid }) {
+function ToolpathView({ gcode, width, height, machine, stock, sim, grid, ends }) {
   const ref = useRef(null), tf = useRef(null), drag = useRef(null), raf = useRef(0);
   const parsed = useMemo(() => parseToolpath(gcode), [gcode]);   // parse ONCE per G-code, not per pan/zoom frame
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  useEffect(() => { const cv = ref.current; if (!cv) return; const fw = Math.max(1, Math.floor(width)), fh = Math.max(1, Math.floor(height)); if (cv.width !== fw) cv.width = fw; if (cv.height !== fh) cv.height = fh; tf.current = drawToolpathCanvas(cv, parsed, machine, { zoom, panX: pan.x, panY: pan.y }, stock, sim, grid); }, [parsed, width, height, machine, stock, zoom, pan, sim, C.canvasBg, grid && grid.step, grid && grid.unit]);
+  useEffect(() => { const cv = ref.current; if (!cv) return; const fw = Math.max(1, Math.floor(width)), fh = Math.max(1, Math.floor(height)); if (cv.width !== fw) cv.width = fw; if (cv.height !== fh) cv.height = fh; tf.current = drawToolpathCanvas(cv, parsed, machine, { zoom, panX: pan.x, panY: pan.y }, stock, sim, grid, ends); }, [parsed, ends, width, height, machine, stock, zoom, pan, sim, C.canvasBg, grid && grid.step, grid && grid.unit]);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   const ptr = e => { const cv = ref.current, r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * (cv.width / r.width), y: (e.clientY - r.top) * (cv.height / r.height), sc: cv.width / r.width }; };
   const onWheel = e => { e.preventDefault(); const t = tf.current; if (!t) return; const p = ptr(e); const wx = (p.x - t.ox) / t.s, wy = (t.H - p.y - t.oy) / t.s; const nz = Math.max(1, Math.min(24, zoom * (1 - e.deltaY * 0.0015))); const ns = t.sBase * nz; setZoom(nz); setPan({ x: (p.x - wx * ns) - ((ref.current.width - t.bw * ns) / 2 - t.mnx * ns), y: (t.H - p.y - wy * ns) - ((t.H - t.bh * ns) / 2 - t.mny * ns) }); };
@@ -5760,7 +5800,7 @@ function ToolpathView({ gcode, width, height, machine, stock, sim, grid }) {
 // GPU 3D toolpath view (Three.js): cut moves colored by depth, rapids dim, orbit/zoom, ground grid.
 // The CAM preview pane with a cutting simulation: plays the bit along the file, showing what it has cut so far.
 // Its own component so the 60-frames-a-second clock re-renders only this pane, not the whole app.
-function ToolpathSimPane({ gcode, ok, preview3D, machine, stock, toolDias, playReq, C, grid }) {
+function ToolpathSimPane({ gcode, ok, ends, preview3D, machine, stock, toolDias, playReq, C, grid }) {
   const rootRef = useRef(null);
   const [on, setOn] = useState(false), [play, setPlay] = useState(false), [t, setT] = useState(0), [speed, setSpeed] = useState(20);
   const tRef = useRef(0); tRef.current = t;
@@ -5805,8 +5845,8 @@ function ToolpathSimPane({ gcode, ok, preview3D, machine, stock, toolDias, playR
           </div>
         )}
         {preview3D
-          ? <Toolpath3DView gcode={gcode} machine={machine} sim={sim} />
-          : <ToolpathView gcode={gcode} width={880} height={500} machine={machine} stock={stock} sim={sim} grid={grid} />}
+          ? <Toolpath3DView gcode={gcode} ends={ends} machine={machine} sim={sim} />
+          : <ToolpathView gcode={gcode} width={880} height={500} machine={machine} stock={stock} sim={sim} grid={grid} ends={ends} />}
       </div>
       {ok && (!on ? (
         <div data-wn="cam-sim" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -5835,7 +5875,7 @@ function ToolpathSimPane({ gcode, ok, preview3D, machine, stock, toolDias, playR
   );
 }
 
-function Toolpath3DView({ gcode, machine, sim }) {
+function Toolpath3DView({ gcode, ends, machine, sim }) {
   const mountRef = useRef(null);
   const simR = useRef(sim); simR.current = sim;   // read every frame, so moving the bit never rebuilds the scene
   const [status, setStatus] = useState("loading");
@@ -5890,6 +5930,13 @@ function Toolpath3DView({ gcode, machine, sim }) {
         const hgt = bit.geometry.parameters.height; bit.position.set(B[0], B[1] + hgt / 2, B[2]);
         bitMat.opacity = sm.cutting ? 0.75 : 0.35;
       };
+      // Tail and tip labels, always facing the viewer.
+      for (const e of ends || []) {
+        const cv = document.createElement("canvas"); cv.width = 128; cv.height = 64;
+        const cx2 = cv.getContext("2d"); cx2.font = `600 40px ${FONT}`; cx2.textAlign = "center"; cx2.textBaseline = "middle"; cx2.fillStyle = C.accentText; cx2.fillText(e.text, 64, 34);
+        const tex = new THREE.CanvasTexture(cv), mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }), sp = new THREE.Sprite(mat), h = size * 0.055;
+        sp.scale.set(h * 2, h, 1); sp.position.set(...P(e.x + e.dx * h * 0.9, e.y + e.dy * h * 0.9, bz1)); sp.renderOrder = 5; scene.add(sp); cleanup.push(() => { tex.dispose(); mat.dispose(); });
+      }
       const floorY = zmin - cz - 0.5;
       // Machine bed footprint on the floor (short X x long Y), anchored at the toolpath's corner —
       // matches the 2D view. Falls back to a tight grid hugging the part when no bed is set.
@@ -5928,7 +5975,7 @@ function Toolpath3DView({ gcode, machine, sim }) {
       setStatus("ok");
     }).catch(() => { if (!disposed) setStatus("error"); });
     return () => { disposed = true; if (raf) cancelAnimationFrame(raf); if (ro) ro.disconnect(); cleanup.forEach(fn => { try { fn(); } catch (e) {} }); if (renderer) { try { renderer.dispose(); if (renderer.domElement && renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement); } catch (e) {} } };
-  }, [gcode, machine, C.canvasBg]);
+  }, [gcode, ends, machine, C.canvasBg]);
   return <div ref={mountRef} style={{ width: "100%", height: "100%", cursor: "grab", position: "relative" }}>{status !== "ok" && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: status === "error" ? C.torch : C.label, fontSize: 13, fontFamily: FONT }}>{status === "error" ? "3D unavailable" : status === "empty" ? "no cuts to show" : "loading 3D\u2026"}</div>}</div>;
 }
 
@@ -10358,7 +10405,7 @@ const CAM_LEN_KEYS = [
   "outlineFeed", "alignFeed", "alignPlunge", "baseFeed", "baseBitFeed", "taperFeed", "moldFeed", "slatFeed", "boreFeed", "pocketFeed",
   "outlinePlunge", "basePlunge", "baseBitPlunge", "baseBitDia", "taperPlunge", "moldPlunge", "slatPlunge", "borePlunge", "pocketPlunge",
   "moldMargin", "slatBase", "slatOverlap", "slatSheetW",
-  "slatHoleDia", "slatHoleH", "slatHoleSpacing", "slatHoleEndZone", "slatTopGap", "slatHoleEndIn", "pressL", "pressW", "pressH",
+  "slatHoleDia", "slatHoleH", "slatHoleSpacing", "slatHoleEndZone", "slatTopGap", "slatHoleEndIn", "slatExtra", "slatMarkDepth", "slatMarkSize", "pressL", "pressW", "pressH",
   "boreDia", "boreDepth", "boreSpaceX", "boreSpaceY", "insBarrelDia", "insFlangeDia", "insFlangeDepth", "insConeBotDia", "insConeStep", "insStepover", "insBarrelDepth",
   "pocketL", "pocketW", "pocketDepth", "pocketCenterY",
   "roughStepover", "roughStepdown", "finishAllowance",
@@ -11419,7 +11466,7 @@ export default function App({ handoff, bridge, onPrevious }) {
       zeroMarkGap: 25,   // centerline zero mark this far behind the tail end (Fred Klemetsen's suggestion: 2 to 3 cm)   // dowel-hole tool (defaults to a 1/4" endmill; helical-bores the dowel dia)
       moldToolNum: 3, moldToolDia: 12.7, moldFeed: 2500, moldPlunge: 800, moldMargin: 15,
       slatToolNum: 4, slatToolDia: 6.35, slatFeed: 2000, slatPlunge: 600, slatBase: 20, slatSections: "three", slatOverlap: 60, slatCopies: 6, slatSheetW: 1200,
-      slatHoles: true, slatHoleDia: 6.35, slatSide: "bottom", slatTopGap: null, slatHoleEndIn: null, slatHoleH: null, slatHoleSpacing: 10, slatHoleEndZone: 300, slatHoleToolNum: 5,
+      slatHoles: true, slatHoleDia: 6.35, slatSide: "bottom", slatTopSections: "whole", slatExtra: 0, slatMarks: false, slatMarkToolNum: 7, slatMarkDepth: 0.5, slatMarkSize: 4, slatTopGap: null, slatHoleEndIn: null, slatHoleH: null, slatHoleSpacing: 10, slatHoleEndZone: 300, slatHoleToolNum: 5,
       pressL: null, pressW: null, pressH: null,   // the press cavity, for the "In the press" view; no default, the builder enters it
       machineX: 1219.2, machineY: 2438.4, showMachine: true, camV: 9,
       boreToolNum: 6, boreToolDia: 6.35, boreFeed: 1500, borePlunge: 400, boreDia: 7, boreDepth: 9, boreHelix: true, boreRows: 2, boreCols: 4, boreSpaceX: 40, boreSpaceY: 40, boreCenter: 0.5, boreSrc: "design", insBarrelDia: null, insFlangeProfile: "flat", insFlangeDia: null, insFlangeDepth: null, insConeBotDia: null, insConeStep: null, insStepover: null, insBarrelMode: "through", insBarrelDepth: null, alignDrillOp: null, alignPinDepth: 1, pinOrigin: false, boreWithProfile: true, outlineSide: "top", postKey: "centroid", postOverride: null, partAxis: "y", roughing: false, roughToolNum: 2, roughToolDia: 12.7, roughStepover: 8, roughStepdown: 4, finishAllowance: 1, offsetX: 0, offsetY: 0, moldInvert: false, pocketToolNum: 1, pocketToolDia: 6.35, pocketFeed: 2000, pocketPlunge: 600, pocketCenterX: 0.5, pocketCenterY: 0, pocketL: 300, pocketW: 60, pocketDepth: 6,
@@ -11445,8 +11492,11 @@ export default function App({ handoff, bridge, onPrevious }) {
   // N copies of each section into columns that respect the sheet width, so a whole rack cuts in one program.
   const slatPolys = useMemo(() => {
     if (camOpt.op !== "slat") return null;
-    return moldRibPolys(inPress(ski), camOpt, sideProfileHeightAt);
-  }, [ski, camOpt.op, camOpt.slatBase, camOpt.slatOverlap, camOpt.slatSections, camOpt.slatCopies, camOpt.slatSheetW, camOpt.units, camOpt.slatSide, camOpt.slatTopGap, camOpt.slatHoles, camOpt.slatHoleDia, camOpt.slatHoleEndIn, camOpt.slatHoleH, camOpt.slatHoleSpacing, camOpt.slatHoleEndZone]);
+    return moldRibPolys(inPress(ski), camOpt, sideProfileHeightAt, {
+      glyphs: HERSHEY, name: /^Untitled/.test(ski.designName || "Untitled") ? "" : ski.designName,
+      board: ski.mode === "snowboard" ? "BOARD" : "SKI", length: ski.length, camberX: ski.camberHeight ? camberApexX(inPress(ski)) : null,
+    });
+  }, [ski, camOpt.slatTopSections, camOpt.slatExtra, camOpt.slatMarks, camOpt.slatMarkSize, camOpt.op, camOpt.slatBase, camOpt.slatOverlap, camOpt.slatSections, camOpt.slatCopies, camOpt.slatSheetW, camOpt.units, camOpt.slatSide, camOpt.slatTopGap, camOpt.slatHoles, camOpt.slatHoleDia, camOpt.slatHoleEndIn, camOpt.slatHoleH, camOpt.slatHoleSpacing, camOpt.slatHoleEndZone]);
   // Insert positions for the Bore op come from the DESIGN: the snowboard insert packs (stance, setback, pattern)
   // and any binding-mount inserts. {x: along the ski from the tail, y: lateral} in mm. "grid" keeps the older
   // manual grid for anything the design doesn't describe.
@@ -11489,6 +11539,10 @@ export default function App({ handoff, bridge, onPrevious }) {
       const postThick = pour ? (camOpt.pourThick > 0 ? camOpt.pourThick : camOpt.chanProfiled ? camOpt.stockThick : +(camOpt.stockThick - (camOpt.chanSkin || 0)).toFixed(camOpt.units === "inch" ? 4 : 3)) : camOpt.stockThick;   // rounded so the file header doesn't print float noise
       if (camOpt.op === "slat" && slatPolys && slatPolys._error) throw new Error(slatPolys._error);
       if (camOpt.op === "slat" && !(camOpt.slatStockThick > 0)) throw new Error("Enter the thickness of the sheet you are cutting the ribs from, under Your material sizes.");
+      if (camOpt.op === "slat" && camOpt.slatMarks) {
+        if (!(camOpt.slatMarkDepth > 0) || camOpt.slatMarkDepth >= camOpt.slatStockThick) throw new Error("Enter how deep to engrave the marks: more than 0 and less than the rib sheet's thickness.");
+        if (camOpt.slatMarkToolNum == null || camOpt.slatMarkToolNum === camOpt.slatToolNum || (camOpt.slatHoles && camOpt.slatMarkToolNum === camOpt.slatHoleToolNum)) throw new Error("Give the V-bit its own tool number, different from the rib bit and the drill.");
+      }
       const coreJob = camOpt.job === "coreInserts" || camOpt.job === "core";
       // Kept on the table with no sidewalls: the core is cut on the ski outline, like poured walls, but the blank
       // keeps its thickness throughout.
@@ -11523,7 +11577,7 @@ export default function App({ handoff, bridge, onPrevious }) {
         : camOpt.op === "mold"
         ? { ...b, doProfile: true, doPerimeter: false, heightMode: "base", moldInvert: camOpt.moldInvert, moldMargin: camOpt.moldMargin, toolNum: camOpt.moldToolNum, toolDia: camOpt.moldToolDia, feed: camOpt.moldFeed, plunge: camOpt.moldPlunge, stepover: camOpt.stepover, profPattern: camOpt.profPattern, profDir: camOpt.profDir, sidewallEngage: "off", roughing: camOpt.roughing, roughToolNum: camOpt.roughToolNum, roughToolDia: camOpt.roughToolDia, roughStepover: camOpt.roughStepover, roughStepdown: camOpt.roughStepdown, finishAllowance: camOpt.finishAllowance }
         : camOpt.op === "slat"
-        ? { ...b, doProfile: false, doPerimeter: false, slatPolys, stockThick: camOpt.slatStockThick, stockL: camOpt.slatSheetL || 0, stockW: camOpt.slatSheetW || 0, toolNum: camOpt.slatToolNum, toolDia: camOpt.slatToolDia, feed: camOpt.slatFeed, plunge: camOpt.slatPlunge, cutThrough: camOpt.cutThrough, tabN: camOpt.tabN, tabLen: camOpt.tabLen, tabHeight: camOpt.tabHeight, slatHoleDia: camOpt.slatHoleDia, slatHoleToolNum: camOpt.slatHoleToolNum }
+        ? { ...b, doProfile: false, doPerimeter: false, slatPolys, stockThick: camOpt.slatStockThick, stockL: camOpt.slatSheetL || 0, stockW: camOpt.slatSheetW || 0, toolNum: camOpt.slatToolNum, toolDia: camOpt.slatToolDia, feed: camOpt.slatFeed, plunge: camOpt.slatPlunge, cutThrough: camOpt.cutThrough, tabN: camOpt.tabN, tabLen: camOpt.tabLen, tabHeight: camOpt.tabHeight, slatHoleDia: camOpt.slatHoleDia, slatHoleToolNum: camOpt.slatHoleToolNum, slatMarkToolNum: camOpt.slatMarkToolNum, slatMarkDepth: camOpt.slatMarkDepth }
         : camOpt.op === "bore"
         ? { ...b, bottomSide: true, doProfile: false, doPerimeter: !!camOpt.boreWithProfile && !camAlignOutside(camOpt, ski), borePts, ...(camOpt.boreWithProfile && !camAlignOutside(camOpt, ski) ? { toolNum: camOpt.outlineToolNum, toolDia: camOpt.outlineToolDia, feed: camOpt.outlineFeed, plunge: camOpt.outlinePlunge, perimeterSide: camOpt.perimeterSide, cutThrough: camOpt.cutThrough, tabN: camOpt.tabN, tabPerSide: camOpt.tabPerSide, tabLen: camOpt.tabLen, tabHeight: camOpt.tabHeight, perimDir: camOpt.perimDir, rampEntry: camOpt.rampEntry, rampLen: camOpt.rampLen } : { toolNum: camOpt.boreToolNum, toolDia: camOpt.boreToolDia, feed: camOpt.boreFeed, plunge: camOpt.borePlunge }), insToolNum: camOpt.boreToolNum, insToolDia: camOpt.boreToolDia, insFeed: camOpt.boreFeed, insPlunge: camOpt.borePlunge, insBarrelDia: camOpt.insBarrelDia, insFlangeProfile: camOpt.insFlangeProfile, insFlangeDia: camOpt.insFlangeDia, insFlangeDepth: camOpt.insFlangeDepth, insConeBotDia: camOpt.insConeBotDia, insConeStep: camOpt.insConeStep, insStepover: camOpt.insStepover, insBarrelMode: camOpt.insBarrelMode, insBarrelDepth: camOpt.insBarrelDepth, drillAlign: !!ski.alignMarks && alignDrillOp === "bore", alignToolNum: camOpt.alignToolNum, alignToolDia: camOpt.alignToolDia }
         : camOpt.op === "base"
@@ -11616,6 +11670,8 @@ export default function App({ handoff, bridge, onPrevious }) {
     const rows = [["Operation", opName], ["Controller / post", post], ["Units", uu], ["Stock needed", `${s.stockX} × ${s.stockY} × ${s.setThick} ${uu} (${s.stockLbl})`], ["Primary tool", tool]];
     if (camOpt.roughing && (camOpt.op === "mold" || camOpt.op === "taper")) rows.push(["Rough tool", `T${camOpt.roughToolNum} · ${camOpt.roughToolDia} ${uu} dia — leaves ${camOpt.finishAllowance} ${uu}`]);
     if (camOpt.op === "slat" && camOpt.slatHoles) rows.push(["Drill tool", `T${camOpt.slatHoleToolNum} · ${camOpt.slatHoleDia} ${uu} dia — rod holes`]);
+    if (camOpt.op === "slat" && camOpt.slatMarks) rows.push(["V-bit", `T${camOpt.slatMarkToolNum} engraves the marks first, ${camOpt.slatMarkDepth} ${uu} deep`]);
+    if (camOpt.op !== "pocket") rows.push(["Tip and tail", `Tip end toward ${camOpt.partAxis === "x" ? "X" : "Y"}+, tail end toward ${camOpt.partAxis === "x" ? "X" : "Y"}-`]);
     rows.push(["Spindle", knife ? "Off (the blade is dragged, not spun)" : `${camOpt.spindle} rpm ${camOpt.spindleCW ? "CW" : "CCW"}`], ["Feed / plunge", alOp ? `${camOpt.alignFeed != null ? camOpt.alignFeed : camOpt.outlineFeed} / ${camOpt.alignPlunge != null ? camOpt.alignPlunge : camOpt.outlinePlunge} ${uf}` : bRouter ? `${bb("Feed", "outlineFeed")} / ${bb("Plunge", "outlinePlunge")} ${uf}` : `${camOpt[tK("Feed")]} / ${camOpt[tK("Plunge")]} ${uf}`]);
     const so = camOpt.op === "outline" || camOpt.op === "slat" || camOpt.op === "bore" || alOp;
     if (knife) rows.push(["Blade", `offset ${camOpt.bladeOffset} ${uu} · one pass, ${camOpt.baseCutThrough} ${uu} past the bottom of the sheet`]);
@@ -13594,7 +13650,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                     </Tip>
                   </Card>
                 ) : isSlat ? (() => {
-                  const top = (camOpt.slatSide || "bottom") === "top", whole = top || camOpt.slatSections === "whole";
+                  const top = (camOpt.slatSide || "bottom") === "top", secKey = top ? "slatTopSections" : "slatSections", whole = (top ? camOpt.slatTopSections !== "three" : camOpt.slatSections === "whole");
                   const numF = (lab, key, step) => (<div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key] == null ? "" : camOpt[key]} step={step} onChange={e => { const v = parseFloat(e.target.value); setCam(key, isFinite(v) ? v : null); }} style={camInput} /></div>);
                   const endIn = camOpt.slatHoleEndIn != null ? camOpt.slatHoleEndIn : (camOpt.units === "inch" ? 2 : 50.8);
                   const holeAuto = camOpt.slatHoleH == null, holeHv = holeAuto ? +(camOpt.slatBase / 2).toFixed(camOpt.units === "inch" ? 3 : 2) : camOpt.slatHoleH;
@@ -13602,9 +13658,9 @@ export default function App({ handoff, bridge, onPrevious }) {
                   return (
                   <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
                     <div style={{ ...camLabel, color: C.heading }}>{top ? "Top mold ribs" : "Bottom mold ribs"}</div>
-                    {!top && <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
-                      {[["whole", "Full length"], ["three", "3-section adjustable"]].map(([v, l]) => (<button key={v} onClick={() => setCam("slatSections", v)} style={camSeg(camOpt.slatSections === v)}>{l}</button>))}
-                    </div>}
+                    <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
+                      {[["whole", "Full length"], ["three", "3-section adjustable"]].map(([v, l]) => (<button key={v} onClick={() => setCam(secKey, v)} style={camSeg((v === "whole") === whole)}>{l}</button>))}
+                    </div>
                     {top && (<>
                       <div style={{ maxWidth: 240 }}>{numF("Gap between bottom and top ribs " + uu, "slatTopGap", st)}</div>
                       <Tip>
@@ -13612,12 +13668,13 @@ export default function App({ handoff, bridge, onPrevious }) {
                       </Tip>
                     </>)}
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
-                      {[[top ? "Height above the curve " + uu : "Base height " + uu, "slatBase", st]].concat(!top && camOpt.slatSections === "three" ? [["Overlap " + uu, "slatOverlap", st]] : []).concat([["Copies", "slatCopies", 1], ["Cut into spoilboard " + uu, "cutThrough", st], ["Holding tabs", "tabN", 1], ["Tab length " + uu, "tabLen", st], ["Tab height " + uu, "tabHeight", st]]).map(([lab, key, step]) => (<div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>))}
+                      {[[top ? "Height above the curve " + uu : "Base height " + uu, "slatBase", st]].concat(!whole ? [["Overlap " + uu, "slatOverlap", st]] : []).concat([["Extra past each end " + uu, "slatExtra", st], ["Copies", "slatCopies", 1], ["Cut into spoilboard " + uu, "cutThrough", st], ["Holding tabs", "tabN", 1], ["Tab length " + uu, "tabLen", st], ["Tab height " + uu, "tabHeight", st]]).map(([lab, key, step]) => (<div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>))}
                     </div>
                     <Tip>
                       {top
-                        ? `Cuts ${camOpt.slatCopies} full-length top ribs, nested into columns that fit across your sheet (sheet size is under Your material sizes). Flat on top; the flat edge sits ${camOpt.slatBase} ${uu} above the highest point of the curve.`
+                        ? `Cuts ${camOpt.slatCopies}${whole ? " full-length top ribs" : "\u00d7 each top rib"}, nested into columns that fit across your sheet (sheet size is under Your material sizes). Flat on top; the flat edge sits ${camOpt.slatBase} ${uu} above the highest point of the curve.${whole ? "" : " The tip and tail pieces slide like the bottom ones. Use the same Overlap and hole settings on both halves, and the same hole on both gives the same length, with nothing to cut and no gaps to fill."}`
                         : `Cuts ${camOpt.slatCopies}× each rib, nested into columns that fit across your sheet (sheet size is under Your material sizes). The top edge follows the camber and rocker curve; Base height is the material under its lowest point.${camOpt.slatSections === "three" ? " 3-section adds sliding tip and tail pieces (Overlap) so one set fits many lengths." : ""}`}
+                      {" Extra past each end makes the ribs longer than the ski, to carry the cassette: the curve carries straight on from the slope at the end."}
                     </Tip>
                     <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13, fontFamily: FONT, marginTop: 8 }}>
                       <input type="checkbox" checked={camOpt.slatHoles} onChange={e => setCam("slatHoles", e.target.checked)} /> {whole ? "Guide holes for a rod or dowel" : "Threaded-rod alignment holes"}
@@ -13636,7 +13693,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                           {[["Hole diameter " + uu, "slatHoleDia", st]].map(([lab, key, step]) => (
                             <div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                           ))}
-                          <div><div style={camSmall}>From bottom {uu}</div><input type="number" value={holeHv} step={st} onChange={e => { const v = parseFloat(e.target.value); setCam("slatHoleH", isFinite(v) ? v : null); }} style={camInput} /></div>
+                          <div><div style={camSmall}>{top ? "From the flat top " : "From bottom "}{uu}</div><input type="number" value={holeHv} step={st} onChange={e => { const v = parseFloat(e.target.value); setCam("slatHoleH", isFinite(v) ? v : null); }} style={camInput} /></div>
                           {[["Row spacing " + uu, "slatHoleSpacing", st], ["Tool number", "slatHoleToolNum", 1]].map(([lab, key, step]) => (
                             <div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                           ))}
@@ -13647,15 +13704,27 @@ export default function App({ handoff, bridge, onPrevious }) {
                             <button onClick={() => setCam("slatHoleH", null)} style={camSeg(false)}>Center in base</button>
                           </>)}
                         </div>
-                        {holeBad && <div style={{ color: C.amber, fontSize: 12.5, marginTop: 4, fontFamily: FONT }}>The holes reach outside the base height ({camOpt.slatBase} {uu}). On the low spot of the curve they would break through the top of the rib.</div>}
+                        {holeBad && <div style={{ color: C.amber, fontSize: 12.5, marginTop: 4, fontFamily: FONT }}>The holes reach outside the base height ({camOpt.slatBase} {uu}). Where the rib is thinnest they would break through the curved edge.</div>}
                         <div style={{ marginTop: 6 }}>
                           <div style={camSmall}>End zone {uu} (holes only within this of each end; middle skipped)</div>
                           <input type="number" value={camOpt.slatHoleEndZone} step={st} onChange={e => setCam("slatHoleEndZone", parseFloat(e.target.value) || 0)} style={camInput} />
                         </div>
                         <Tip>
-                          A row of holes every {camOpt.slatHoleSpacing} {uu} within {camOpt.slatHoleEndZone} {uu} of each end of the center ribs (the middle is skipped, since the tip and tail pieces never slide there), plus one per end piece, all at {holeHv} {uu} off the flat bottom. Drilled with T{camOpt.slatHoleToolNum}.
+                          A row of holes every {camOpt.slatHoleSpacing} {uu} within {camOpt.slatHoleEndZone} {uu} of each end of the center ribs (the middle is skipped, since the tip and tail pieces never slide there), plus one per end piece, all at {holeHv} {uu} off the flat {top ? "top" : "bottom"}. The rows are laid out so one hole gives this design's own length, and each hole either way makes that end {camOpt.slatHoleSpacing} {uu} longer or shorter. Drilled with T{camOpt.slatHoleToolNum}.
                         </Tip>
                       </>))}
+                    <label data-wn="cam-rib-marks" style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13, fontFamily: FONT, marginTop: 8 }}>
+                      <input type="checkbox" checked={!!camOpt.slatMarks} onChange={e => setCam("slatMarks", e.target.checked)} /> Engrave marks on the outermost rib
+                    </label>
+                    {camOpt.slatMarks && (<>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginTop: 6 }}>
+                        {numF("Letter height " + uu, "slatMarkSize", camOpt.units === "inch" ? 0.02 : 0.5)}{numF("Depth " + uu, "slatMarkDepth", camOpt.units === "inch" ? 0.005 : 0.1)}{numF("V-bit tool number", "slatMarkToolNum", 1)}
+                      </div>
+                      <Tip>
+                        Engraves the first copy with a V-bit, before the ribs are cut out: a ruler counting both ways from the center, the centers of the press, the {ski.mode === "snowboard" ? "board" : "ski"} and the camber, the tip and tail ends, and the design's name and length.{whole ? "" : " Each marked end piece gets a scale instead of a ruler: the number at the center rib's end is how much longer or shorter that end is than this design."} Put the marked {whole ? "rib" : "center rib"} on the outside of the stack{whole ? "" : " with the marked end pieces right behind it"}, tip end on your left as you read it. It runs at the rib feed and plunge rates.
+                      </Tip>
+                      {slatPolys && slatPolys._missed && <div style={{ color: C.amber, fontSize: 12.5, marginTop: 4, fontFamily: FONT }}>No room on the rib for: {slatPolys._missed.join(", ")}. Make the letters smaller or the base height bigger.</div>}
+                    </>)}
                   </Card>
                   );
                 })() : isBore ? (() => {
@@ -14037,7 +14106,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                     { op: "taper", title: "Shape the top face", sub: (rabCnc ? "Take the core off the pins. " : "") + "Carves the thickness taper into the assembled core." },
                   ]) : job === "mold" ? [
                     { op: "slat", slat: "bottom", title: "Bottom mold ribs", sub: "Ribs cut from sheet stock and glued side by side. Their top edge is the ski's base curve (camber and rocker)." },
-                    { op: "slat", slat: "top", title: "Top mold ribs", sub: "Full-length ribs for the top half of the mold. Their bottom edge follows the bottom ribs' curve, raised by the gap you set." },
+                    { op: "slat", slat: "top", title: "Top mold ribs", sub: "Ribs for the top half of the mold. Their bottom edge follows the bottom ribs' curve, raised by the gap you set." },
                   ] : job === "base" ? [{ op: "base", title: "Cut the base material", sub: camOpt.baseCutter === "router" ? "Cuts the base sheet with a router bit, just outside the base line." : "Cuts the base sheet with a drag knife. The spindle stays off." }]
                     : [{ op: "pocket", title: "Clear a recess", sub: "Clears a flat pocket to a set depth." }];
                   const steps = (ownW && (job === "core" || job === "coreInserts") ? [alignStep, ...stepsBase] : stepsBase).map(st => ({ ...st, title: camFillWords(camOpt, st.title), sub: camFillWords(camOpt, st.sub) }));
@@ -14568,7 +14637,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                 </label>
               </div>
               )}
-              <ToolpathSimPane key={themeName} gcode={camResult.gcode} ok={!!camResult.stats} preview3D={preview3D} machine={camMachine} stock={camStock} toolDias={simToolDias} playReq={simReq} C={C} grid={camOpt.showGrid && !preview3D ? (() => { const gu = camOpt.gridUnit || "cm", stepG = camOpt.gridStep > 0 ? camOpt.gridStep : (gu === "in" ? 2 : 5), mmPerG = gu === "in" ? 25.4 : 10, mmPerF = camOpt.units === "inch" ? 25.4 : 1; return { step: stepG * mmPerG / mmPerF, toLabel: mmPerF / mmPerG, unit: gu }; })() : null} />
+              <ToolpathSimPane key={themeName} gcode={camResult.gcode} ok={!!camResult.stats} ends={camResult.stats ? camResult.stats.ends : null} preview3D={preview3D} machine={camMachine} stock={camStock} toolDias={simToolDias} playReq={simReq} C={C} grid={camOpt.showGrid && !preview3D ? (() => { const gu = camOpt.gridUnit || "cm", stepG = camOpt.gridStep > 0 ? camOpt.gridStep : (gu === "in" ? 2 : 5), mmPerG = gu === "in" ? 25.4 : 10, mmPerF = camOpt.units === "inch" ? 25.4 : 1; return { step: stepG * mmPerG / mmPerF, toLabel: mmPerF / mmPerG, unit: gu }; })() : null} />
               <div style={{ display: "flex", gap: 16, alignItems: "center", fontFamily: FONT, fontSize: 12.5, color: C.labelDim }}>
                 <span>Dashed lines are moves above the work. Cuts are colored by depth.</span>
                 {camResult.stats && <span style={{ marginLeft: "auto" }}>Z {camResult.stats.minZ}…{camResult.stats.maxZ} {camResult.stats.unit} · ~{(camResult.stats.cutDistMM / 1000).toFixed(1)} m · {camResult.stats.estMin} min · {camResult.stats.lines.toLocaleString()} lines</span>}
