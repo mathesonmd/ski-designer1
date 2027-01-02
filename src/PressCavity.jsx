@@ -64,7 +64,7 @@ export default function PressCavity({ ski, o, setCam, C, font, info, heightAt, w
   </g>);
 
   // ── Cut across the middle ──
-  const full = m.bottom.filter(r => r.kind === "full" || r.kind === "center"), eB = full.length ? edgesAt(full[0].pts, midX) : null, eT = m.top.length ? edgesAt(m.top[0].pts, midX) : null;
+  const full = m.bottom.filter(r => r.kind === "full" || r.kind === "center"), eB = full.length ? edgesAt(full[0].pts, midX) : null, midTop = m.top.find(r => r.kind === "top" || r.kind === "center"), eT = midTop ? edgesAt(midTop.pts, midX) : null;
   const eS = edgesAt(m.ski, midX), skiW = widthAt(ski, midX / ski.length);
   const spanW = Math.max(cav.W || 0, m.width || 0, m.wideMax);
   const s2 = Math.min((Math.min(W, 560) - 2 * pad) / spanW, 230 / tall), endH = tall * s2 + 62, floor2 = 24 + tall * s2;
@@ -82,8 +82,8 @@ export default function PressCavity({ ski, o, setCam, C, font, info, heightAt, w
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         {group("Your press cavity", "The open space inside your press that the mold goes into. Measure the height with everything that stays in the press, such as a platen or an aluminum sheet, already in it.", [
           field("Length", "pressL", inch ? 1 : 10), field("Width", "pressW", inch ? 0.5 : 5), field("Height", "pressH", inch ? 0.25 : 5)])}
-        {group("Mold ribs", "The same settings as in the rib steps, so changing one here changes the cut files too. The gap is the space for the ski plus any rubber or bladder. Base height is the solid material behind the curve, and it applies to both the bottom and the top ribs. Rib thickness is the sheet you cut them from, and Copies is how many stand side by side.", [
-          field("Gap", "slatTopGap", inch ? 0.01 : 0.5), field("Base height", "slatBase", inch ? 0.1 : 1, uu, 0), field("Rib thickness", "slatStockThick", inch ? 0.01 : 0.5), field("Copies", "slatCopies", 1, "", 0)])}
+        {group("Mold ribs", "The same settings as in the rib steps, so changing one here changes the cut files too. The gap is the space for the ski plus any rubber or bladder. Base height is the solid material behind the curve, and it applies to both the bottom and the top ribs. Rib thickness is the sheet you cut them from. Extra past each end makes the ribs longer than the ski, to carry the cassette. Copies is how many stand side by side.", [
+          field("Gap", "slatTopGap", inch ? 0.01 : 0.5), field("Base height", "slatBase", inch ? 0.1 : 1, uu, 0), field("Rib thickness", "slatStockThick", inch ? 0.01 : 0.5), field("Extra past each end", "slatExtra", inch ? 0.25 : 5, uu, 0), field("Copies", "slatCopies", 1, "", 0)])}
       </div>
       <div role="status" style={{ display: "flex", flexDirection: "column", gap: 3, fontFamily: font, fontSize: 13 }}>
         {lines.map(([k, t]) => <div key={t} style={{ color: tone[k], fontWeight: k === "ok" ? 500 : 600 }}>{mark[k]} {t}</div>)}
@@ -110,14 +110,14 @@ export default function PressCavity({ ski, o, setCam, C, font, info, heightAt, w
           <svg width={Math.min(W, 560)} height={endH} viewBox={`0 0 ${Math.min(W, 560)} ${endH}`} style={canvas} role="img" aria-label="The closed mold in the press, cut across the middle">
             {cav.W && cav.H && <rect x={X2(-cav.W / 2)} y={Y2(cav.H)} width={cav.W * s2} height={cav.H * s2} fill={C.inputBg} />}
             {stack(m.bottomW, m.copies * (m.beside ? 2 : 1), eB, "b", m.beside ? 2 : 1)}
-            {eT && stack(m.topW, m.copies, eT, "t", 1)}
+            {eT && stack(m.topW, m.copies * (m.topBeside ? 2 : 1), eT, "t", m.topBeside ? 2 : 1)}
             {eS && <rect x={X2(-skiW / 2)} y={Y2(eS[1])} width={skiW * s2} height={(eS[1] - eS[0]) * s2} fill={accent} fillOpacity={0.55} stroke={accent} />}
             {cav.W && cav.H && (<g strokeWidth={2} strokeDasharray="7 4">
               <path d={`M${X2(-cav.W / 2)} ${Y2(0)}V${Y2(cav.H)}M${X2(cav.W / 2)} ${Y2(0)}V${Y2(cav.H)}`} stroke={wall(room.W)} />
               <path d={`M${X2(-cav.W / 2)} ${Y2(cav.H)}H${X2(cav.W / 2)}M${X2(-cav.W / 2)} ${Y2(0)}H${X2(cav.W / 2)}`} stroke={wall(room.H)} />
             </g>)}
             <text x={pad} y={16} {...txt}>{cavLabel("width", cav.W, cav.H)}</text>
-            <text x={cx} y={endH - 12} textAnchor="middle" {...txt}>{m.beside ? "Dashed: where the sliding end pieces stand" : `${m.copies} ribs, ${f(m.width)} ${uu} wide`}</text>
+            <text x={cx} y={endH - 12} textAnchor="middle" {...txt}>{m.beside || m.topBeside ? "Dashed: where the sliding end pieces stand" : `${m.copies} ribs, ${f(m.width)} ${uu} wide`}</text>
           </svg>
         ) : <div style={{ color: C.labelDim, fontSize: 12.5, fontFamily: font }}>Enter the rib thickness to see this view.</div>}
       </div>
