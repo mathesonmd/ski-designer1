@@ -3,6 +3,7 @@ import { moldRibPolys } from "./moldRibs.js";
 import { bendOf, pressedSki } from "./bend.js";
 import Ski3D from "./Ski3D.jsx";
 import PressCavity from "./PressCavity.jsx";
+import { FLAT_TAIL_LIMITS, defaultFlatTail, flatTailNodes, flatTailSize } from "./flatTail.js";
 
 // ══════════════ BLACK CHAPEL THEME ══════════════
 const DARK_THEME = {
@@ -551,6 +552,22 @@ function makeSwallowtail(prongX, notchY) {
 function makeSwallowTailR() { return makeSwallowtail(); }
 function makeSwallowTailL() { return makeSwallowtail(); }
 
+// Which tail shape is on: "flat" (src/flatTail.js), "swallow" or "round".
+function tailShapeOf(s) {
+  if (s.tipTailSym) return "round";
+  if (s.flatTail) return "flat";
+  return s.swallowtail || (s.tailNodesR || []).some(n => n.role === "prong" || n.role === "notch") ? "swallow" : "round";
+}
+function withTailShape(s, shape) {
+  if (shape === "round") return { ...s, flatTail: null, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() };
+  if (shape === "flat") return { ...s, flatTail: s.flatTail || defaultFlatTail(s), swallowtail: false, tipTailSym: false, tailSymmetric: true, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() };
+  const patch = { ...s, flatTail: null, swallowtail: true, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: makeSwallowtail(), tailNodesL: makeSwallowtail() };
+  // A swallowtail is centerline-symmetric — clear any advanced L/R asymmetry so you don't have to hunt for a toggle.
+  if (s.asymSidecut) { patch.asymSidecut = false; patch.waistWidth = Math.round(((s.waistOutside ?? s.waistWidth) + (s.waistInside ?? s.waistWidth)) / 2); }
+  if (s.asymContact) { patch.asymContact = false; patch.tipLength = Math.round(((s.tipLengthOutside ?? s.tipLength) + (s.tipLengthInside ?? s.tipLength)) / 2); patch.tailLength = Math.round(((s.tailLengthOutside ?? s.tailLength) + (s.tailLengthInside ?? s.tailLength)) / 2); }
+  return patch;
+}
+
 // Default core thickness profile. The wood core proper runs between the tip and tail CONTACT points;
 // past the contacts it stays flat & thin (filler territory), so we taper to 2mm at each contact and
 // hold 2mm out to the ends. Two nodes are flagged `contact:'tail'|'tip'` — these are pinned to the
@@ -716,7 +733,7 @@ const BCSKI_FORMAT = "bcs.ski-design";
 const BCSKI_FORMAT_VERSION = 1;
 const APP_VERSION = "1.0";
 // Build stamp shown in the side panel footer, so you can tell which upload the live site is running.
-const APP_BUILD = "2026-12-30";
+const APP_BUILD = "2027-01-01";
 // ── What's new ──
 // Shown once to returning users when `id` changes. Each item can take them to the spot: `go` is what to open
 // ("dimensions" = the Dimensions panel, "plan" = the plan view, "cam" = the CAM workspace on Core with inserts),
@@ -733,6 +750,8 @@ const WHATS_NEW = {
       body: "Under Press mold in the CAM workspace, Extra past each end makes the ribs longer than the ski to carry the cassette. The top ribs can now be 3-section too, so both halves adjust together. And a V-bit can engrave the outermost rib with a ruler, the centers, the tip and tail ends, and the design's name; on a 3-section mold the end pieces get a scale for the length. The alignment holes on a 3-section mold are now laid out so one of them gives your design's exact length. Suggested by Christopher Chabot." },
     { title: "Tip and tail labels on the cut files", go: "cam",
       body: "The 2D and 3D previews in the CAM workspace now label the tail and tip ends, and the setup sheet says which way each one points. Suggested by Christopher Chabot." },
+    { title: "Flat tail", go: "plan",
+      body: "Under Dimensions on a ski, or Symmetry on a board. A third tail shape next to Rounded and Swallowtail: the end is cut straight across, as on race skis and boards. Set the width of the end and the corner radius, or drag a corner on the plan view. The outline, base and CNC files follow it. Suggested by Christopher Chabot." },
     { title: "Snowboards: race plate mounts",
       body: "Under Stance & Inserts, Race plate adds the inserts for an alpine race plate to your binding inserts: Allflex for men's GS, Allflex for slalom and women's GS, or rows you enter from your own plate's drawing (UPM, for example). They show on the plan view and go into the DXF and the CNC insert holes. Makers change these patterns, so check the holes against your plate before you drill. Suggested by Christopher Chabot." },
     { title: "Snowboards: choose how many insert rows",
@@ -1552,7 +1571,7 @@ const _scCache = new WeakMap();
 // Cache key check: the fields the solve reads (so an object edited in place after a solve never returns stale geometry).
 const _scSig = s => [s.length, s.tipWidth, s.waistWidth, s.tailWidth, s.tipLength, s.tailLength, s.waistPosition, s.waistFullLength, s.sidecutShape,
   s.asymSidecut, s.waistInside, s.waistOutside, s.asymContact, s.tipLengthInside, s.tipLengthOutside, s.tailLengthInside, s.tailLengthOutside,
-  s.tipSymmetric, s.tailSymmetric, s.tipTailSym, s.sidecutBlend].join("|");
+  s.tipSymmetric, s.tailSymmetric, s.tipTailSym, s.sidecutBlend, s.flatTail && s.flatTail.width, s.flatTail && s.flatTail.radius].join("|");
 function sidecutSolve(ski) {
   if (ski && typeof ski === "object" && _scCache.has(ski)) {
     const hit = _scCache.get(ski);
@@ -1571,7 +1590,7 @@ function sidecutSolve(ski) {
     const ww2 = (asymW ? (isIn ? (ski.waistInside != null ? ski.waistInside : WW) : (ski.waistOutside != null ? ski.waistOutside : WW)) : WW) / 2;
     const tipCY = L - c.tipL, tailCY = c.tailL;
     const tipNodes = isIn ? ski.tipNodesR : (ski.tipSymmetric ? ski.tipNodesR : ski.tipNodesL);
-    const tailNodes = ttSym ? tipNodes : (isIn ? ski.tailNodesR : (ski.tailSymmetric ? ski.tailNodesR : ski.tailNodesL));
+    const tailNodes = ttSym ? tipNodes : ski.flatTail ? flatTailNodes(ski, c.tailL) : (isIn ? ski.tailNodesR : (ski.tailSymmetric ? ski.tailNodesR : ski.tailNodesL));
     // The tip/tail curves are always the stored nodes: the contact node sits at the entered tip/tail width, so in
     // every mode the contact is where the edge reaches that width.
     const base = { ww2, tipCY, tailCY, hcTip: tipW2, hcTail: tailW2, effTip: tipNodes, effTail: tailNodes,
@@ -2854,6 +2873,7 @@ function measurementRows(ski, extra = {}) {
   rows.push(["Tail width", `${ski.tailWidth}`]);
   rows.push(["Tip length (shovel)", `${ski.tipLength}`]);
   rows.push(["Tail length", `${ski.tailLength}`]);
+  if (tailShapeOf(ski) === "flat") { const f = flatTailSize(ski); rows.push(["Flat tail end / corner radius", `${Math.round(f.w * 2)} / ${Math.round(f.r * 10) / 10}`]); }
   rows.push(["Running / effective edge", `${derived.effectiveEdge.toFixed(0)}`]);
   const rk = rockerPercents(ski);
   rows.push(["Rocker profile (T/C/T %)", `${rk.tip.toFixed(0)} / ${rk.camber.toFixed(0)} / ${rk.tail.toFixed(0)}`]);
@@ -5915,6 +5935,7 @@ function buildSpecSheetSVG(ski, derived, flex, bom, brand, opts) {
     ["Sidecut radius", fmtR(derived.sidecutRadius)],
     ["Effective edge", `${Math.round(derived.effectiveEdge)} mm`],
     ["Tip / tail length", `${ski.tipLength} / ${ski.tailLength} mm`],
+    ...(tailShapeOf(ski) === "flat" ? [["Flat tail", (f => `${Math.round(f.w * 2)} mm, R${Math.round(f.r * 10) / 10} corners`)(flatTailSize(ski))]] : []),
     ["Tip / tail rise", `${ski.tipHeight} / ${ski.tailHeight} mm`],
     ["Camber", `${ski.camberHeight} mm`],
     ["Flex", `${rating.label} (${Math.round(flex.underfootK)} N/mm)`],
@@ -6210,6 +6231,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
     // Bezier nodes and tangent handles — handles ONLY appear in zoom panels (not main view)
     // to keep the main view uncluttered.
     const addShape = (nodes, prefix, isTip, sign, zoomFrame) => {
+      const noHandles = !isTip && !!ski.flatTail;   // a flat tail is set by its two sizes, not by handles
       const wHalf = isTip ? ski.tipWidth/2 : ski.tailWidth/2;
       const yBase = isTip ? tipContactY : tailContactY;
       const ySpan = isTip ? ski.tipLength : -tailContactY;  // tail uses negative span
@@ -6225,6 +6247,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
         });
         // Tangent handles (zoom frame only). Dual-tangent nodes get an OUT handle (unless last node) and an
         // IN handle (unless first); legacy single-tangent nodes get one.
+        if (noHandles) return;
         if (n.txIn !== undefined || n.txOut !== undefined) {
           if (i < nodes.length - 1 && ((n.txOut || 0) !== 0 || (n.tyOut || 0) !== 0)) {
             cps.push({ id: `${prefix}_to${i}`, skiX: sign * (n.x + (n.txOut || 0)) * wHalf, skiY: yBase + (n.y + (n.tyOut || 0)) * ySpan, type: `${prefix}TangentOut`, idx: i, sign, isTip, frames: [zoomFrame], parentNodeIdx: i });
@@ -6703,7 +6726,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
     // contact in the arc sidecut shapes, where the arc carries on into the tip/tail before it turns in).
     ctx.fillStyle = C.heading;
     ctx.font = "bold 9px 'JetBrains Mono', monospace";
-    const widestY = (tip) => { let bx = -Infinity, by = tip ? tipContactY : tailContactY; for (const p of right) { if (tip ? p.y < tipContactY : p.y > tailContactY) continue; if (p.x > bx + 1e-9) { bx = p.x; by = p.y; } } return by; };
+    const widestY = (tip) => { if (!tip && ski.flatTail && !ski.tipTailSym) return tailContactY; let bx = -Infinity, by = tip ? tipContactY : tailContactY; for (const p of right) { if (tip ? p.y < tipContactY : p.y > tailContactY) continue; if (p.x > bx + 1e-9) { bx = p.x; by = p.y; } } return by; };
     [
       { skiY: widestY(false), w: ski.tailWidth },
       { skiY: waistY,       w: ski.waistWidth },
@@ -6739,7 +6762,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
 
     // ── Zoom panels (bottom row) ─────────────────────────────────
     // Along-the-ski position where the outline is widest past the contact (tip) or before it (tail).
-    const widestAt = (tip) => { let bx = -Infinity, by = tip ? tipContactY : tailContactY; for (const p of right) { if (tip ? p.y < tipContactY : p.y > tailContactY) continue; if (p.x > bx + 1e-9) { bx = p.x; by = p.y; } } return by; };
+    const widestAt = (tip) => { if (!tip && ski.flatTail && !ski.tipTailSym) return tailContactY; let bx = -Infinity, by = tip ? tipContactY : tailContactY; for (const p of right) { if (tip ? p.y < tipContactY : p.y > tailContactY) continue; if (p.x > bx + 1e-9) { bx = p.x; by = p.y; } } return by; };
     const drawZoomPanel = (panelX, panelY, panelW, label, toFrame, viewMinY, viewSpanY, zoomFactor) => {
       // Background and border
       ctx.fillStyle = C.bgDeep;
@@ -6867,6 +6890,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
 
     // ── Tangent handle lines (only in zoom panels) ───────────────
     const drawTangents = (toFrame, nodes, isTip, sign, clipRect) => {
+      if (!isTip && ski.flatTail) return;
       const wHalf = isTip ? ski.tipWidth/2 : ski.tailWidth/2;
       const yBase = isTip ? tipContactY : tailContactY;
       const ySpan = isTip ? ski.tipLength : -tailContactY;
@@ -6950,7 +6974,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
     // Swallowtail: dashed "length" line across the prong tips, drawn on top so a topsheet can't hide it, and
     // pegged to the actual prong node (the furthest-extent node) so it tracks as you drag the prong.
     const _swR = ski.tailNodesR || [];
-    if ((ski.swallowtail || _swR.some(n => n.role === "prong" || n.role === "notch")) && _swR.length) {
+    if (!ski.flatTail && (ski.swallowtail || _swR.some(n => n.role === "prong" || n.role === "notch")) && _swR.length) {
       let prong = _swR[0];
       for (const n of _swR) if (n.y > prong.y) prong = n;   // furthest-extent node
       const px = Math.abs(prong.x) * (ski.tailWidth / 2);
@@ -7169,7 +7193,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       // Alt-click a bezier node → convert it smooth ↔ corner (pen-tool style). Interior dual-tangent nodes only.
       if (e.altKey) {
         const cp = cps.find(c => c.id === id);
-        if (cp && cp.type && cp.type.endsWith("Node") && cp.idx > 0) {
+        if (cp && cp.type && cp.type.endsWith("Node") && cp.idx > 0 && (cp.isTip || !ski.flatTail)) {
           const isTip = cp.isTip;
           const sideR = cp.type.startsWith("tipR") || cp.type.startsWith("tailR");
           const param = isTip ? (sideR ? "tipNodesR" : "tipNodesL") : (sideR ? "tailNodesR" : "tailNodesL");
@@ -7242,6 +7266,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       const cp = cps.find(c => c.id === id);
       if (cp && cp.type?.endsWith("Node")) {
         const isTip = cp.isTip;
+        if (!isTip && ski.flatTail) return;   // no points to reset or remove on a flat tail
         const sideR = cp.type.startsWith("tipR") || cp.type.startsWith("tailR");
         const param = isTip ? (sideR ? "tipNodesR" : "tipNodesL") : (sideR ? "tailNodesR" : "tailNodesL");
         const mateKey = isTip ? (sideR ? "tipNodesL" : "tipNodesR") : (sideR ? "tailNodesL" : "tailNodesR");
@@ -7289,7 +7314,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       // split on those; the stored contact node keeps its own position and only takes the new handle length.
       const effFor = (s) => { const e = sidecutSolve(s).sides.in; return normalizeShape(isTip ? e.effTip : e.effTail); };
       const arr0 = (arcShape ? effFor(ski) : null) || normalizeShape((isTip ? ski.tipNodesR : ski.tailNodesR) || (isTip ? makeRoundedTip() : makeRoundedTail()));
-      if (arr0.length < 8) {
+      if (arr0.length < 8 && (isTip || !ski.flatTail)) {
         let best = { d: Infinity, seg: 0, t: 0.5 };
         for (let si = 0; si < arr0.length - 1; si++) {
           for (let k = 1; k < 24; k++) {
@@ -7416,7 +7441,16 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       else if (t === "tipL")  { arrKey="tipNodesL";  nodes=dragStart.ski.tipNodesL;  wHalf=dragStart.ski.tipWidth/2;  ySpan=dragStart.ski.tipLength;  isTip=true;  sign=-1; }
       else if (t === "tailR") { arrKey="tailNodesR"; nodes=dragStart.ski.tailNodesR; wHalf=dragStart.ski.tailWidth/2; ySpan=-dragStart.ski.tailLength; isTip=false; }
       else if (t === "tailL") { arrKey="tailNodesL"; nodes=dragStart.ski.tailNodesL; wHalf=dragStart.ski.tailWidth/2; ySpan=-dragStart.ski.tailLength; isTip=false; sign=-1; }
+      const flat = !isTip && !!dragStart.ski.flatTail;
+      if (flat) nodes = flatTailNodes(dragStart.ski);
       if (!nodes) return;
+      if (flat && (cp.idx === 1 || cp.idx === 2)) {
+        // Either corner point of a flat tail: dragging across sets the width of the end.
+        const f = dragStart.ski.flatTail, w0 = flatTailSize(dragStart.ski).w * 2;
+        const width = clamp(Math.round(w0 + dSkiX * sign * 2), FLAT_TAIL_LIMITS.widthMin, Math.round(dragStart.ski.tailWidth));
+        setSki(s => ({ ...s, flatTail: { ...f, width } }));
+        return;
+      }
 
       const dNx = (dSkiX * sign) / wHalf;
       const dNy = dSkiY / ySpan;
@@ -7545,9 +7579,11 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
         // Without the lower bound, dragging past x=0 would put both sides on the wrong half,
         // producing self-crossing outlines that CAM software rejects. The upper bound of 0.50
         // accommodates wide-notch tails like the swallowtail preset (which starts at x=0.40).
-        newNodes[cp.idx].x = clamp(nodes[cp.idx].x + dNx, 0, 0.50);
         // Keep bezier normalized y at its original value (1.0).
-        updates[arrKey] = newNodes;
+        if (!flat) {   // a flat tail's end only moves along the ski
+          newNodes[cp.idx].x = clamp(nodes[cp.idx].x + dNx, 0, 0.50);
+          updates[arrKey] = newNodes;
+        }
       } else {
         // Interior node (3+ node shapes like future swallowtail extensions). Pure shape edit.
         // Same centerline rule applies — stored x is positive, can't cross centerline.
@@ -8662,6 +8698,23 @@ function SidecutShapeField({ ski, setSki, C }) {
   );
 }
 
+// The two sizes of a flat tail: the width of the straight end and the corner radius.
+function FlatTailFields({ ski, setSki, C }) {
+  const f = flatTailSize(ski), mono = "'JetBrains Mono', monospace";
+  const field = (label, key, value, min, max) => (
+    <label style={{ flex: 1, color: C.label, fontSize: 11, fontFamily: mono }}>{label}
+      <NumberInput value={value} min={min} max={max} step={1} onCommit={v => setSki(s => ({ ...s, flatTail: { ...(s.flatTail || defaultFlatTail(s)), [key]: v } }))}
+        style={{ width: "100%", marginTop: 3, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 5, padding: "7px 10px", color: C.value, fontSize: 13, fontFamily: mono, outline: "none", boxSizing: "border-box" }} />
+    </label>
+  );
+  return (<>
+    <div style={{ display: "flex", gap: 8, marginTop: 7 }}>
+      {field("End width (mm)", "width", Math.round(f.w * 2), FLAT_TAIL_LIMITS.widthMin, Math.round(ski.tailWidth))}
+      {field("Corner radius", "radius", Math.round(f.r * 10) / 10, FLAT_TAIL_LIMITS.radiusMin, FLAT_TAIL_LIMITS.radiusMax)}
+    </div>
+    <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 5, lineHeight: 1.4, fontFamily: mono }}>The end is cut straight across. Its width is measured as if the corners were square; you can also drag a corner in the plan view. The radius stops at what fits the tail length.</div>
+  </>);
+}
 // ══════════════ SIDECUT RADIUS FIELD ══════════════
 // Two-way sidecut radius (m). Displays the live derived radius and, when you type one, solves back
 // for it. The "R adjusts" selector chooses the FREE VARIABLE that flexes to hit the radius:
@@ -10807,6 +10860,7 @@ export default function App({ handoff, bridge }) {
       "Mill the core to the variable-thickness profile (tip/waist/tail numbers above).",
       isB ? "Drill the insert pattern per the stance layout." : "",
       ski.swallowtail ? "Cut the swallowtail notch to the marked depth (length is to the prong tips)." : "",
+      tailShapeOf(ski) === "flat" ? (f => `Cut the tail end straight across, ${Math.round(f.w * 2)} mm wide, with ${Math.round(f.r * 10) / 10} mm corners.`)(flatTailSize(ski)) : "",
       "Prep the mold to the side profile (camber + tip/tail rise); offset for the material stack thickness.",
       "Lay up base \u2192 top in the order listed; wet out each fabric, place metal/inserts against the core.",
       "Press to the mold and hold pressure through the full resin cure.",
@@ -12297,24 +12351,17 @@ export default function App({ handoff, bridge }) {
                 {!ski.asymContact && inputField(t("dim.tailLen", "Tail Len"), "tailLength", board ? 10 : 60, 400)}
                 <RunningEdgeField ski={ski} setSki={setSki} C={C} />
                 {(ski.mode || "ski") !== "snowboard" && (() => {
-                  const on = !!ski.swallowtail;
-                  const setSwallow = (val) => setSki(s => {
-                    if (!val) return { ...s, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() };
-                    const patch = { ...s, swallowtail: true, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: makeSwallowtail(), tailNodesL: makeSwallowtail() };
-                    // A swallowtail is centerline-symmetric — clear any advanced L/R asymmetry so you don't have to hunt for a toggle.
-                    if (s.asymSidecut) { patch.asymSidecut = false; patch.waistWidth = Math.round(((s.waistOutside ?? s.waistWidth) + (s.waistInside ?? s.waistWidth)) / 2); }
-                    if (s.asymContact) { patch.asymContact = false; patch.tipLength = Math.round(((s.tipLengthOutside ?? s.tipLength) + (s.tipLengthInside ?? s.tipLength)) / 2); patch.tailLength = Math.round(((s.tailLengthOutside ?? s.tailLength) + (s.tailLengthInside ?? s.tailLength)) / 2); }
-                    return patch;
-                  });
+                  const shape = tailShapeOf(ski), on = shape === "swallow";
                   return (
                     <div style={{ marginBottom: 8, marginTop: 2 }}>
                       <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Tail shape</div>
                       <div style={{ display: "flex", gap: 5 }}>
-                        {[["Rounded", false], ["Swallowtail", true]].map(([lbl, val]) => {
-                          const active = on === val;
-                          return <button key={lbl} onClick={() => setSwallow(val)} style={{ flex: 1, padding: "5px 4px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim, border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>{lbl}</button>;
+                        {[["Rounded", "round"], ["Flat", "flat"], ["Swallowtail", "swallow"]].map(([lbl, val]) => {
+                          const active = shape === val;
+                          return <button key={lbl} onClick={() => setSki(s => withTailShape(s, val))} style={{ flex: 1, padding: "5px 4px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim, border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>{lbl}</button>;
                         })}
                       </div>
+                      {shape === "flat" && <FlatTailFields ski={ski} setSki={setSki} C={C} />}
                       {on && <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 5, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>Drag the prong tips in the plan view for tail width and the centerline notch for swallow depth. The overall length stays fixed — set it in Tail Len above.</div>}
                     </div>
                   );
@@ -12435,7 +12482,7 @@ export default function App({ handoff, bridge }) {
                 const active = !!ski.tipTailSym === symVal;
                 return (
                   <button key={lbl} onClick={() => setSki(s => symVal
-                    ? { ...s, tipTailSym: true, tipSymmetric: true, tailSymmetric: true, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() }
+                    ? { ...s, tipTailSym: true, tipSymmetric: true, tailSymmetric: true, swallowtail: false, flatTail: null, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() }
                     : { ...s, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: JSON.parse(JSON.stringify(s.tipNodesR)), tailNodesL: JSON.parse(JSON.stringify(s.tipNodesL)) })}
                     style={{ flex: 1, padding: "5px 4px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim, border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>
                     {lbl}
@@ -12447,23 +12494,17 @@ export default function App({ handoff, bridge }) {
               {ski.tipTailSym ? "Symmetric (true twin): shape the nose and the tail follows. Both ends the same, both sides mirrored." : "Asymmetric (directional): the tail is editable on its own — drag its nodes in the plan view. Each end still mirrors left to right."}
             </div>
             {!ski.tipTailSym && (() => {
-              const on = !!ski.swallowtail;
-              const setSwallow = (val) => setSki(s => {
-                if (!val) return { ...s, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() };
-                const patch = { ...s, swallowtail: true, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: makeSwallowtail(), tailNodesL: makeSwallowtail() };
-                if (s.asymSidecut) { patch.asymSidecut = false; patch.waistWidth = Math.round(((s.waistOutside ?? s.waistWidth) + (s.waistInside ?? s.waistWidth)) / 2); }
-                if (s.asymContact) { patch.asymContact = false; patch.tipLength = Math.round(((s.tipLengthOutside ?? s.tipLength) + (s.tipLengthInside ?? s.tipLength)) / 2); patch.tailLength = Math.round(((s.tailLengthOutside ?? s.tailLength) + (s.tailLengthInside ?? s.tailLength)) / 2); }
-                return patch;
-              });
+              const shape = tailShapeOf(ski), on = shape === "swallow";
               return (
                 <div style={{ marginTop: 10, paddingTop: 9, borderTop: `1px solid ${C.panelBorder}` }}>
                   <div style={{ color: C.label, fontSize: 11, marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 0.5 }}>Tail shape</div>
                   <div style={{ display: "flex", gap: 5 }}>
-                    {[["Rounded", false], ["Swallowtail", true]].map(([lbl, val]) => {
-                      const active = on === val;
-                      return <button key={lbl} onClick={() => setSwallow(val)} style={{ flex: 1, padding: "5px 4px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim, border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>{lbl}</button>;
+                    {[["Rounded", "round"], ["Flat", "flat"], ["Swallowtail", "swallow"]].map(([lbl, val]) => {
+                      const active = shape === val;
+                      return <button key={lbl} onClick={() => setSki(s => withTailShape(s, val))} style={{ flex: 1, padding: "5px 4px", fontSize: 11, fontFamily: "'JetBrains Mono', monospace", background: active ? C.heading : "transparent", color: active ? C.bgDeep : C.labelDim, border: `1px solid ${active ? C.heading : C.inputBorder}`, borderRadius: 3, cursor: "pointer" }}>{lbl}</button>;
                     })}
                   </div>
+                  {shape === "flat" && <FlatTailFields ski={ski} setSki={setSki} C={C} />}
                   {on && <div style={{ color: C.labelDim, fontSize: 10.5, marginTop: 5, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>Drag the prong tips for tail width and the centerline notch for swallow depth. Double-click the tail curve to add points, then drag their handles to shape. Length stays fixed (Tail Len). Both sides mirror.</div>}
                 </div>
               );
@@ -12624,7 +12665,7 @@ export default function App({ handoff, bridge }) {
         {ski.mode !== "snowboard" && (
           <AccordionSection isOpen={sectionsOpen.symmetry} onToggle={() => toggleSection("symmetry")} title={t("sec.symmetry", "Symmetry")}>
             {toggleBtn("Tip Symmetric", "tipSymmetric")}
-            {toggleBtn("Tail Symmetric", "tailSymmetric")}
+            {tailShapeOf(ski) !== "flat" && toggleBtn("Tail Symmetric", "tailSymmetric")}
           </AccordionSection>
         )}
 
