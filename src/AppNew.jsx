@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect, useCallback, useMemo, useContext, createContext } from "react";
 import { createPortal } from "react-dom";
 import { moldRibPolys } from "./moldRibs.js";
+import { bendOf, pressedSki } from "./bend.js";
+import Ski3D from "./Ski3D.jsx";
+import { cassettePlan, CASSETTE_DEFAULTS } from "./cassette.js";
+import { makeZip, saveBlob } from "./zip.js";
 import PressCavity from "./PressCavity.jsx";
 
 // ══════════════ BLACK CHAPEL THEME ══════════════
@@ -801,6 +805,16 @@ const WHATS_NEW = {
   id: "2026-12-30",
   title: "What's new",
   items: [
+    { title: "A new 3D view",
+      body: "3D at the top now shows your design's real outline and layup thickness in a photo studio, turning slowly. Jump to the top, base or side, stand it up or lay it down, and zoom in close. Save images gives you four large pictures, and Save video records one full turn." },
+    { title: "Download the whole build in one zip",
+      body: "Under Export, Everything for this build puts the cut files, mold line, print templates, build packet and your design file in one zip. In the CAM workspace, core jobs have a button for every G-code file, numbered in the order you run them." },
+    { title: "Shorten the mold for the bend",
+      body: "Under Profile, Rocker shows how long your design is once it's pressed. Turn on Shorten the mold for the bend and the molds come out at that length, so the ends of your flat parts land where the mold has them. It starts off, so your files don't change until you turn it on." },
+    { title: "Cassette plate",
+      body: "Under Export, Cassette plate draws a plate that carries the layup into the press, with holes for pins that hold the steel edge in place. Prompted by Christopher Chabot's question about supporting a cassette." },
+    { title: "Use the designer without internet",
+      body: "Under Help, Download the offline app saves the whole designer as one file. Open it in a browser in the shop, with no connection. The STEP export still needs internet." },
     { title: "Snowboards: race plate mounts",
       body: "Under Stance, Race plate adds the inserts for an alpine race plate to your binding inserts: Allflex for men's GS, Allflex for slalom and women's GS, or rows you enter from your own plate's drawing (UPM, for example). They show on the plan view and go into the DXF and the CNC insert holes. Makers change these patterns, so check the holes against your plate before you drill. Suggested by Christopher Chabot." },
     { title: "Snowboards: choose how many insert rows",
@@ -973,7 +987,7 @@ const MOVED = [
 const DEFAULT_TS_LAYERS = () => [{ id: "bg", type: "bg", kind: "solid", color: "#141414", c2: "#3a3a3a", angle: 0, gx: 0.5, gy: 0.5 }];
 const _tsLayersHaveContent = (ls) => Array.isArray(ls) && ls.length > 0 && (ls.length > 1 || ls[0].type !== "bg" || ls[0].kind === "gradient" || ls[0].color !== "#141414");
 
-function saveDesignToFile(ski, study, topsheet, tsLayers, baseArt) {
+function designFile(ski, study, topsheet, tsLayers, baseArt) {
   const envelope = {
     format: BCSKI_FORMAT,
     formatVersion: BCSKI_FORMAT_VERSION,
@@ -992,7 +1006,10 @@ function saveDesignToFile(ski, study, topsheet, tsLayers, baseArt) {
   // Snowboards save as .bcboard, skis as .bcski. Both are the same JSON format (mode is stored inside);
   // the extension is just a friendlier label, and Load accepts either and routes by the mode field.
   const ext = (ski.mode === "snowboard") ? "bcboard" : "bcski";
-  const filename = `bcs-${safeName}-${ski.length}mm.${ext}`;
+  return { json, filename: `bcs-${safeName}-${ski.length}mm.${ext}` };
+}
+function saveDesignToFile(...design) {
+  const { json, filename } = designFile(...design);
   const blob = new Blob([json], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -2096,6 +2113,7 @@ function rockerPercents(ski){
 // UNLINKED, the takeoff is the independent tipRockerLen/tailRockerLen — the base lifts inboard of the
 // contact, so the side-profile rocker/camber boundary and the top-down contact/radius are decoupled.
 function rockerTakeoffLens(ski){
+  if (ski._bend) { const b = ski._bend, t = rockerTakeoffLens(b.ski); return { tail: b.toX(t.tail), tip: b.pressed - b.toX(b.ski.length - t.tip) }; }   // in the press (see bend.js)
   if (ski.rockerLinked === false) {
     return {
       tip: ski.tipRockerLen != null ? ski.tipRockerLen : ski.tipLength,
@@ -2157,12 +2175,15 @@ function rockerHeight(s, totalHeight) {
 // ski, + toward the tail) it stays put. Kept a little inside the rocker start points so both sides of the
 // camber keep some length.
 function camberApexX(ski) {
+  if (ski._bend) return ski._bend.toX(camberApexX(ski._bend.ski));
   const t = rockerTakeoffLens(ski), a = t.tail, b = ski.length - t.tip, mid = (a + b) / 2;
   if (ski.camberApexSet == null || !isFinite(ski.camberApexSet)) return mid;
   const m = Math.max(5, (b - a) * 0.05);
   return Math.max(a + m, Math.min(b - m, ski.length / 2 - ski.camberApexSet));
 }
+const inPress = ski => pressedSki(ski, sideProfileHeightAt);   // for the mold and the rocker line, which are as long as the pressed ski
 function sideProfileHeightAt(ski, xmm) {
+  if (ski._bend) return sideProfileHeightAt(ski._bend.ski, ski._bend.toS(xmm));
   const t = rockerTakeoffLens(ski);
   const tailTakeoff = t.tail;                 // mm from tail end
   const tipTakeoff = ski.length - t.tip;      // absolute x where tip rocker begins
@@ -2244,7 +2265,11 @@ const SNOWBOARD_PRESETS=[
     rT,null,rTa,null,true,true,{tipHeight:48,tailHeight:34,camberHeight:4,waistPosition:0.48}),
 ];
 // ══════════════ EXPORTS ══════════════
+// While a zip is being made, files go into it instead of being downloaded one by one.
+let _collect = null;
+const collectFiles = run => { const files = []; _collect = files; try { run(); } finally { _collect = null; } return files; };
 function downloadFile(content,filename,mime){
+  if (_collect) { _collect.push({ name: filename, data: content }); return; }
   const blob=new Blob([content],{type:mime});const url=URL.createObjectURL(blob);
   const a=document.createElement("a");a.href=url;a.download=filename;
   document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);
@@ -2341,8 +2366,9 @@ function printTiledPlan(ski, paper, opts) {
   // Rocker/camber base curve = the mold surface (what you trace onto the mold blank). Its own strip below
   // the plan and thickness profile, length-aligned, so the same sheets carry the mold shape too.
   let rockPts = [], maxRock = 0;
+  const rockX = ski.bendAllowance ? bendOf(ski, sideProfileHeightAt).toX : (x => x);   // the mold is a little shorter than the flat parts
   if (opts.rocker !== false) {
-    try { for (let i = 0; i <= 240; i++) { const len = i / 240 * ski.length; const h = sideProfileHeightAt(ski, len); if (h > maxRock) maxRock = h; rockPts.push({ len, h }); } } catch (e) { rockPts = []; }
+    try { for (let i = 0; i <= 240; i++) { const len = i / 240 * ski.length; const h = sideProfileHeightAt(ski, len); if (h > maxRock) maxRock = h; rockPts.push({ len: rockX(len), h }); } } catch (e) { rockPts = []; }
   }
   const rockBand = rockPts.length ? maxRock : 0;
   const planBand = 2 * maxHalf, profBand = profPts.length ? maxThick : 0;
@@ -2382,7 +2408,7 @@ function printTiledPlan(ski, paper, opts) {
   let rockD = "", rockExtra = "";
   if (rockPts.length) {
     const top = rockPts.map(p => `${(p.len + margin).toFixed(2)},${(rockBase - p.h).toFixed(2)}`);
-    rockD = `M${margin.toFixed(2)},${rockBase.toFixed(2)} L${top.join(" L")} L${(ski.length + margin).toFixed(2)},${rockBase.toFixed(2)} Z`;
+    rockD = `M${margin.toFixed(2)},${rockBase.toFixed(2)} L${top.join(" L")} L${(rockX(ski.length) + margin).toFixed(2)},${rockBase.toFixed(2)} Z`;
     rockExtra = `<line x1="${margin.toFixed(2)}" y1="${rockBase.toFixed(2)}" x2="${(ski.length + margin).toFixed(2)}" y2="${rockBase.toFixed(2)}" stroke="#999" stroke-width="0.3"/>`
       + `<text x="${(margin + 2).toFixed(2)}" y="${(rockBase - rockBand - 1).toFixed(2)}" font-size="3" fill="#0a8a5f" font-family="monospace">ROCKER / CAMBER \u00B7 mold surface (base curve) \u00B7 tip ${ski.tipHeight}mm \u00B7 tail ${ski.tailHeight}mm \u00B7 camber ${ski.camberHeight}mm</text>`;
   }
@@ -2395,7 +2421,7 @@ function printTiledPlan(ski, paper, opts) {
     const tailC = ski.tailLength, tipC = ski.length - ski.tipLength;
     const wpf = ski.waistPosition !== undefined ? ski.waistPosition : 0.48;
     const waistLen = tailC + (tipC - tailC) * wpf;
-    const botY = rockPts.length ? rockBase : (profPts.length ? profBase : (planCy + maxHalf));
+    const botY = rockPts.length && !ski.bendAllowance ? rockBase : (profPts.length ? profBase : (planCy + maxHalf));
     for (const [lab, len] of [["TAIL CONTACT", tailC], ["TIP CONTACT", tipC]]) {
       const x = len + margin;
       marks += `<line x1="${x.toFixed(2)}" y1="${margin.toFixed(2)}" x2="${x.toFixed(2)}" y2="${botY.toFixed(2)}" stroke="#e8552a" stroke-width="0.3" stroke-dasharray="3,2"/>`;
@@ -2417,7 +2443,7 @@ function printTiledPlan(ski, paper, opts) {
     if (rockPts.length) {
       for (let len = 0; len <= ski.length + 0.1; len += 100) {
         let h = 0; try { h = sideProfileHeightAt(ski, len); } catch (e) {}
-        const x = len + margin;
+        const x = rockX(len) + margin;
         marks += `<line x1="${x.toFixed(2)}" y1="${rockBase.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(rockBase - h).toFixed(2)}" stroke="#bbb" stroke-width="0.2"/>`;
         marks += `<text x="${x.toFixed(2)}" y="${(rockBase + 3.4).toFixed(2)}" font-size="2.7" fill="#0a8a5f" font-family="monospace" text-anchor="middle">${h.toFixed(1)}</text>`;
       }
@@ -2426,7 +2452,7 @@ function printTiledPlan(ski, paper, opts) {
     // shares this frame), plus short ticks crossing each edge and extending outside the outline so the layers
     // — including the topsheet past its bleed — can be lined up edge-to-edge in the stack.
     if (opts.align !== false && ski.alignMarks) {
-      const dia = ski.alignDowelDia || 12.7, botY = rockPts.length ? rockBase : (profPts.length ? profBase : (planCy + maxHalf));
+      const dia = ski.alignDowelDia || 12.7, botY = rockPts.length && !ski.bendAllowance ? rockBase : (profPts.length ? profBase : (planCy + maxHalf));
       try {
         alignHoles(ski).forEach(h => {
           const c = toP({ x: 0, y: h.y });
@@ -2855,6 +2881,7 @@ function getFullOutlinePoints(ski){
 // tail contact, waist (configurable), tip contact, plus the centerline. Each entry returns
 // the skiY position and an optional label.
 function getRegistrationMarks(ski) {
+  if (ski._bend) return getRegistrationMarks(ski._bend.ski).map(m => ({ ...m, skiY: ski._bend.toX(m.skiY) }));
   const tailC = ski.tailLength;
   const tipC = ski.length - ski.tipLength;
   const waistY = resolveWaistY(ski);
@@ -3633,6 +3660,7 @@ ${body}
 // Simple line representing the side-view rocker shape — feeds directly into the ski press mold.
 // Includes registration marks (vertical lines at tail contact, waist, tip contact) and a baseline.
 function exportRockerDXF(ski){
+  ski = inPress(ski);
   const N = 400;
   const pts = [];
   for (let i = 0; i <= N; i++) {
@@ -3674,6 +3702,7 @@ function exportRockerDXF(ski){
 // is the ski's base profile (camber + rocker) raised on a solid rib of ski.ribHeight, extended past both ends
 // by ski.ribOverhang along the end slope, and lowered by ski.ribSkin for any mold skin laid over the ribs.
 function exportMoldRibDXF(ski) {
+  ski = inPress(ski);
   const L = ski.length, H = ski.ribHeight != null ? ski.ribHeight : 100, over = ski.ribOverhang != null ? ski.ribOverhang : 50, skin = ski.ribSkin || 0;
   const hAt = x => { if (x >= 0 && x <= L) return sideProfileHeightAt(ski, x); const e = x < 0 ? 0 : L, d = x < 0 ? 5 : -5, s = (sideProfileHeightAt(ski, e) - sideProfileHeightAt(ski, e + d)) / Math.abs(d); return sideProfileHeightAt(ski, e) + s * Math.abs(x - e); };
   const N = 400, top = [];
@@ -3690,7 +3719,21 @@ function exportMoldRibDXF(ski) {
   downloadFile(dxf, `bcs-mold-rib-${L}mm.dxf`, "application/dxf");
 }
 
+// The cassette plate (cassette.js): the plate to cut, its pin holes, and the ski's outline to check against.
+function exportCassetteDXF(ski) {
+  const c = cassettePlan(ski, computeOutline, ski.cassette), O = skiOrientation(ski), Q = p => orientPt(p.y - c.plate.y0, p.x, O);
+  let dxf = dxfStart([]);
+  dxf += dxfLwpolyline('PLATE', c.border.map(Q), true);
+  c.holes.forEach(h => { const p = Q(h); dxf += dxfCircle('PIN_HOLES', p.x, p.y, c.o.hole / 2); });
+  c.outlines.forEach(l => { dxf += dxfLwpolyline('OUTLINE_REFERENCE', l.map(Q), true); });
+  c.centers.forEach(x => { const a = Q({ x, y: c.plate.y0 }), b = Q({ x, y: c.plate.y1 }); dxf += dxfLine('CENTERLINE', a.x, a.y, b.x, b.y); });
+  [["TAIL", c.plate.y0 + 12], ["TIP", c.plate.y1 - 30]].forEach(([t, y]) => { const p = Q({ x: c.plate.W / 2 - 30, y }); dxf += dxfText('TEXT', p.x, p.y, 8, t); });
+  dxf += dxfEnd();
+  downloadFile(dxf, `bcs-cassette-plate-${ski.length}mm.dxf`, "application/dxf");
+}
+
 function exportRockerSVG(ski){
+  ski = inPress(ski);
   const N = 400;
   const pts = [];
   for (let i = 0; i <= N; i++) {
@@ -4416,61 +4459,6 @@ function buildTopsheetTemplateSVG(ski, topsheet, imgDims, bleedMM = 8, pair = fa
 //   ROW 2 (bottom, ~62% of height): Two side-by-side zoom panels — tail (left) | tip (right).
 //                                   Lots of headroom so handle dragging doesn't hit the edge.
 //                                   This is where bezier handles are edited.
-// Builds plain vertex data for a 3D ski mesh (top surface = topsheet-mapped, bottom = base, walls =
-// edge). Kept dependency-free and pure so it can be unit-tested; the 3D modal uploads these arrays
-// into THREE BufferGeometries. Units are scaled by S (mm -> ~cm) for numerical comfort.
-function buildSki3DGeometry(ski, pair) {
-  const L = ski.length, TL = ski.tipLength, TAIL = ski.tailLength, N = 160, S = 0.01;
-  const halfW = (pos) => {
-    const xmm = pos * L;
-    let base = getWidthAtPos(ski, pos) / 2;
-    if (xmm >= L - TL) { const u = TL > 0 ? (xmm - (L - TL)) / TL : 0; base = (ski.tipWidth / 2) * Math.sqrt(Math.max(0, 1 - u * u)); }
-    else if (xmm <= TAIL) { const u = TAIL > 0 ? (TAIL - xmm) / TAIL : 0; base = (ski.tailWidth / 2) * Math.sqrt(Math.max(0, 1 - u * u)); }
-    return Math.max(0, base);
-  };
-  const thick = (pos) => (getCoreThickAt(ski.coreProfile, pos) + 2);
-  const cc = coreCrossOn(ski);
-  const st = [];
-  for (let i = 0; i <= N; i++) {
-    const pos = i / N, xmm = pos * L, y = (xmm - L / 2) * S;
-    const hw = halfW(pos) * S, bz = sideProfileHeightAt(ski, xmm) * S, tz = bz + thick(pos) * S;
-    // Shaped across the width: flat center band, straight slope down to the thinner edge.
-    const cx = cc ? coreCrossAt(ski, pos, cc) : null;
-    const bhw = cx && cx.hw > 0 ? Math.min(hw, hw * cx.bandHW / cx.hw) : hw, tzE = cx ? tz - cx.drop * S : tz;
-    st.push({ pos, y, hw, bz, tz, bhw, tzE });
-  }
-  const maxHW = Math.max(0.001, ...st.map(s => s.hw));
-  const gap = maxHW * 0.4;
-  const cOff = pair ? (maxHW + gap / 2) : 0;
-  // The topsheet UV spans the WHOLE pair across its combined width, so one image flows continuously
-  // over both skis (not doubled/mirrored). u = along length, v = lateral position across the pair.
-  const combMin = -(cOff + maxHW), combSpan = 2 * (cOff + maxHW) || 1;
-  const topPos = [], topUV = [], topIdx = [], botPos = [], botUV = [], botIdx = [], wallPos = [], wallIdx = [];
-  // sign: +1 normal, -1 mirrored (flips lateral so an asymmetric tip mirrors). off: lateral world offset.
-  const emit = (sign, off) => {
-    const xL = (s) => off + sign * (-s.hw), xR = (s) => off + sign * (s.hw);
-    let b = topPos.length / 3;
-    // Four points across the top at each station: edge, band edge, band edge, edge (flat when not shaped).
-    for (let i = 0; i <= N; i++) { const s = st[i]; const xs = [xL(s), off + sign * (-s.bhw), off + sign * s.bhw, xR(s)], zs = [s.tzE, s.tz, s.tz, s.tzE]; for (let j = 0; j < 4; j++) { topPos.push(xs[j], zs[j], s.y); topUV.push(s.pos, (xs[j] - combMin) / combSpan); } }
-    for (let i = 0; i < N; i++) for (let j = 0; j < 3; j++) { const a = b + i * 4 + j, c = a + 4; topIdx.push(a, a + 1, c + 1, a, c + 1, c); }
-    b = botPos.length / 3;
-    // Base texture: seen from underneath, so it runs the other way across (the -X side is at the top of the image).
-    for (let i = 0; i <= N; i++) { const s = st[i]; botPos.push(xL(s), s.bz, s.y, xR(s), s.bz, s.y); botUV.push(s.pos, 1 - (xL(s) - combMin) / combSpan, s.pos, 1 - (xR(s) - combMin) / combSpan); }
-    for (let i = 0; i < N; i++) { const a = b + i * 2; botIdx.push(a, a + 3, a + 1, a, a + 2, a + 3); }
-    b = wallPos.length / 3;
-    for (let i = 0; i <= N; i++) { const s = st[i]; wallPos.push(xL(s), s.tzE, s.y, xL(s), s.bz, s.y); }
-    for (let i = 0; i < N; i++) { const a = b + i * 2; wallIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-    b = wallPos.length / 3;
-    for (let i = 0; i <= N; i++) { const s = st[i]; wallPos.push(xR(s), s.tzE, s.y, xR(s), s.bz, s.y); }
-    for (let i = 0; i < N; i++) { const a = b + i * 2; wallIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  };
-  // Pair: the first ski on +X, its mirrored partner on -X, the same arrangement as the plan view.
-  if (pair) { emit(1, cOff); emit(-1, -cOff); } else { emit(1, 0); }
-  const skiHWmm = maxHW / S;
-  const len = L * S;
-  return { topPos, topUV, topIdx, botPos, botUV, botIdx, wallPos, wallIdx, len, maxHW: cOff + maxHW, skiHWmm };
-}
-
 // Builds a branded one-page "build card" spec sheet (fixed 1400x900 SVG) summarizing the design:
 // silhouette + all key numbers + layup + flex + estimated core mass, in the Black Chapel palette.
 // Ordered physical layer stack (top surface -> base) derived from the layup. Drives the cross-section
@@ -4791,6 +4779,7 @@ function pourEstimate(ski, cam) {
 // 0.345 L -> "345 mL (11.7 fl oz)"
 const pourAmount = l => (l < 1 ? Math.round(l * 1000) + " mL" : l.toFixed(2) + " L") + " (" + (l * 33.814).toFixed(1) + " US fl oz)";
 function buildCoreCAM(ski, opt) {
+  if (opt && opt.heightMode === "base") ski = inPress(ski);   // the carved mold
   const o = Object.assign({ units: "mm", toolDia: 12.7, feed: 2500, plunge: 800, spindle: 18000,
     stepdown: 3, stepover: 6, safeZ: 6, stockThick: 13, zZero: "bed", doProfile: true, doPerimeter: true,
     perimeterSide: "outside", cutThrough: 0.5, tabN: 4, tabLen: 8, tabHeight: 2, origin: "corner",
@@ -8619,7 +8608,7 @@ const FIND_INDEX = [
   { k: "sidecut", stage: "shape", title: "Sidecut", terms: "radius sidecut waist position single two radii blended reverse transition" },
   { k: "symmetry", stage: "shape", title: "Tip and tail", terms: "symmetric mirror tip tail nodes bezier asymmetric swallowtail twin directional" },
   { k: "asym", stage: "shape", title: "Left and right edges", terms: "asymmetric inside outside different radii effective edges" },
-  { k: "sideProfile", stage: "profile", title: "Rocker", terms: "rocker tip rise tail rise profile height early rise takeoff" },
+  { k: "sideProfile", stage: "profile", title: "Rocker", terms: "rocker tip rise tail rise profile height early rise takeoff bend allowance pressed length mold shorter" },
   { k: "camber", stage: "profile", title: "Camber", terms: "camber reverse zones triple high point setback" },
   { k: "edges", stage: "core", title: "Steel edges", terms: "edge inset wrap partial serrated wavy bumps extension" },
   { k: "coreThick", stage: "core", title: "Core thickness", terms: "core thickness taper points flat binding thinner edges cross section" },
@@ -8635,6 +8624,8 @@ const FIND_INDEX = [
   { k: "designStudy", stage: "flex", title: "Compare designs", terms: "design study variants compare report" },
   { k: "topsheet", stage: "art", title: "Topsheet", terms: "topsheet art image graphic overlay png preview scale rotate template print" },
   { k: "baseArt", stage: "art", title: "Base", terms: "base graphic sublimated printed base art image underside" },
+  { k: "buildZip", stage: "export", title: "Everything for this build", terms: "zip download all files package bundle" },
+  { k: "cassette", stage: "export", title: "Cassette plate", terms: "cassette plate pins aluminum press locating caul sheet" },
   { k: "printExport", stage: "export", title: "Print at full size", terms: "print templates tiled a4 letter jig paper" },
   { k: "cncExport", stage: "export", title: "Cut files", terms: "cnc export dxf svg stl step core base cut orientation vertical horizontal alignment dowel mold rib" },
   { k: "cam", stage: "export", title: "CNC toolpaths (CAM)", terms: "cam gcode g-code toolpath nc centroid avid mill router core profile perimeter feed spindle machine slats mold drag knife base sheet rabbet alignment" },
@@ -9036,262 +9027,25 @@ function decodeDesign(str) {
 }
 
 // ══════════════ 3D PREVIEW ══════════════
-// Loads Three.js from a CDN at runtime (once) so the single-file deploy flow needs no new npm deps.
-let _threePromise = null;
-function loadThree() {
-  if (typeof window !== "undefined" && window.THREE) return Promise.resolve(window.THREE);
-  if (_threePromise) return _threePromise;
-  _threePromise = new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.id = "three-cdn";
-    s.src = "https://unpkg.com/three@0.149.0/build/three.min.js";
-    s.onload = () => resolve(window.THREE);
-    s.onerror = () => reject(new Error("Could not load 3D library"));
-    document.head.appendChild(s);
-  });
-  return _threePromise;
-}
+// three.js is its own file in the build, downloaded the first time a 3D view opens.
+const loadThree = () => import("three");
 
-// A soft vertical-gradient background texture (studio backdrop) for the 3D view.
-function makeGradientTex(THREE, top, bottom) {
-  const c = document.createElement("canvas"); c.width = 16; c.height = 256;
-  const ctx = c.getContext("2d"); const grd = ctx.createLinearGradient(0, 0, 0, 256);
-  grd.addColorStop(0, top); grd.addColorStop(1, bottom); ctx.fillStyle = grd; ctx.fillRect(0, 0, 16, 256);
-  const t = new THREE.CanvasTexture(c);
-  if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace; else if (THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding;
-  return t;
-}
-// A small procedural studio (bright softbox planes on a dim room) baked to an environment map with PMREM,
-// so the topsheet and steel edges pick up real reflections instead of flat shading. No examples/jsm needed.
-function makeStudioEnv(THREE, renderer) {
-  try {
-    const pm = new THREE.PMREMGenerator(renderer);
-    const es = new THREE.Scene(); es.background = new THREE.Color(0x1c1a17);
-    const soft = (x, y, z, w, h, col, intn) => {
-      const c = new THREE.Color(col).multiplyScalar(intn);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
-      m.position.set(x, y, z); m.lookAt(0, 0, 0); es.add(m);
-    };
-    soft(0, 10, 4, 16, 10, 0xffffff, 5);      // key softbox overhead
-    soft(-9, 3, -5, 10, 12, 0xbcd2ff, 2.0);   // cool fill, camera left
-    soft(8, 2, 3, 8, 8, 0xffe6c4, 1.6);       // warm fill, camera right
-    soft(0, -6, -2, 20, 12, 0x14110e, 1);     // dark floor
-    const env = pm.fromScene(es, 0.04).texture;
-    pm.dispose();
-    es.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
-    return env;
-  } catch (e) { return null; }
-}
-
-function Ski3DModal({ ski, topsheet, baseArt, pairView, onClose }) {
-  const mountRef = useRef(null);
-  const [status, setStatus] = useState("loading"); // loading | ok | error
-
-  useEffect(() => {
-    let renderer, scene, camera, raf, ro;
-    let disposed = false;
-    const cleanupFns = [];
-    loadThree().then((THREE) => {
-      if (disposed || !mountRef.current) return;
-      const mount = mountRef.current;
-      const W = mount.clientWidth, H = mount.clientHeight;
-      scene = new THREE.Scene();
-      scene.background = _THEME === "light" ? makeGradientTex(THREE, "#ffffff", "#e3e7ec") : makeGradientTex(THREE, "#2a3037", "#14171b");
-      camera = new THREE.PerspectiveCamera(42, W / H, 0.05, 1000);
-      renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(W, H);
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.0;
-      if (THREE.SRGBColorSpace && "outputColorSpace" in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
-      else if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      mount.appendChild(renderer.domElement);
-
-      // Image-based lighting from a procedural studio — real reflections on topsheet and edges.
-      const envMap = makeStudioEnv(THREE, renderer);
-      if (envMap) scene.environment = envMap;
-      cleanupFns.push(() => { if (envMap) envMap.dispose(); });
-
-      // Geometry first so lights/ground can size to it.
-      const g = buildSki3DGeometry(ski, pairView);
-      const grp = new THREE.Group();
-      const mkGeom = (pos, idx, uv) => {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-        if (uv) geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-        geo.setIndex(idx);
-        geo.computeVertexNormals();
-        return geo;
-      };
-      const topGeo = mkGeom(g.topPos, g.topIdx, g.topUV);
-      const botGeo = mkGeom(g.botPos, g.botIdx, g.botUV);
-      const wallGeo = mkGeom(g.wallPos, g.wallIdx);
-
-      // Lights: soft hemisphere fill, a warm key that casts a soft contact shadow, and a cool rim.
-      scene.add(new THREE.HemisphereLight(0xf3ede2, 0x26211c, 0.5));
-      const key = new THREE.DirectionalLight(0xfff2e2, 1.3);
-      key.position.set(-0.55, 1.5, 0.85).multiplyScalar(g.len);
-      key.castShadow = true;
-      key.shadow.mapSize.set(2048, 2048);
-      { const s = g.len * 0.85, sc = key.shadow.camera; sc.left = -s; sc.right = s; sc.top = s; sc.bottom = -s; sc.near = g.len * 0.05; sc.far = g.len * 6; key.shadow.bias = -0.0005; if ("radius" in key.shadow) key.shadow.radius = 6; }
-      scene.add(key);
-      const rim = new THREE.DirectionalLight(0x9ec4ff, 0.4);
-      rim.position.set(0.6, 0.5, -1.1).multiplyScalar(g.len); scene.add(rim);
-
-      const eiTop = 0.55, eiEdge = 1.15, eiBase = 0.5;
-      let topMat;
-      if (topsheet && topsheet.src) {
-        const tex = new THREE.Texture();
-        const im = new Image();
-        // Paint the art onto a canvas laid out like the plan view (tail on the left, the ski's length across,
-        // its width down), with the same fit, scale, shift and rotation, so the 3D view matches the plan view.
-        // The texture runs along the ski's length (u) and across the width, or across the pair (v).
-        im.onload = () => {
-          const Wmm = ski.length, Hmm = Math.max(1, (2 * g.maxHW) / 0.01), h = 2 * g.skiHWmm, TW = 4096, TH = 1024;
-          const cv = document.createElement("canvas"); cv.width = TW; cv.height = TH;
-          const cx = cv.getContext("2d");
-          cx.fillStyle = "#1c1916"; cx.fillRect(0, 0, TW, TH);
-          cx.setTransform(TW / Wmm, 0, 0, TH / Hmm, 0, 0);
-          // As in the plan view, a ski's art box is its own outline's box stretched to 2.1 times its width toward
-          // the partner ski, so a pair shares one graphic and a single ski shows the same slice it would in a pair.
-          // A snowboard's box is just its outline.
-          const board = ski.mode === "snowboard";
-          const paint = (y0, y1, bMin, bMax) => { cx.save(); cx.beginPath(); cx.rect(0, y0, Wmm, y1 - y0); cx.clip(); drawTopsheetImage(cx, im, { minX: 0, minY: bMin, maxX: Wmm, maxY: bMax }, topsheet); cx.restore(); };
-          if (board) paint(0, Hmm, 0, Hmm);
-          else { paint(0, h, 0, 2.1 * h); if (pairView) paint(Hmm - h, Hmm, Hmm - 2.1 * h, Hmm); }
-          tex.image = cv; tex.needsUpdate = true;
-        };
-        im.src = topsheet.src;
-        if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace; else if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
-        if (renderer.capabilities && renderer.capabilities.getMaxAnisotropy) tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        topMat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.55, metalness: 0.0, clearcoat: 0.4, clearcoatRoughness: 0.38, envMapIntensity: eiTop, side: THREE.DoubleSide });
-      } else {
-        topMat = new THREE.MeshPhysicalMaterial({ color: "#c8935a", roughness: 0.5, metalness: 0.05, clearcoat: 0.5, clearcoatRoughness: 0.3, envMapIntensity: 0.8, side: THREE.DoubleSide });
-      }
-      let botMat;
-      if (baseArt && baseArt.src) {
-        // Base art: placed exactly as on its print template (the base seen from underneath, tail at the left),
-        // each ski cut from its own band of the template, so the 3D view and the print agree.
-        const btex = new THREE.Texture(), bim = new Image();
-        bim.onload = () => {
-          const pair = !!pairView && ski.mode !== "snowboard";
-          const lay = templateLayout(baseCutOutline(ski), 8, pair, true), bx = lay.box;
-          const Wmm = ski.length, Hmm = Math.max(1, (2 * g.maxHW) / 0.01), h = 2 * g.skiHWmm, TW = 4096, TH = 1024;
-          const cv = document.createElement("canvas"); cv.width = TW; cv.height = TH;
-          const cx = cv.getContext("2d");
-          cx.fillStyle = "#161310"; cx.fillRect(0, 0, TW, TH);
-          cx.setTransform(TW / Wmm, 0, 0, TH / Hmm, 0, 0);
-          // Canvas rows run across the ski from the -X side; template rows run down the page. Line up each ski's
-          // centerline (canvas) with its band's centerline (template).
-          const paint = (y0, y1, cCanvas, cTpl) => { cx.save(); cx.beginPath(); cx.rect(0, y0, Wmm, y1 - y0); cx.clip(); drawTopsheetImage(cx, bim, { minX: bx.minX, maxX: bx.maxX, minY: bx.minY - cTpl + cCanvas, maxY: bx.maxY - cTpl + cCanvas }, baseArt); cx.restore(); };
-          if (pair) { paint(0, h, h / 2, lay.cB); paint(Hmm - h, Hmm, Hmm - h / 2, lay.cA); }
-          else paint(0, Hmm, Hmm / 2, lay.cA);
-          btex.image = cv; btex.needsUpdate = true;
-        };
-        bim.src = baseArt.src;
-        if (THREE.SRGBColorSpace) btex.colorSpace = THREE.SRGBColorSpace; else if (THREE.sRGBEncoding) btex.encoding = THREE.sRGBEncoding;
-        botMat = new THREE.MeshStandardMaterial({ map: btex, roughness: 0.6, metalness: 0.0, envMapIntensity: eiBase, side: THREE.DoubleSide });
-      } else botMat = new THREE.MeshStandardMaterial({ color: "#161310", roughness: 0.86, metalness: 0.0, envMapIntensity: eiBase, side: THREE.DoubleSide });
-      const wallMat = new THREE.MeshStandardMaterial({ color: "#c4c8ce", roughness: 0.26, metalness: 0.92, envMapIntensity: eiEdge, side: THREE.DoubleSide });
-      const meshes = [new THREE.Mesh(topGeo, topMat), new THREE.Mesh(botGeo, botMat), new THREE.Mesh(wallGeo, wallMat)];
-      meshes.forEach(m => { m.castShadow = true; grp.add(m); });
-      scene.add(grp);
-
-      // Soft contact shadow on a transparent ground plane just under the ski.
-      const bbox = new THREE.Box3().setFromObject(grp);
-      const groundGeo = new THREE.PlaneGeometry(g.len * 4, g.len * 4);
-      const groundMat = new THREE.ShadowMaterial({ opacity: 0.4 });
-      const ground = new THREE.Mesh(groundGeo, groundMat);
-      ground.rotation.x = -Math.PI / 2; ground.position.y = bbox.min.y - g.len * 0.004; ground.receiveShadow = true;
-      scene.add(ground);
-      cleanupFns.push(() => { groundGeo.dispose(); groundMat.dispose(); });
-      cleanupFns.push(() => { [topGeo, botGeo, wallGeo].forEach(x => x.dispose()); [topMat, botMat, wallMat].forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); });
-
-      // Orbit (custom, no OrbitControls dep).
-      let az = 0.7, pol = 1.05, rad = g.len * 1.5;
-      const updateCam = () => {
-        camera.position.set(rad * Math.sin(pol) * Math.sin(az), rad * Math.cos(pol), rad * Math.sin(pol) * Math.cos(az));
-        camera.lookAt(0, 0, 0);
-      };
-      updateCam();
-      let drag = null;
-      const el = renderer.domElement;
-      const onDown = (e) => { drag = { x: e.clientX, y: e.clientY }; };
-      const onMove = (e) => {
-        if (!drag) return;
-        const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
-        az -= dx * 0.008; pol = Math.max(0.15, Math.min(Math.PI - 0.15, pol - dy * 0.008)); updateCam();
-      };
-      const onUp = () => { drag = null; };
-      const onWheel = (e) => { e.preventDefault(); rad = Math.max(g.len * 0.5, Math.min(g.len * 4, rad * (1 + e.deltaY * 0.001))); updateCam(); };
-      const onTouchStart = (e) => { if (e.touches[0]) drag = { x: e.touches[0].clientX, y: e.touches[0].clientY }; };
-      const onTouchMove = (e) => { if (drag && e.touches[0]) { const t = e.touches[0]; const dx = t.clientX - drag.x, dy = t.clientY - drag.y; drag = { x: t.clientX, y: t.clientY }; az -= dx * 0.008; pol = Math.max(0.15, Math.min(Math.PI - 0.15, pol - dy * 0.008)); updateCam(); } };
-      el.addEventListener("pointerdown", onDown); window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
-      el.addEventListener("wheel", onWheel, { passive: false });
-      el.addEventListener("touchstart", onTouchStart, { passive: true }); el.addEventListener("touchmove", onTouchMove, { passive: true }); el.addEventListener("touchend", onUp);
-      cleanupFns.push(() => { el.removeEventListener("pointerdown", onDown); window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); el.removeEventListener("wheel", onWheel); el.removeEventListener("touchstart", onTouchStart); el.removeEventListener("touchmove", onTouchMove); el.removeEventListener("touchend", onUp); });
-
-      // Gentle auto-spin until the user interacts.
-      let spun = false;
-      const markSpun = () => { spun = true; };
-      el.addEventListener("pointerdown", markSpun);
-      const animate = () => {
-        raf = requestAnimationFrame(animate);
-        if (!spun) { az += 0.003; updateCam(); }
-        renderer.render(scene, camera);
-      };
-      animate();
-
-      ro = new ResizeObserver(() => {
-        if (!mountRef.current) return;
-        const w = mountRef.current.clientWidth, h = mountRef.current.clientHeight;
-        camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h);
-      });
-      ro.observe(mount);
-      setStatus("ok");
-    }).catch(() => { if (!disposed) setStatus("error"); });
-
-    return () => {
-      disposed = true;
-      if (raf) cancelAnimationFrame(raf);
-      if (ro) ro.disconnect();
-      cleanupFns.forEach(fn => { try { fn(); } catch (e) {} });
-      if (renderer) { try { renderer.dispose(); if (renderer.domElement && renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement); } catch (e) {} }
-    };
-  }, [ski, topsheet, baseArt, pairView]);
-
-  return (
-    <div style={{ position: "fixed", inset: 0, background: _THEME === "light" ? "rgba(255,255,255,0.98)" : "rgba(20,23,27,0.97)", zIndex: 1000, display: "flex", flexDirection: "column" }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", borderBottom: `1px solid ${C.panelBorder}` }}>
-        <div style={{ color: C.heading, fontSize: 13, fontFamily: FONT }}>
-          3D view, {(ski.designName || "Untitled")}
-        </div>
-        <button onClick={onClose} style={{ background: "transparent", border: `1px solid ${C.panelBorder}`, color: C.value, padding: "6px 14px", borderRadius: 7, cursor: "pointer", fontSize: 13, fontFamily: FONT }}>Close</button>
-      </div>
-      <div ref={mountRef} style={{ flex: 1, position: "relative", cursor: "grab", minHeight: 0 }}>
-        {status !== "ok" && (
-          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: status === "error" ? C.torch : C.label, fontSize: 13, fontFamily: FONT, textAlign: "center", padding: 20 }}>
-            {status === "error"
-              ? "Couldn't load the 3D preview (the 3D library may be blocked on your network). Everything else works normally."
-              : "Loading 3D preview\u2026"}
-          </div>
-        )}
-      </div>
-      <div style={{ padding: "8px 16px", borderTop: `1px solid ${C.panelBorder}`, color: C.labelDim, fontSize: 12, fontFamily: FONT, textAlign: "center" }}>
-        Drag to turn it, scroll to zoom
-      </div>
-    </div>
-  );
-}
+// The 3D view is in Ski3D.jsx. These are the designer's own functions it draws with.
+const flatEdge = () => 0;
+const GEO_3D = {
+  outline: computeOutline, heightAt: sideProfileHeightAt, thickAt: skiThickAt, drawArt: drawTopsheetImage,
+  edgeDrop: (ski, y) => { const c = coreCrossAt(ski, y / ski.length); return c ? x => c.drop * crossSlopeFrac(c, x) : flatEdge; },   // core thinner toward the edges
+  inserts: ski => ski.mode === "snowboard" ? computeInserts(ski).holes || [] : [],
+  baseLayout: (ski, pair) => templateLayout(baseCutOutline(ski), 8, pair, true),
+};
 
 // ══════════════ REFERENCE DATABASE (skis + snowboards) ══════════════
 // Loads a static /ski-database.json or /snowboard-database.json once per kind, cached. No backend —
 // edit the JSON to grow the database without touching this file.
+const OFFLINE = typeof window !== "undefined" ? window.BCS_OFFLINE : null;   // set in the downloaded copy (offline-entry.jsx)
 const _dbCache = {}, _dbPromise = {};
 function loadDesignDb(kind) {
+  if (OFFLINE) return Promise.resolve(OFFLINE[kind === "snowboard" ? "snowboard" : "ski"]);
   const file = kind === "snowboard" ? "/snowboard-database.json" : "/ski-database.json";
   if (_dbCache[kind]) return Promise.resolve(_dbCache[kind]);
   if (_dbPromise[kind]) return _dbPromise[kind];
@@ -10978,7 +10732,7 @@ function ClassDesigner() {
         {items.map(([k, name, about]) => <button key={k} onClick={() => set(k)} style={chip(val === k)}><div>{name}</div>{about && <div style={{ fontSize: 11, opacity: 0.85, marginTop: 3, lineHeight: 1.4 }}>{about}</div>}<div style={{ fontSize: 11, opacity: 0.8, marginTop: 3 }}>{priceTag(group, k, stdVal)}</div></button>)}
       </div>
     </div>);
-  const designLink = () => { const enc = encodeDesign(ski); return enc ? `${window.location.origin}${window.location.pathname}#d=${enc}` : ""; };
+  const designLink = () => { const enc = encodeDesign(ski); return enc ? `${OFFLINE ? "https://designer.blackchapelstudios.com/" : window.location.origin + window.location.pathname}#d=${enc}` : ""; };
   const layupText = path === "full" ? `${glassName(lay.glassTop)} above, ${glassName(lay.glassBot)} below${cfg.stringers.length > 1 ? ", stringers: " + strName(lay.stringer) : ""}` : (suggestion ? `Suggested: ${glassName(useLay.glassTop)} above, ${glassName(useLay.glassBot)} below${cfg.stringers.length > 1 ? ", stringers: " + strName(useLay.stringer) : ""}` : "Builders to choose at the consultation");
   const submit = async () => {
     if (!you.email) { setSend({ busy: false, done: false, error: "Add your email on the About you step so we can reach you." }); return; }
@@ -11297,6 +11051,7 @@ export default function App({ handoff, bridge, onPrevious }) {
   const [baseArtDims, setBaseArtDims] = useState(null);   // the image's pixel size, for placing it on the template preview
   useEffect(() => { if (!baseArt.src) { setBaseArtDims(null); return; } const im = new Image(); im.onload = () => setBaseArtDims({ w: im.naturalWidth, h: im.naturalHeight }); im.src = baseArt.src; }, [baseArt.src]);
   const [show3D, setShow3D] = useState(false);
+  const close3D = useCallback(() => setShow3D(false), []);
   const [pairView, setPairView] = useState(false);
   // Ski reference database (browse industry shapes → load dimensions).
   const [showDb, setShowDb] = useState(false);
@@ -11511,7 +11266,7 @@ export default function App({ handoff, bridge, onPrevious }) {
 
   // ── Build packet: one printable bench document (spec sheet + layup order + numbers + a cut/press/cure
   // checklist), so a builder has everything in front of them without re-exporting each piece. ──
-  const openBuildPacket = useCallback(() => {
+  const openBuildPacket = useCallback(asText => {
     let svg = ""; try { svg = buildSpecSheetSVG(ski, derived, flex, bom, { name: builderBrand.name, logoSrc: builderBrand.logoSrc, logoDims: bcLogoDims }, { artwork: studyArtwork, topsheet }); } catch (e) {}
     const esc = s => String(s == null ? "" : s).replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
     const name = esc(ski.designName || "Untitled");
@@ -11622,9 +11377,33 @@ export default function App({ handoff, bridge, onPrevious }) {
   <div class="foot">Flex and torsion are model estimates; torsion is relative until calibrated. Generated by Black Chapel ski designer v${APP_VERSION}.</div>
   <div class="noprint" style="margin-top:16px;text-align:center"><button onclick="window.print()" style="padding:8px 18px;font-size:13px;cursor:pointer">Print / Save PDF</button></div>
 </body></html>`;
+    if (asText === true) return html;
     const w = window.open("", "_blank");
     if (w) { w.document.write(html); w.document.close(); }
   }, [ski, derived, flex, bom, builderBrand, bcLogoDims, studyArtwork, topsheet]);
+
+  // Everything for one build in one zip. Each file is made by the same code as its own button.
+  const [zipBusy, setZipBusy] = useState(false);
+  const downloadBuild = async () => {
+    if (zipBusy) return;
+    setZipBusy(true);
+    try {
+      const files = [], add = (folder, run) => files.push(...collectFiles(run).map(f => ({ ...f, name: folder + f.name })));
+      add("Cut files/", () => { exportPlanDXF(ski); exportPlanSVG(ski); exportCorePlanDXF(ski); exportCorePlanSVG(ski); exportCoreSideDXF(ski); exportCoreSideSVG(ski); exportCombinedDXF(ski); exportCombinedSVG(ski); if ((ski.inserts || []).length) exportInserts(ski, "dxf"); });
+      add("Core in 3D/", () => exportCoreSTL(ski));
+      add("Mold/", () => { exportRockerDXF(ski); exportRockerSVG(ski); exportMoldRibDXF(ski); if (ski.cassette) exportCassetteDXF(ski); });
+      const pair = pairView && ski.mode !== "snowboard";
+      const dims = src => new Promise(ok => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => ok(null); im.src = src; });
+      files.push({ name: "Artwork/topsheet-print-template.svg", data: buildTopsheetTemplateSVG(ski, topsheet, topsheet.src ? await dims(topsheet.src) : null, 8, pair) });
+      if (baseArt.src) files.push({ name: "Artwork/base-print-template.svg", data: buildTopsheetTemplateSVG(ski, baseArt, await dims(baseArt.src), 8, pair, { outline: baseCutOutline(ski), fromBelow: true, mirror: !!baseArt.mirror, title: "Base Print Template" }) });
+      files.push({ name: "Build sheets/build-packet.html", data: openBuildPacket(true) });
+      files.push({ name: "Build sheets/spec-sheet.svg", data: buildSpecSheetSVG(ski, derived, flex, bom, { name: builderBrand.name, logoSrc: builderBrand.logoSrc, logoDims: bcLogoDims }, { artwork: bcArtwork, topsheet }) });
+      const d = designFile(ski, { variants: studyVariants, notes: studyNotes, title: studyTitle }, topsheet, tsLayers, baseArt); files.push({ name: d.filename, data: d.json });
+      const stem = d.filename.replace(/\.[^.]+$/, "");
+      saveBlob(await makeZip(files), `${stem}-build.zip`);
+    } catch (e) { console.error(e); alert("The zip couldn't be made: " + ((e && e.message) || e) + "\n\nThe files can still be downloaded one at a time."); }
+    finally { setZipBusy(false); }
+  };
 
   // ── CAM (CNC G-code) settings + export ──
   const [camOpt, setCamOpt] = useState(() => {
@@ -11661,7 +11440,7 @@ export default function App({ handoff, bridge, onPrevious }) {
   // N copies of each section into columns that respect the sheet width, so a whole rack cuts in one program.
   const slatPolys = useMemo(() => {
     if (camOpt.op !== "slat") return null;
-    return moldRibPolys(ski, camOpt, sideProfileHeightAt);
+    return moldRibPolys(inPress(ski), camOpt, sideProfileHeightAt);
   }, [ski, camOpt.op, camOpt.slatBase, camOpt.slatOverlap, camOpt.slatSections, camOpt.slatCopies, camOpt.slatSheetW, camOpt.units, camOpt.slatSide, camOpt.slatTopGap, camOpt.slatHoles, camOpt.slatHoleDia, camOpt.slatHoleEndIn, camOpt.slatHoleH, camOpt.slatHoleSpacing, camOpt.slatHoleEndZone]);
   // Insert positions for the Bore op come from the DESIGN: the snowboard insert packs (stance, setback, pattern)
   // and any binding-mount inserts. {x: along the ski from the tail, y: lateral} in mm. "grid" keeps the older
@@ -11694,7 +11473,7 @@ export default function App({ handoff, bridge, onPrevious }) {
     for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) pts.push({ x: cx + (i - (cols - 1) / 2) * spx, y: (j - (rows - 1) / 2) * spy });
     return pts;
   }, [ski.length, camOpt.op, camOpt.boreSrc, camOpt.boreCenter, camOpt.boreSpaceX, camOpt.boreSpaceY, camOpt.boreCols, camOpt.boreRows, camOpt.units, designInsertPts]);
-  const camResult = useMemo(() => {
+  const buildCamStep = useCallback(camOpt => {   // the G-code for one step, from the settings passed in
     try {
       // Poured sidewalls (two-sided job): every file after the pour runs on the planed blank, whose thickness is the
       // channel depth unless the builder enters what they actually ended up with.
@@ -11764,7 +11543,20 @@ export default function App({ handoff, bridge, onPrevious }) {
       }
       return buildCoreCAM(ski, opt);
     } catch (e) { return { gcode: "; error\n" + e, stats: null }; }
-  }, [ski, camOpt, slatPolys, borePts, alignDrillOp]);
+  }, [ski, slatPolys, borePts, alignDrillOp]);
+  const camResult = useMemo(() => buildCamStep(camOpt), [buildCamStep, camOpt]);
+  const camFileName = (op, res) => `bcs-${CAM_FILE_SLUGS[op] || op}-${ski.length}mm-${camOpt.units}.${(res.stats && res.stats.ext) || "nc"}`;
+  // Every file of a job with more than one step, numbered in the order they run. All or nothing: a set with a file missing is worse than none.
+  const downloadCamJob = async () => {
+    const files = [], ops = camJobOps(camOpt.job, camOpt, ski);
+    for (const op of ops) {
+      const res = buildCamStep({ ...camOpt, op });
+      if (res.byHand) continue;
+      if (!res.stats) { alert(`"${CAM_STEP_NAMES[op] || op}" can't be made yet, so nothing was downloaded.\n\n` + String(res.gcode || "").split("\n").slice(1).join(" ").replace(/^\s*Error:\s*/, "")); return; }
+      files.push({ name: `${files.length + 1}-${camFileName(op, res)}`, data: res.gcode });
+    }
+    saveBlob(await makeZip(files), `bcs-gcode-${ski.length}mm-${camOpt.units}.zip`);
+  };
   const downloadCAM = useCallback(() => {
     downloadFile(camResult.gcode, `bcs-${CAM_FILE_SLUGS[camOpt.op] || camOpt.op}-${ski.length}mm-${camOpt.units}.${(camResult.stats && camResult.stats.ext) || "nc"}`, "text/plain");
   }, [camResult, ski.length, camOpt.op, camOpt.units]);
@@ -12075,7 +11867,7 @@ export default function App({ handoff, bridge, onPrevious }) {
   const handleCopyShareLink = useCallback(() => {
     const enc = encodeDesign(ski);
     if (!enc) { setShareMsg({ type: "error", text: "Could not build link." }); return; }
-    const url = `${window.location.origin}${window.location.pathname}#d=${enc}`;
+    const url = `${OFFLINE ? "https://designer.blackchapelstudios.com/" : window.location.origin + window.location.pathname}#d=${enc}`;
     const done = (ok) => {
       setShareMsg(ok
         ? { type: "ok", text: `Link copied (${(url.length / 1024).toFixed(1)} KB)` }
@@ -12111,7 +11903,7 @@ export default function App({ handoff, bridge, onPrevious }) {
     snowboard: true, bindingMount: true,
     flex: true,
     topsheet: true, baseArt: true,
-    printExport: true, cam: true,
+    buildZip: true, printExport: true, cam: true,
   };
   const [sectionsOpen, setSectionsOpen] = useState(() => {
     try { const raw = localStorage.getItem(ACCORDION_KEY); if (raw) return { ...defaultSectionsOpen, ...JSON.parse(raw) }; } catch (e) { /* storage unavailable */ }
@@ -12458,6 +12250,7 @@ export default function App({ handoff, bridge, onPrevious }) {
           <button type="button" onClick={() => setWnOpen(true)}>What's new</button>
           <button type="button" onClick={() => setHelp("links")}>Suppliers and resources</button>
           <a className="item" href="https://forum.buildskis.com/" target="_blank" rel="noopener noreferrer">Ski building forum</a>
+          {!OFFLINE && <a className="item" href="/ski-designer-offline.html" download="ski-designer-offline.html">Download the offline app<small>One file that opens in a browser without internet</small></a>}
           <button type="button" onClick={openFeedback}>Send feedback</button>
           {onPrevious && <button type="button" onClick={onPrevious}>Previous layout<small>Your open design comes with you</small></button>}
           <div className="mh">Version {APP_VERSION} ({APP_BUILD})</div>
@@ -12621,6 +12414,11 @@ export default function App({ handoff, bridge, onPrevious }) {
                 {inputField("Tail rise", "tailHeight", 5, 60)}
                 <RockerProfileField ski={ski} setSki={setSki} />
                 <Tip>Your press mold follows this line. You can also drag the points in the side profile view.</Tip>
+                {(() => { const b = bendOf(ski, sideProfileHeightAt); return (<>
+                  <Switch label="Shorten the mold for the bend" checked={!!ski.bendAllowance} onChange={v => setSki(s => ({ ...s, bendAllowance: v }))} />
+                  <p className="note">{ski.length} mm flat, <b>{b.pressed.toFixed(1)} mm</b> once pressed.</p>
+                </>); })()}
+                <Tip>Flat parts lose a little length when they bend up into the tip and tail. Turn this on and the rocker line, mold ribs and carved mold come out at the pressed length, so the contacts and ends of your flat parts land where the mold has them. The flat parts don't change. Leave it off to match a mold you have already made.</Tip>
               </Group>
               <Group k="camber" title="Camber">
                 {inputField("Camber height", "camberHeight", -10, 10, 0.5)}
@@ -13247,6 +13045,11 @@ export default function App({ handoff, bridge, onPrevious }) {
             </>)}
 
             {stage === "export" && (<>
+              <Group k="buildZip" title="Everything for this build">
+                <button type="button" className="btn primary block" onClick={downloadBuild} disabled={zipBusy}>{zipBusy ? "Making the zip\u2026" : "Download the build (zip)"}</button>
+                <Tip>One zip with the cut files, the core as an STL, the mold line and rib, the print templates, the build packet, the spec sheet and your design file. G-code isn't in it, because it depends on your machine: get that from the CAM workspace. The STEP file has its own button under Cut files.</Tip>
+              </Group>
+
               <Group k="printExport" title={t("sec.print", "Print at full size")}>
                 {[["Outline, contacts and centerline", null], ["Core outline", "core"], ["Side profile strip (core thickness)", "profile"], ["Rocker and mold strip", "rocker"], ["Alignment marks and edge ticks", "align"]].map(([lab, key]) => (
                   <Switch key={lab} label={lab} checked={key ? printOpts[key] !== false : true} disabled={!key} onChange={v => setPrintOpts(o => ({ ...o, [key]: v }))} />
@@ -13289,6 +13092,28 @@ export default function App({ handoff, bridge, onPrevious }) {
                 ))}
                 <button type="button" className="btn small block" onClick={() => exportWithFeedbackPrompt(exportMoldRibDXF)}>Mold rib DXF</button>
                 <Tip>A mold rib is the camber and rocker line closed into a flat-bottomed shape, to cut and stack across your mold. Mold skin is the thickness of the sheet you lay over the ribs.</Tip>
+              </Group>
+
+              <Group k="cassette" title="Cassette plate" accent={ski.cassette ? <span className="hint">On</span> : null}>
+                <Switch label={`Plate with pins for the ${board ? "board" : "ski"}`} checked={!!ski.cassette} onChange={v => setSki(s => ({ ...s, cassette: v ? { ...CASSETTE_DEFAULTS } : null }))} />
+                <Tip>A flat sheet, often 2 mm aluminum, that carries the layup into the press. Loose pins drop into its holes and touch the steel edge all round, so nothing slides while you press. The DXF has the plate, the pin holes and your outline to check against.</Tip>
+                {ski.cassette && (() => {
+                  const c = cassettePlan(ski, computeOutline, ski.cassette), set = (k, v) => setSki(s => ({ ...s, cassette: { ...s.cassette, [k]: v } }));
+                  const path = l => l.map((p, i) => (i ? "L" : "M") + (p.y - c.plate.y0).toFixed(1) + " " + (c.plate.W / 2 + p.x).toFixed(1)).join("") + "Z";
+                  return (<>
+                    <svg viewBox={`-6 -6 ${c.plate.L + 12} ${c.plate.W + 12}`} style={{ width: "100%", display: "block", margin: "8px 0" }} role="img" aria-label="The plate from above, tail at the left">
+                      <path d={path(c.border)} fill={C.inputBg} stroke={C.labelDim} strokeWidth={3} />
+                      {c.outlines.map((l, i) => <path key={i} d={path(l)} fill={C.accentSoft} stroke={C.accent} strokeWidth={3} />)}
+                      {c.holes.map((h, i) => <circle key={i} cx={h.y - c.plate.y0} cy={c.plate.W / 2 + h.x} r={9} fill={C.heading} />)}
+                    </svg>
+                    <p className="note">Plate <b>{Math.round(c.plate.L)} × {Math.round(c.plate.W)} mm</b>, {c.holes.length} pins</p>
+                    {c.problems.map(p => <p key={p} className="note" style={{ color: C.torch }}>{p}</p>)}
+                    {!board && <Choice label="Skis on the plate" value={c.o.count} options={[[1, "One"], [2, "Both"]]} onChange={v => set("count", v)} />}
+                    {[["Past each end", "endMargin", 15, 400, 5], ["Past each side", "sideMargin", 12, 200, 5], ...(c.o.count === 2 && !board ? [["Between the skis", "between", 18, 200, 5]] : []), ["Pin hole", "hole", 1, 20, 0.5], ["Pin head", "head", 2, 40, 0.5], ["Gap at the tip and tail", "endGap", 0, 10, 0.5]].map(([lab, k, min, max, step]) => <Num key={k} label={lab} unit="mm" value={c.o[k]} min={min} max={max} step={step} onCommit={v => set(k, v)} />)}
+                    <button type="button" className="btn small block" disabled={c.problems.length > 0} onClick={() => exportWithFeedbackPrompt(exportCassetteDXF)}>Cassette plate DXF</button>
+                    <Tip>The head of each side pin touches the steel edge, so use the head's real width. The gap at the tip and tail leaves room for the plate growing more than the {board ? "board" : "ski"} in a hot press. Pin heads have to be lower than the base and edge together. This layout hasn't been tried in a press, so check it with a dry run first.</Tip>
+                  </>);
+                })()}
               </Group>
 
               <Group k="cam" title="CNC toolpaths (CAM)">
@@ -13486,7 +13311,7 @@ export default function App({ handoff, bridge, onPrevious }) {
         onClose={() => setFeedbackOpen(false)}
         trigger={feedbackTrigger}
       />
-      {show3D && <Ski3DModal ski={ski} topsheet={tsShown} baseArt={baseShown} pairView={pairView && ski.mode !== "snowboard"} onClose={() => setShow3D(false)} />}
+      {show3D && <Ski3D ski={ski} topsheet={tsShown} baseArt={baseShown} pair={!!pairView && ski.mode !== "snowboard"} geo={GEO_3D} font={FONT} onClose={close3D} />}
       {studyOpen && studyVariants.length >= 1 && (
         <div onClick={() => setStudyOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div onClick={e => e.stopPropagation()} style={{ background: "#fff", color: "#111", borderRadius: 8, width: "min(880px, 96vw)", maxHeight: "92vh", overflow: "auto", padding: 24, fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
@@ -13986,6 +13811,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                   <button onClick={downloadCAM} disabled={!camResult || !camResult.stats} title={!camResult || !camResult.stats ? "Fix the problem shown above first" : undefined} style={{ ...primaryBtn, flex: 1, padding: "10px 8px", opacity: (!camResult || !camResult.stats) ? 0.45 : 1, cursor: (!camResult || !camResult.stats) ? "not-allowed" : "pointer" }}>Download file</button>
                   <button onClick={openSetupSheet} title="Printable setup sheet: tool, stock, zeroing, run time" style={{ ...secondaryBtn, color: C.label, padding: "10px 14px", whiteSpace: "nowrap" }}>Setup sheet</button>
                 </div>
+                {(camOpt.job === "core" || camOpt.job === "coreInserts") && <button onClick={downloadCamJob} style={{ ...secondaryBtn, width: "100%", marginTop: 6 }} title="One zip, with the files numbered in the order you run them">Download every file for this job</button>}
                 <button onClick={() => { setPressView(false); setSimReq(n => n + 1); }} disabled={!camResult || !camResult.stats} style={{ ...secondaryBtn, width: "100%", marginTop: 6, opacity: (!camResult || !camResult.stats) ? 0.45 : 1 }} title="Plays the bit along this file in the preview, showing what it has cut so far">Simulate the cut in the preview</button>
                 <div style={{ color: C.labelDim, fontSize: 12, marginTop: 8, lineHeight: 1.45, fontFamily: FONT }}>
                   Units in the file: {camOpt.units === "inch" ? "inches (G20)" : "millimeters (G21)"}. Tool changes follow the machine profile you picked. Always air-cut above the stock first and check your zero point before cutting.
@@ -14625,7 +14451,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                   {[[false, "Cut file"], [true, "In the press"]].map(([v, l]) => <button key={l} type="button" aria-pressed={pressView === v} onClick={() => setPressView(v)} style={{ ...camSeg(pressView === v), flex: "none", padding: "7px 14px" }}>{l}</button>)}
                 </div>
               )}
-              {camOpt.job === "mold" && pressView && <PressCavity ski={ski} o={camOpt} setCam={setCam} C={C} font={FONT} heightAt={sideProfileHeightAt} widthAt={getWidthAtPos} thickAt={skiThickAt}
+              {camOpt.job === "mold" && pressView && <PressCavity ski={inPress(ski)} o={camOpt} setCam={setCam} C={C} font={FONT} heightAt={sideProfileHeightAt} widthAt={getWidthAtPos} thickAt={skiThickAt}
                 info={(about, tip) => <InfoBubble about={about}>{tip}</InfoBubble>} />}
               <div style={{ display: camOpt.job === "mold" && pressView ? "none" : "contents" }}>
               <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
