@@ -4,6 +4,8 @@ import { bendOf, pressedSki } from "./bend.js";
 import Ski3D from "./Ski3D.jsx";
 import PressCavity from "./PressCavity.jsx";
 import { FLAT_TAIL_LIMITS, defaultFlatTail, flatTailNodes, flatTailSize } from "./flatTail.js";
+import UnitInput from "./UnitInput.jsx";
+import { cutSize, fabricWeight, isImperial, rollYards, say, sayFixed, setUnitSystem, tidy, unitName, unitSystem } from "./units.js";
 
 // ══════════════ BLACK CHAPEL THEME ══════════════
 const DARK_THEME = {
@@ -752,6 +754,8 @@ const WHATS_NEW = {
       body: "The 2D and 3D previews in the CAM workspace now label the tail and tip ends, and the setup sheet says which way each one points. Suggested by Christopher Chabot." },
     { title: "Flat tail", go: "plan",
       body: "Under Dimensions on a ski, or Symmetry on a board. A third tail shape next to Rounded and Swallowtail: the end is cut straight across, as on race skis and boards. Set the width of the end and the corner radius, or drag a corner on the plan view. The outline, base and CNC files follow it. Suggested by Christopher Chabot." },
+    { title: "Imperial units in the layup",
+      body: "Under Layup / Materials, switch Units to Imperial to work in ounces per square yard and inches. The bill of materials and the build packet's materials list follow, with the length of cloth in yards. Designs are saved the same way in both. Suggested by Christopher Chabot." },
     { title: "Snowboards: race plate mounts",
       body: "Under Stance & Inserts, Race plate adds the inserts for an alpine race plate to your binding inserts: Allflex for men's GS, Allflex for slalom and women's GS, or rows you enter from your own plate's drawing (UPM, for example). They show on the plan view and go into the DXF and the CNC insert holes. Makers change these patterns, so check the holes against your plate before you drill. Suggested by Christopher Chabot." },
     { title: "Snowboards: choose how many insert rows",
@@ -4326,7 +4330,7 @@ function layupStack(ski) {
       else if (L.kind === "veneer") { const w = VENEERS[L.mat] || VENEERS.walnut; St.push({ role: "veneer", name: (w.name || "Wood") + " veneer \u00B7 " + (L.thick != null ? L.thick : 0.6) + "mm", thick: (L.thick != null ? L.thick : 0.6), count: 1 }); }
       else if (L.kind === "vds") { St.push({ role: "vds", name: "VDS rubber \u00B7 " + (L.thick != null ? L.thick : 0.2) + "mm", thick: (L.thick != null ? L.thick : 0.2), count: 1 }); }
       else if (L.kind === "metal") { const m = METALS[L.mat] || METALS.titanal; St.push({ role: "metal", name: m.name, thick: L.thick != null ? L.thick : m.thick, count: 1 }); }
-      else { const f = FIBERS[L.mat] || FIBERS.glassBiax; const role = L.kind === "uni" ? (String(L.mat).startsWith("glass") ? "stringerG" : isF(L.mat) ? "fabricF" : "stringerC") : (isC(L.mat) ? "fabricC" : isF(L.mat) ? "fabricF" : "fabric"); const eff = L.kind === "fabric" ? fabricEff(L) : null; const gsm = eff ? eff.gsm : (L.gsm || f.gsm); const nm = f.name + (L.kind === "uni" ? (L.width > 0 ? " " + L.width + "mm" : " full") : "") + " \u00B7 " + gsm + " g/m\u00B2"; St.push({ role, name: nm, thick: fiberThickOf(L.mat, gsm), count: 1 }); }
+      else { const f = FIBERS[L.mat] || FIBERS.glassBiax; const role = L.kind === "uni" ? (String(L.mat).startsWith("glass") ? "stringerG" : isF(L.mat) ? "fabricF" : "stringerC") : (isC(L.mat) ? "fabricC" : isF(L.mat) ? "fabricF" : "fabric"); const eff = L.kind === "fabric" ? fabricEff(L) : null; const gsm = eff ? eff.gsm : (L.gsm || f.gsm); const nm = f.name + (L.kind === "uni" ? (L.width > 0 ? " " + say("mm", L.width, L.width + "mm") : " full") : "") + " \u00B7 " + fabricWeight(gsm); St.push({ role, name: nm, thick: fiberThickOf(L.mat, gsm), count: 1 }); }
     }
     return St;
   }
@@ -5924,7 +5928,7 @@ function buildSpecSheetSVG(ski, derived, flex, bom, brand, opts) {
   const _stack = (ski.layup && ski.layup.stack) || [];
   const _coreL = _stack.find(l => l.kind === "core");
   const _coreName = _coreL ? coreWoodText(_coreL) : (ski.layup.wood || "--");
-  const _fabs = _stack.filter(l => l.kind === "fabric").map(l => { const f = FIBERS[l.mat] || {}; const eff = fabricEff(l); return (f.name || l.mat) + " " + (eff ? eff.gsm : (l.gsm || f.gsm)) + "g"; });
+  const _fabs = _stack.filter(l => l.kind === "fabric").map(l => { const f = FIBERS[l.mat] || {}; const eff = fabricEff(l); return (f.name || l.mat) + " " + fabricWeight(eff ? eff.gsm : (l.gsm || f.gsm), true); });
   const _unis = _stack.filter(l => l.kind === "uni").map(l => (FIBERS[l.mat] || {}).name || l.mat);
   const _metals = _stack.filter(l => l.kind === "metal").map(l => (METALS[l.mat] || {}).name || l.mat);
   const _veneers = _stack.filter(l => l.kind === "veneer").map(l => ((VENEERS[l.mat] || {}).name || l.mat) + " veneer");
@@ -9760,7 +9764,7 @@ function CoreStripTopView({ ski, width, height }) {
         <clipPath id={id + "c"}><polygon points={cPts} /></clipPath>
       </defs>
       <text x={16} y={24} fill={brass} fontSize="13" fontFamily="'JetBrains Mono', monospace" letterSpacing="2">{st ? "CORE STRIPS" : "CORE"} {"\u00b7"} TOP VIEW</text>
-      <text x={16} y={42} fill={dim} fontSize="11.5" fontFamily="'JetBrains Mono', monospace">{Math.round(S)} mm section at the waist (narrowest point between the contacts) {"\u00b7"} tip {"\u2192"}</text>
+      <text x={16} y={42} fill={dim} fontSize="11.5" fontFamily="'JetBrains Mono', monospace">{say("mm", S, Math.round(S) + " mm")} section at the waist (narrowest point between the contacts) {"\u00b7"} tip {"\u2192"}</text>
       <g clipPath={`url(#${id}s)`}>
         <polygon points={oPts} fill={swCol} />
         <g clipPath={`url(#${id}o)`}><polygon points={oPts} fill="none" stroke={edgeCol} strokeWidth={2 * EDGE_W * sc} /></g>
@@ -9774,11 +9778,11 @@ function CoreStripTopView({ ski, width, height }) {
       <line x1={X(x1)} x2={X(x1)} y1={padT - 8} y2={height - padB + 8} stroke={dim} strokeDasharray="5 4" />
       <line x1={X(x0) - 26} x2={X(x0) - 26} y1={Y(cNeg)} y2={Y(cPos)} stroke={brass} strokeWidth={1.2} />
       <line x1={X(x0) - 31} x2={X(x0) - 21} y1={Y(cNeg)} y2={Y(cNeg)} stroke={brass} /><line x1={X(x0) - 31} x2={X(x0) - 21} y1={Y(cPos)} y2={Y(cPos)} stroke={brass} />
-      <text x={X(x0) - 34} y={midY} fill={txt} fontSize="12" fontFamily="'JetBrains Mono', monospace" textAnchor="middle" transform={`rotate(-90 ${X(x0) - 34} ${midY})`}>core {f(cPos - cNeg)} mm</text>
+      <text x={X(x0) - 34} y={midY} fill={txt} fontSize="12" fontFamily="'JetBrains Mono', monospace" textAnchor="middle" transform={`rotate(-90 ${X(x0) - 34} ${midY})`}>core {say("mm", cPos - cNeg, f(cPos - cNeg) + " mm")}</text>
       {labs.map((q, i) => (<g key={"l" + i}>
         <line x1={X(x1) + 3} y1={Y((q.ya + q.yb) / 2)} x2={X(x1) + 14} y2={q.ly} stroke={dim} />
         <rect x={X(x1) + 17} y={q.ly - 6} width={11} height={11} fill={coreWoodColor(q.mat)} />
-        <text x={X(x1) + 33} y={q.ly + 4} fill={txt} fontSize="12.5" fontFamily="'JetBrains Mono', monospace">{q.n ? `${q.n}  ${nm(q.mat)}  ${f(q.w)} mm` + (q.atWaist < q.w - 0.1 ? `, ${f(q.atWaist)} at the waist` : "") : `${nm(q.mat)} (one piece)`}</text>
+        <text x={X(x1) + 33} y={q.ly + 4} fill={txt} fontSize="12.5" fontFamily="'JetBrains Mono', monospace">{q.n ? `${q.n}  ${nm(q.mat)}  ${say("mm", q.w, f(q.w) + " mm")}` + (q.atWaist < q.w - 0.1 ? `, ${say("mm", q.atWaist, f(q.atWaist))} at the waist` : "") : `${nm(q.mat)} (one piece)`}</text>
       </g>))}
       <rect x={16} y={height - 26} width={11} height={11} fill={edgeCol} /><text x={32} y={height - 16} fill={dim} fontSize="11" fontFamily="'JetBrains Mono', monospace">steel edge</text>
       <rect x={130} y={height - 26} width={11} height={11} fill={swCol} stroke={dim} strokeWidth={0.5} /><text x={146} y={height - 16} fill={dim} fontSize="11" fontFamily="'JetBrains Mono', monospace">{sw ? "sidewall" : "space outside the core (no sidewall set)"}</text>
@@ -10460,6 +10464,8 @@ export default function App({ handoff, bridge }) {
   const derived = useMemo(() => computeDerived(ski), [ski]);
   const [constV, setConstV] = useState(0);   // bumps when a material constant is edited, to recompute flex
   const [constResetKey, setConstResetKey] = useState(0);   // re-mounts the constant inputs after a reset
+  const [units, setUnitsRaw] = useState(unitSystem);   // metric or imperial, in the layup and materials only
+  const setUnits = u => { setUnitSystem(u); setUnitsRaw(u); };
   const [langV, setLangV] = useState(0);   // bumps on language change to re-render translated strings
   // Light / dark mode. C is the live palette: copy the chosen theme into it, remember the choice, re-render.
   const [themeName, setThemeName] = useState(_THEME);
@@ -10801,7 +10807,7 @@ export default function App({ handoff, bridge }) {
       if (L.kind === "veneer") return ((VENEERS[L.mat] || {}).name || "Veneer") + " veneer";
       if (L.kind === "vds") return "VDS rubber damping" + (L.thick ? ` (${L.thick} mm)` : "");
       if (L.kind === "uni") return ((FIBERS[L.mat] || {}).name || "Stringer") + " UD stringer";
-      return ((FIBERS[L.mat] || {}).name || L.mat) + (L.gsm ? ` (${L.gsm} g/m\u00B2)` : "");
+      return ((FIBERS[L.mat] || {}).name || L.mat) + (L.gsm ? ` (${fabricWeight(L.gsm)})` : "");
     };
     const layupRows = stack.map((L, i) => `<tr><td class="n">${stack.length - i}</td><td>${esc(layerName(L))}</td></tr>`).reverse().join("");
     let fr = { label: "\u2014", color: "#888" }, tr = { label: "\u2014", color: "#888" };
@@ -10832,29 +10838,30 @@ export default function App({ handoff, bridge }) {
     const maxW = Math.max(ski.tipWidth, ski.waistWidth, ski.tailWidth);
     const mL = Math.ceil(ski.length + 50), mW = Math.ceil(maxW + 30);   // fabric/sheet blank incl. trim margin
     const areaEach = bom.areaM2 || 0;
+    const inYards = isImperial() ? ` (${rollYards(mL)} long)` : "";   // cloth is sold by the yard in the USA
     const agg = {};
     for (const L of stack) {
       let nm, cut, area;
-      if (L.kind === "fabric") { nm = ((FIBERS[L.mat] || {}).name || L.mat) + (L.gsm ? ` ${L.gsm}g` : ""); cut = `${mL} \u00d7 ${mW} mm`; area = areaEach; }
-      else if (L.kind === "uni") { const uw = L.width > 0 ? L.width : 20; nm = ((FIBERS[L.mat] || {}).name || L.mat) + " stringer"; cut = `${mL} \u00d7 ${Math.ceil(uw)} mm`; area = (ski.length * uw) / 1e6; }
-      else if (L.kind === "metal") { nm = (METALS[L.mat] || {}).name || "Metal sheet"; cut = `${mL} \u00d7 ${mW} mm`; area = areaEach; }
-      else if (L.kind === "veneer") { nm = ((VENEERS[L.mat] || {}).name || "Veneer") + " veneer"; cut = `${mL} \u00d7 ${mW} mm`; area = areaEach; }
-      else if (L.kind === "vds") { nm = "VDS rubber"; cut = `${mL} \u00d7 ${mW} mm`; area = areaEach; }
+      if (L.kind === "fabric") { nm = ((FIBERS[L.mat] || {}).name || L.mat) + (L.gsm ? " " + fabricWeight(L.gsm, true) : ""); cut = cutSize(mL, mW) + inYards; area = areaEach; }
+      else if (L.kind === "uni") { const uw = L.width > 0 ? L.width : 20; nm = ((FIBERS[L.mat] || {}).name || L.mat) + " stringer"; cut = (isImperial() ? cutSize(mL, uw) : cutSize(mL, Math.ceil(uw))) + inYards; area = (ski.length * uw) / 1e6; }
+      else if (L.kind === "metal") { nm = (METALS[L.mat] || {}).name || "Metal sheet"; cut = cutSize(mL, mW) + inYards; area = areaEach; }
+      else if (L.kind === "veneer") { nm = ((VENEERS[L.mat] || {}).name || "Veneer") + " veneer"; cut = cutSize(mL, mW) + inYards; area = areaEach; }
+      else if (L.kind === "vds") { nm = "VDS rubber"; cut = cutSize(mL, mW) + inYards; area = areaEach; }
       else continue;
       const key = nm + "|" + cut;
       if (!agg[key]) agg[key] = { nm, cut, count: 0, area: 0 };
       agg[key].count++; agg[key].area += area;
     }
     const matRow = (nm, qty, cut, total) => `<tr><td>${esc(nm)}</td><td class="c">${qty}</td><td class="c">${cut}</td><td class="v">${total}</td></tr>`;
-    let matRows = Object.values(agg).map(g => matRow(g.nm, `${g.count} \u00d7 layer`, g.cut, g.area.toFixed(2) + " m\u00b2")).join("");
-    if (bom.blank) matRows += matRow("Wood core blank", "1", `${bom.blank.L} \u00d7 ${bom.blank.W} \u00d7 ${bom.blank.T} mm`, (bom.coreVolL || 0).toFixed(2) + " L");
+    let matRows = Object.values(agg).map(g => matRow(g.nm, `${g.count} \u00d7 layer`, g.cut, sayFixed("m2", g.area, g.area.toFixed(2) + " m\u00b2"))).join("");
+    if (bom.blank) matRows += matRow("Wood core blank", "1", cutSize(bom.blank.L, bom.blank.W, bom.blank.T), sayFixed("woodL", bom.coreVolL || 0, (bom.coreVolL || 0).toFixed(2) + " L"));
     { const coreL = ((ski.layup && ski.layup.stack) || []).find(l => l.kind === "core"), stq = coreStrips(coreL);
-      if (stq && bom.blank) stq.forEach((s, i) => { matRows += matRow(`  Strip ${i + 1}: ${(CORE_MATERIALS[s.mat] || {}).name || s.mat}`, "1", `${bom.blank.L} \u00d7 ${Math.round((s.width || 0) * 10) / 10} \u00d7 ${bom.blank.T} mm`, "\u2014"); }); }
-    matRows += matRow("Base (P-Tex)", "1", `${mL} \u00d7 ${mW} mm`, areaEach.toFixed(2) + " m\u00b2");
-    matRows += matRow("Steel edge", `${(bom.edgeLenM || 0).toFixed(2)} m`, (bom.edgeWrap === "contact" ? "contact\u2013contact" : "full wrap"), "\u2014");
-    if (pourEst) matRows += matRow("Sidewall urethane (poured)", "\u2014", `~${pourAmount(pourEst.liters)}, ${pourEst.extraPct}% extra included`, `~${pourEst.kg.toFixed(2)} kg`);
-    else if (bom.sidewallMassKg > 0) { const runLen = Math.max(0, ski.length - ski.tipLength - ski.tailLength); matRows += matRow("Sidewall strips", "2", `${Math.round(runLen)} mm each`, "\u2014"); }
-    if (bom.epoxyKg) matRows += matRow("Epoxy (wet-out est)", `~${bom.epoxyKg.toFixed(2)} kg`, "\u2014", "\u2014");
+      if (stq && bom.blank) stq.forEach((s, i) => { matRows += matRow(`  Strip ${i + 1}: ${(CORE_MATERIALS[s.mat] || {}).name || s.mat}`, "1", isImperial() ? `${cutSize(bom.blank.L).replace(" in", "")} \u00d7 ${say("mm", s.width || 0).replace(" in", "")} \u00d7 ${cutSize(bom.blank.T)}` : cutSize(bom.blank.L, Math.round((s.width || 0) * 10) / 10, bom.blank.T), "\u2014"); }); }
+    matRows += matRow("Base (P-Tex)", "1", cutSize(mL, mW), sayFixed("m2", areaEach, areaEach.toFixed(2) + " m\u00b2"));
+    matRows += matRow("Steel edge", sayFixed("m", bom.edgeLenM || 0, `${(bom.edgeLenM || 0).toFixed(2)} m`), (bom.edgeWrap === "contact" ? "contact\u2013contact" : "full wrap"), "\u2014");
+    if (pourEst) matRows += matRow("Sidewall urethane (poured)", "\u2014", `~${pourAmount(pourEst.liters)}, ${pourEst.extraPct}% extra included`, "~" + sayFixed("kg", pourEst.kg, `${pourEst.kg.toFixed(2)} kg`));
+    else if (bom.sidewallMassKg > 0) { const runLen = Math.max(0, ski.length - ski.tipLength - ski.tailLength); matRows += matRow("Sidewall strips", "2", (isImperial() ? cutSize(runLen) : `${Math.round(runLen)} mm`) + " each", "\u2014"); }
+    if (bom.epoxyKg) matRows += matRow("Epoxy (wet-out est)", "~" + sayFixed("kg", bom.epoxyKg, `${bom.epoxyKg.toFixed(2)} kg`), "\u2014", "\u2014");
     const checklist = [
       "Cut the outline (DXF/SVG from CNC Export, or the 1:1 tiled print). Cut the base + steel edges to match; bend/weld the edge.",
       "Mill the core to the variable-thickness profile (tip/waist/tail numbers above).",
@@ -11642,6 +11649,14 @@ export default function App({ handoff, bridge }) {
           </option>
         ))}
       </select>
+    </div>
+  );
+  const unitSwitch = (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+      <span style={{ color: C.label, fontSize: 11, marginRight: "auto", fontFamily: "'JetBrains Mono', monospace" }}>Units</span>
+      {[["metric", "Metric"], ["imperial", "Imperial"]].map(([v, l]) => (
+        <button key={v} type="button" aria-pressed={units === v} onClick={() => setUnits(v)} style={{ background: units === v ? `${C.heading}22` : C.inputBg, border: `1px solid ${units === v ? C.heading : C.inputBorder}`, color: units === v ? C.heading : C.labelDim, borderRadius: 4, fontSize: 11, padding: "4px 10px", cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>{l}</button>
+      ))}
     </div>
   );
   const stat = (label, value, color) => (
@@ -12949,6 +12964,8 @@ export default function App({ handoff, bridge }) {
         </AccordionSection>
 
         <AccordionSection isOpen={sectionsOpen.layup} onToggle={() => toggleSection("layup")} title={t("sec.layup", "Layup / Materials")}>
+          {unitSwitch}
+          {isImperial() && <div style={{ color: C.labelDim, fontSize: 9.5, marginBottom: 10, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>Fabric weight is in ounces per square yard, widths in inches, and the materials list in yards, feet and pounds. Sheet thicknesses and the rest of the designer stay in mm. Cloth to cut, each layer: {rollYards(Math.ceil(ski.length + 50))} long.</div>}
           {(() => {
             const board = (ski.mode || "ski") === "snowboard";
             const recipes = board ? SNOWBOARD_LAYUP_RECIPES : LAYUP_RECIPES;
@@ -12990,7 +13007,7 @@ export default function App({ handoff, bridge }) {
             ];
             return (
               <div>
-                <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>Top of the ski is at the top. Move layers up or down to set the stack order; stiffness depends on where each layer sits. Fabric weight (g/m²) and stringer width are editable per layer.</div>
+                <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.45, fontFamily: "'JetBrains Mono', monospace" }}>Top of the ski is at the top. Move layers up or down to set the stack order; stiffness depends on where each layer sits. Fabric weight ({unitName("gsm")}) and stringer width are editable per layer.</div>
                 {stack.slice().reverse().map((L, ri) => {
                   const idx = stack.length - 1 - ri;
                   return (
@@ -13012,16 +13029,16 @@ export default function App({ handoff, bridge }) {
                           <div style={{ color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm(L)}</div>
                         )}
                         <div style={{ display: "flex", gap: 4, marginTop: 2, alignItems: "center", flexWrap: "wrap" }}>
-                          {L.kind === "uni" && <><input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>g/m²</span></>}
+                          {L.kind === "uni" && <><UnitInput kind="gsm" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} onChange={v => upd(idx, { gsm: v })} style={inp} label="Fabric weight"><input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /></UnitInput><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>{unitName("gsm")}</span></>}
                           {L.kind === "fabric" && (L.gsm0 != null ? (<>
-                            <input type="number" value={L.gsm0} step={25} min={0} onChange={e => upd(idx, { gsm0: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>0°</span>
-                            <input type="number" value={L.gsm45} step={25} min={0} onChange={e => upd(idx, { gsm45: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>±45 g/m² &nbsp;= {(L.gsm0 || 0) + (L.gsm45 || 0)} total</span>
+                            <UnitInput kind="gsm" value={L.gsm0} onChange={v => upd(idx, { gsm0: v })} min={0} style={{ ...inp, width: 50 }} label="0° weight"><input type="number" value={L.gsm0} step={25} min={0} onChange={e => upd(idx, { gsm0: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /></UnitInput><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>0°</span>
+                            <UnitInput kind="gsm" value={L.gsm45} onChange={v => upd(idx, { gsm45: v })} min={0} style={{ ...inp, width: 50 }} label="±45° weight"><input type="number" value={L.gsm45} step={25} min={0} onChange={e => upd(idx, { gsm45: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /></UnitInput><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>±45 {unitName("gsm")} &nbsp;= {say("gsm", (L.gsm0 || 0) + (L.gsm45 || 0), tidy((L.gsm0 || 0) + (L.gsm45 || 0)))} total</span>
                             <button onClick={() => upd(idx, { gsm0: undefined, gsm45: undefined })} title="back to a single total weight" style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, color: C.labelDim, borderRadius: 4, fontSize: 10, padding: "3px 7px", cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>single</button>
                           </>) : (<>
-                            <input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>g/m²</span>
-                            <button onClick={() => { const tot = L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm; const m = String(L.mat); const g0 = m.includes("Triax") ? Math.round(tot / 2) : m.includes("Uni") ? tot : 0;   /* starting guess only — real triaxes vary; enter your datasheet split */ upd(idx, { gsm0: g0, gsm45: tot - g0 }); }} title="Split into 0° and ±45° gram weights. Starts at a 50/50 guess — replace it with the split from your fabric's datasheet, since triaxes vary a lot." style={{ background: `${C.heading}22`, border: `1px solid ${C.heading}`, color: C.heading, borderRadius: 4, fontSize: 10, fontWeight: 700, padding: "3px 7px", cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>0° / ±45°</button>
+                            <UnitInput kind="gsm" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} onChange={v => upd(idx, { gsm: v })} style={inp} label="Fabric weight"><input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /></UnitInput><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>{unitName("gsm")}</span>
+                            <button onClick={() => { const tot = L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm; const m = String(L.mat); const g0 = m.includes("Triax") ? Math.round(tot / 2) : m.includes("Uni") ? tot : 0;   /* starting guess only — real triaxes vary; enter your datasheet split */ upd(idx, { gsm0: g0, gsm45: tidy(tot - g0) }); }} title="Split into 0° and ±45° gram weights. Starts at a 50/50 guess — replace it with the split from your fabric's datasheet, since triaxes vary a lot." style={{ background: `${C.heading}22`, border: `1px solid ${C.heading}`, color: C.heading, borderRadius: 4, fontSize: 10, fontWeight: 700, padding: "3px 7px", cursor: "pointer", fontFamily: "'JetBrains Mono', monospace" }}>0° / ±45°</button>
                           </>))}
-                          {L.kind === "uni" && <><input type="number" value={L.width || 0} step={5} min={0} onChange={e => upd(idx, { width: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>mm wide (0 = full width)</span></>}
+                          {L.kind === "uni" && <><UnitInput kind="mm" value={L.width || 0} onChange={v => upd(idx, { width: v })} min={0} style={{ ...inp, width: 50 }} label="Stringer width"><input type="number" value={L.width || 0} step={5} min={0} onChange={e => upd(idx, { width: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /></UnitInput><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>{unitName("mm")} wide (0 = full width)</span></>}
                           {L.kind === "metal" && <><input type="number" value={L.thick != null ? L.thick : (METALS[L.mat] || METALS.titanal).thick} step={0.1} min={0.1} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.4 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>mm</span></>}
                           {L.kind === "veneer" && <><select value={L.mat || "walnut"} onChange={e => upd(idx, { mat: e.target.value })} style={{ ...inp, width: "auto" }}>{Object.keys(VENEERS).map(k => <option key={k} value={k}>{VENEERS[k].name}</option>)}</select><input type="number" value={L.thick != null ? L.thick : 0.6} step={0.1} min={0.2} max={3} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.6 })} style={{ ...inp, width: 52 }} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>mm veneer</span></>}
                           {L.kind === "vds" && <><input type="number" value={L.thick != null ? L.thick : 0.2} step={0.1} min={0.1} max={2} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.2 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace" }}>mm rubber (damping)</span></>}
@@ -13072,7 +13089,7 @@ export default function App({ handoff, bridge }) {
                                 {legacyBlend && <div style={{ ...gLab, color: C.heading, marginBottom: 6, lineHeight: 1.45 }}>This design uses an older percentage mix ({ws.map(w => woodName(w.mat) + " " + (w.pct || 0) + "%").join(", ")}). Mixed-wood cores are now set up as strips. <button onClick={() => regen({ a: ws[0].mat, b: ws[1].mat, n: 3, w: needW })} style={{ ...btn2, marginLeft: 4 }}>Convert to strips</button></div>}
                                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
                                   <span style={hLab}>Wood</span>{woodSel(ws[0].mat, v => oneWood(v))}
-                                  <span style={gLab}>density</span><input type="number" value={ws[0].density != null ? ws[0].density : m.density} min={0} step={10} onChange={e => upd(idx, { woods: [{ ...ws[0], pct: 100, density: e.target.value === "" ? undefined : (parseFloat(e.target.value) || 0) }] })} style={{ ...inp, width: 56 }} /><span style={gLab}>kg/m{"\u00b3"}</span>
+                                  <span style={gLab}>density</span><UnitInput kind="density" value={ws[0].density != null ? ws[0].density : m.density} onChange={v => upd(idx, { woods: [{ ...ws[0], pct: 100, density: v }] })} min={0} style={{ ...inp, width: 56 }} label="Wood density"><input type="number" value={ws[0].density != null ? ws[0].density : m.density} min={0} step={10} onChange={e => upd(idx, { woods: [{ ...ws[0], pct: 100, density: e.target.value === "" ? undefined : (parseFloat(e.target.value) || 0) }] })} style={{ ...inp, width: 56 }} /></UnitInput><span style={gLab}>{unitName("density")}</span>
                                 </div>
                                 <button onClick={() => regen({ a: ws[0].mat, b: ws[1] ? ws[1].mat : (woodKeys.find(k => k !== ws[0].mat) || ws[0].mat), n: 3, w: needW })} style={btn2}>+ Mix in a second wood (strips)</button>
                               </div>);
@@ -13091,7 +13108,7 @@ export default function App({ handoff, bridge }) {
                                 <span style={hLab}>Wood 1</span><div>{woodSel(woodA, v => regen({ a: v }))}</div>
                                 <span style={hLab}>Wood 2</span><div>{woodSel(woodB, v => regen({ b: v }))}</div>
                                 <span style={hLab}>Number of strips</span><div><NumberInput value={strips.length} min={1} max={41} step={1} onCommit={v => regen({ n: v })} style={{ ...inp, width: 60, fontSize: 12 }} /></div>
-                                <span style={hLab}>Core width</span><div style={{ display: "flex", alignItems: "center", gap: 6 }}><NumberInput value={coreW} min={10} max={600} step={1} onCommit={v => regen({ w: v })} style={{ ...inp, width: 70, fontSize: 12 }} /><span style={gLab}>mm (widest point of this core: {needW} mm)</span></div>
+                                <span style={hLab}>Core width</span><div style={{ display: "flex", alignItems: "center", gap: 6 }}><UnitInput kind="mm" value={coreW} onChange={v => regen({ w: v })} min={10} max={600} label="Core width" style={{ ...inp, width: 70, fontSize: 12 }}><NumberInput value={coreW} min={10} max={600} step={1} onCommit={v => regen({ w: v })} style={{ ...inp, width: 70, fontSize: 12 }} /></UnitInput><span style={gLab}>{unitName("mm")} (widest point of this core: {say("mm", needW, needW + " mm")})</span></div>
                               </div>
                               <div style={{ ...gLab, lineHeight: 1.45, marginBottom: 8 }}>Changing any of these divides the width evenly and alternates the two woods. Then change any strip below. Strip 1 is the left edge, looking down on the top with the tip pointing away.</div>
                               {strips.map((s, si) => (
@@ -13099,14 +13116,14 @@ export default function App({ handoff, bridge }) {
                                   <span style={{ width: 12, height: 12, borderRadius: 2, background: coreWoodColor(s.mat), display: "inline-block", flex: "none" }} />
                                   <span style={{ ...hLab, width: 22 }}>{si + 1}</span>
                                   {woodSel(s.mat, v => setStrip(si, { mat: v, density: undefined }))}
-                                  <NumberInput value={s.width} min={0.5} max={600} step={0.5} onCommit={v => setStrip(si, { width: v })} style={{ ...inp, width: 62, fontSize: 12 }} /><span style={gLab}>mm</span>
+                                  <UnitInput kind="mm" value={s.width} onChange={v => setStrip(si, { width: v })} min={0.5} max={600} label={"Strip " + (si + 1) + " width"} style={{ ...inp, width: 62, fontSize: 12 }}><NumberInput value={s.width} min={0.5} max={600} step={0.5} onCommit={v => setStrip(si, { width: v })} style={{ ...inp, width: 62, fontSize: 12 }} /></UnitInput><span style={gLab}>{unitName("mm")}</span>
                                   <button onClick={() => moveStrip(si, -1)} disabled={si === 0} title="Move toward the left edge" style={{ background: "transparent", border: "none", color: si === 0 ? C.inputBorder : C.label, cursor: si === 0 ? "default" : "pointer", fontSize: 12 }}>{"\u25B2"}</button>
                                   <button onClick={() => moveStrip(si, 1)} disabled={si === strips.length - 1} title="Move toward the right edge" style={{ background: "transparent", border: "none", color: si === strips.length - 1 ? C.inputBorder : C.label, cursor: si === strips.length - 1 ? "default" : "pointer", fontSize: 12 }}>{"\u25BC"}</button>
                                 </div>))}
                               <div style={{ ...hLab, marginTop: 6, color: Math.abs(totW - coreW) > 0.05 ? "#e8552a" : C.labelDim }}>
-                                Strips add up to {Math.round(totW * 10) / 10} mm of the {coreW} mm core width.{Math.abs(totW - coreW) > 0.05 ? " Adjust a strip so they match." : ""}
+                                Strips add up to {say("mm", totW, Math.round(totW * 10) / 10 + " mm")} of the {say("mm", coreW, coreW + " mm")} core width.{Math.abs(totW - coreW) > 0.05 ? " Adjust a strip so they match." : ""}
                               </div>
-                              {coreW + 0.05 < needW && <div style={{ ...hLab, color: "#e8552a", marginTop: 3 }}>The core width is narrower than this core's widest point ({needW} mm), so the strips won't reach the edges there.</div>}
+                              {coreW + 0.05 < needW && <div style={{ ...hLab, color: "#e8552a", marginTop: 3 }}>The core width is narrower than this core's widest point ({say("mm", needW, needW + " mm")}), so the strips won't reach the edges there.</div>}
                               <div style={{ ...gLab, marginTop: 6, lineHeight: 1.45 }}>See the strips from above in the Layup view. Flex and weight use the wood actually inside the core at each point along the ski ({species.map(woodName).join(", ")}).</div>
                             </div>);
                           })()}
@@ -13158,7 +13175,7 @@ export default function App({ handoff, bridge }) {
             const numRow = (lab, key, min, max, step) => (
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
                 <span style={{ color: C.label, fontSize: 10.5, fontFamily: "'JetBrains Mono', monospace", width: 84 }}>{lab}</span>
-                <NumberInput value={ins[key]} min={min} max={max} step={step} onCommit={v => up({ [key]: v })} style={inp} />
+                {(box => max > 1 ? <><UnitInput kind="mm" value={ins[key]} min={min} max={max} onChange={v => up({ [key]: v })} style={inp} label={lab}>{box}</UnitInput>{isImperial() && <span style={{ color: C.labelDim, fontSize: 10 }}>in</span>}</> : box)(<NumberInput value={ins[key]} min={min} max={max} step={step} onCommit={v => up({ [key]: v })} style={inp} />)}
               </div>
             );
             return (
@@ -13179,14 +13196,14 @@ export default function App({ handoff, bridge }) {
                 {(() => { const ip = insertProps(ins); const cell = { width: 58, background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "3px 6px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box" }; const lb = { color: C.labelDim, fontSize: 10, fontFamily: "'JetBrains Mono', monospace" }; return (
                   <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap", alignItems: "center" }}>
                     <span style={lb}>thick</span><input type="number" step={0.1} min={0.1} value={ip.thick} onChange={e => up({ thick: parseFloat(e.target.value) || 0 })} style={cell} /><span style={lb}>mm</span>
-                    <span style={lb}>ρ</span><input type="number" step={10} min={0} value={ip.density} onChange={e => up({ density: parseFloat(e.target.value) || 0 })} style={cell} /><span style={lb}>kg/m³</span>
-                    <span style={lb} title="Areal weight (fabric weight). Sets density for the given thickness: g/m² = density × thickness.">g/m²</span><input type="number" step={10} min={0} value={Math.round(ip.density * ip.thick)} onChange={e => { const gsm = parseFloat(e.target.value) || 0; up({ density: ip.thick > 0 ? gsm / ip.thick : ip.density }); }} style={cell} />
+                    <span style={lb}>ρ</span><UnitInput kind="density" value={ip.density} onChange={v => up({ density: v })} min={0} style={{ ...cell, width: 68 }} label="Density"><input type="number" step={10} min={0} value={ip.density} onChange={e => up({ density: parseFloat(e.target.value) || 0 })} style={cell} /></UnitInput><span style={lb}>{unitName("density")}</span>
+                    <span style={lb} title="Areal weight (fabric weight). Sets density for the given thickness: g/m² = density × thickness.">{unitName("gsm")}</span><UnitInput kind="gsm" value={Math.round(ip.density * ip.thick)} onChange={v => up({ density: ip.thick > 0 ? v / ip.thick : ip.density })} min={0} style={{ ...cell, width: 68 }} label="Weight"><input type="number" step={10} min={0} value={Math.round(ip.density * ip.thick)} onChange={e => { const gsm = parseFloat(e.target.value) || 0; up({ density: ip.thick > 0 ? gsm / ip.thick : ip.density }); }} style={cell} /></UnitInput>
                     <span style={lb}>E</span><input type="number" step={500} min={0} value={ip.E} onChange={e => up({ E: parseFloat(e.target.value) || 0 })} style={cell} /><span style={lb}>MPa</span>
-                    <span style={lb} title="Skive: ramps stiffness to zero over this length at each end, like a beveled metal insert. 0 = square ends (sharp flex step).">end taper</span><input type="number" step={5} min={0} value={ins.endTaper != null ? ins.endTaper : 0} onChange={e => up({ endTaper: parseFloat(e.target.value) || 0 })} style={cell} /><span style={lb}>mm</span>
+                    <span style={lb} title="Skive: ramps stiffness to zero over this length at each end, like a beveled metal insert. 0 = square ends (sharp flex step).">end taper</span><UnitInput kind="mm" value={ins.endTaper != null ? ins.endTaper : 0} onChange={v => up({ endTaper: v })} min={0} style={cell} label="End taper"><input type="number" step={5} min={0} value={ins.endTaper != null ? ins.endTaper : 0} onChange={e => up({ endTaper: parseFloat(e.target.value) || 0 })} style={cell} /></UnitInput><span style={lb}>{unitName("mm")}</span>
                   </div>
                 ); })()}
                 {(() => { let g = 0; try { const pl = insertPolys(ski, ins); let a = Math.abs(_polyArea(pl.outer)); if (pl.inner) a -= Math.abs(_polyArea(pl.inner)); const ip = insertProps(ins); g = a * ip.thick * ip.density / 1e6; } catch (e) {} return (
-                  <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 6, fontFamily: "'JetBrains Mono', monospace" }}>weight ≈ <span style={{ color: C.value }}>{g.toFixed(0)} g</span> per ski (density × area × thickness)</div>
+                  <div style={{ color: C.labelDim, fontSize: 10, marginBottom: 6, fontFamily: "'JetBrains Mono', monospace" }}>weight ≈ <span style={{ color: C.value }}>{say("g", g, g.toFixed(0) + " g")}</span> per ski (density × area × thickness)</div>
                 ); })()}
                 {numRow("Start 0-1", "posStart", 0, 1, 0.01)}
                 {numRow("End 0-1", "posEnd", 0, 1, 0.01)}
@@ -13455,21 +13472,22 @@ export default function App({ handoff, bridge }) {
               return Math.round(Object.keys(qv).reduce((s, k) => s + qv[k] * (bomPrices[k] || 0), 0));
             })()}
           </span>}>
+          {unitSwitch}
           <div style={{ color: C.labelDim, fontSize: 10.5, marginBottom: 8, lineHeight: 1.4, fontFamily: "'JetBrains Mono', monospace" }}>
             Estimated from geometry + layup. Prices are editable (USD) and saved on this device. A rough guide, not a quote.
             {!pourEst && camOpt.sidewallMethod !== "pour" && ski.layup && ski.layup.sidewall && ski.layup.sidewall.mat === "pu" && <div style={{ marginTop: 6 }}>Pouring the sidewalls? In the CAM workspace, set Sidewalls to In a channel, filled with Poured poly, and the urethane to mix is added here.</div>}
           </div>
           {(() => {
             const rows = [
-              { key: "wood", label: "Wood core", qty: bom.coreVolL, disp: `${bom.coreVolL.toFixed(2)} L`, unit: "$/L" },
-              { key: "glass", label: `Fabric (${bom.glassLayers}/side)`, qty: bom.glassM2, disp: `${bom.glassM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
-              ...(bom.metalM2 > 0 ? [{ key: "metal", label: "Metal laminate", qty: bom.metalM2, disp: `${bom.metalM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" }] : []),
-              ...(bom.carbonM2 > 0 ? [{ key: "carbon", label: `UD stringer (${bom.carbonLayers}/side)`, qty: bom.carbonM2, disp: `${bom.carbonM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" }] : []),
-              { key: "edge", label: `Steel edge (${bom.edgeWrap})`, qty: bom.edgeLenM, disp: `${bom.edgeLenM.toFixed(2)} m`, unit: "$/m" },
-              { key: "base", label: "Base (P-tex)", qty: bom.baseM2, disp: `${bom.baseM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
-              { key: "topsheet", label: "Topsheet", qty: bom.topsheetM2, disp: `${bom.topsheetM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
-              { key: "epoxy", label: "Epoxy (wet-out)", qty: bom.epoxyKg, disp: `${bom.epoxyKg.toFixed(2)} kg`, unit: "$/kg" },
-              ...(pourEst ? [{ key: "urethane", label: "Sidewall urethane", qty: pourEst.liters, disp: `${pourAmount(pourEst.liters)}, ${pourEst.kg.toFixed(2)} kg`, unit: "$/L" }] : []),
+              { key: "wood", label: "Wood core", qty: bom.coreVolL, disp: sayFixed("woodL", bom.coreVolL, `${bom.coreVolL.toFixed(2)} L`), kind: "woodL" },
+              { key: "glass", label: `Fabric (${bom.glassLayers}/side)`, qty: bom.glassM2, disp: sayFixed("m2", bom.glassM2, `${bom.glassM2.toFixed(2)} m\u00B2`), kind: "m2" },
+              ...(bom.metalM2 > 0 ? [{ key: "metal", label: "Metal laminate", qty: bom.metalM2, disp: sayFixed("m2", bom.metalM2, `${bom.metalM2.toFixed(2)} m\u00B2`), kind: "m2" }] : []),
+              ...(bom.carbonM2 > 0 ? [{ key: "carbon", label: `UD stringer (${bom.carbonLayers}/side)`, qty: bom.carbonM2, disp: sayFixed("m2", bom.carbonM2, `${bom.carbonM2.toFixed(2)} m\u00B2`), kind: "m2" }] : []),
+              { key: "edge", label: `Steel edge (${bom.edgeWrap})`, qty: bom.edgeLenM, disp: sayFixed("m", bom.edgeLenM, `${bom.edgeLenM.toFixed(2)} m`), kind: "m" },
+              { key: "base", label: "Base (P-tex)", qty: bom.baseM2, disp: sayFixed("m2", bom.baseM2, `${bom.baseM2.toFixed(2)} m\u00B2`), kind: "m2" },
+              { key: "topsheet", label: "Topsheet", qty: bom.topsheetM2, disp: sayFixed("m2", bom.topsheetM2, `${bom.topsheetM2.toFixed(2)} m\u00B2`), kind: "m2" },
+              { key: "epoxy", label: "Epoxy (wet-out)", qty: bom.epoxyKg, disp: sayFixed("kg", bom.epoxyKg, `${bom.epoxyKg.toFixed(2)} kg`), kind: "kg" },
+              ...(pourEst ? [{ key: "urethane", label: "Sidewall urethane", qty: pourEst.liters, disp: `${pourAmount(pourEst.liters)}, ${sayFixed("kg", pourEst.kg, `${pourEst.kg.toFixed(2)} kg`)}`, kind: "L" }] : []),
               ...(bom.inserts > 0 ? [{ key: "insert", label: "Inserts", qty: bom.inserts, disp: `${bom.inserts} ea`, unit: "$/ea" }] : []),
             ];
             const total = rows.reduce((s, r) => s + r.qty * (bomPrices[r.key] || 0), 0);
@@ -13483,10 +13501,10 @@ export default function App({ handoff, bridge }) {
                       <div style={cellL}>{r.label}</div>
                       <div style={cellD}>{r.disp}</div>
                     </div>
-                    <div style={{ ...cellD, textAlign: "right" }}>{r.unit}</div>
-                    <input type="number" value={bomPrices[r.key]} min={0} step={0.5}
+                    <div style={{ ...cellD, textAlign: "right" }}>{r.kind ? "$/" + unitName(r.kind) : r.unit}</div>
+                    <UnitInput kind={r.kind || "m2"} value={bomPrices[r.key]} onChange={v => setBomPrices(p => ({ ...p, [r.key]: v }))} min={0} price label={r.label + " price"} style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 4px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box", textAlign: "center" }}><input type="number" value={bomPrices[r.key]} min={0} step={0.5}
                       onChange={e => setBomPrices(p => ({ ...p, [r.key]: parseFloat(e.target.value) || 0 }))}
-                      style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 4px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box", textAlign: "center" }} />
+                      style={{ width: "100%", background: C.inputBg, border: `1px solid ${C.inputBorder}`, borderRadius: 3, padding: "4px 4px", color: C.value, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", outline: "none", boxSizing: "border-box", textAlign: "center" }} /></UnitInput>
                     <div style={{ ...cellL, textAlign: "right" }}>${(r.qty * (bomPrices[r.key] || 0)).toFixed(0)}</div>
                   </div>
                 ))}
@@ -13495,11 +13513,11 @@ export default function App({ handoff, bridge }) {
                   <span style={{ color: C.heading, fontSize: 16, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" }}>${total.toFixed(0)}</span>
                 </div>
                 <div style={{ display: "flex", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
-                  {stat("Core mass", `~${bom.coreMassKg.toFixed(2)} kg`, C.heading)}
-                  {stat("Core blank", `${bom.blank.L}\u00D7${bom.blank.W}\u00D7${bom.blank.T} mm`)}
-                  {stat("Planform", `${(bom.areaM2 * 1e4).toFixed(0)} cm\u00B2`)}
-                  {bom.insertMassKg > 0 && stat("Inserts", `~${bom.insertMassKg.toFixed(2)} kg`, C.heading)}
-                  {bom.sidewallMassKg > 0 && stat("Sidewalls", `~${bom.sidewallMassKg.toFixed(2)} kg`, C.heading)}
+                  {stat("Core mass", "~" + sayFixed("kg", bom.coreMassKg, `${bom.coreMassKg.toFixed(2)} kg`), C.heading)}
+                  {stat("Core blank", isImperial() ? cutSize(bom.blank.L, bom.blank.W, bom.blank.T) : `${bom.blank.L}\u00D7${bom.blank.W}\u00D7${bom.blank.T} mm`)}
+                  {stat("Planform", sayFixed("m2", bom.areaM2, `${(bom.areaM2 * 1e4).toFixed(0)} cm\u00B2`))}
+                  {bom.insertMassKg > 0 && stat("Inserts", "~" + sayFixed("kg", bom.insertMassKg, `${bom.insertMassKg.toFixed(2)} kg`), C.heading)}
+                  {bom.sidewallMassKg > 0 && stat("Sidewalls", "~" + sayFixed("kg", bom.sidewallMassKg, `${bom.sidewallMassKg.toFixed(2)} kg`), C.heading)}
                 </div>
               </>
             );
