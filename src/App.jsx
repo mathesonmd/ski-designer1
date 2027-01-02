@@ -642,6 +642,7 @@ const DEFAULT_LAYUP={wood:"poplar",glass:"triax23",glassLayers:1,fabricSplit:fal
 const SKI_VIEWS = ["plan", "profile", "core", "flex", "layers"];
 const DEFAULT_SKI={
   designName: "Untitled Design",
+  bendAllowance: true,   // on for new designs; designs saved before this setting stay off (see the loaders)
   mode: "ski",       // "ski" | "snowboard". Snowboard mode reveals stance/setback/insert controls
                      // and renders + exports binding inserts; the geometry engine is shared.
   length:1800,tipWidth:132,waistWidth:98,tailWidth:120,
@@ -727,7 +728,7 @@ const WHATS_NEW = {
     { title: "A new 3D view",
       body: "The 3D view now shows your design's real outline and layup thickness in a photo studio, turning slowly. Jump to the top, base or side, stand it up or lay it down, and zoom in close. Save images gives you four large pictures, and Save video records one full turn." },
     { title: "Shorten the mold for the bend",
-      body: "Under Side Profile you now see how long your design is once it's pressed. Turn on Shorten the mold for the bend and the molds come out at that length, so the ends of your flat parts land where the mold has them. It starts off, so your files don't change until you turn it on." },
+      body: "Under Side Profile you now see how long your design is once it's pressed. With Shorten the mold for the bend on, the molds come out at that length, so the ends of your flat parts land where the mold has them. It's on for new designs. Designs you already saved keep it off, so their files don't change until you turn it on." },
     { title: "Snowboards: race plate mounts",
       body: "Under Stance & Inserts, Race plate adds the inserts for an alpine race plate to your binding inserts: Allflex for men's GS, Allflex for slalom and women's GS, or rows you enter from your own plate's drawing (UPM, for example). They show on the plan view and go into the DXF and the CNC insert holes. Makers change these patterns, so check the holes against your plate before you drill. Suggested by Christopher Chabot." },
     { title: "Snowboards: choose how many insert rows",
@@ -895,10 +896,12 @@ function parseDesignFile(jsonText) {
     }
     return out;
   };
-  const hadShape = ski.sidecutShape !== undefined;
+  const hadShape = ski.sidecutShape !== undefined, hadBend = ski.bendAllowance !== undefined;
   ski = mergeDefaults(DEFAULT_SKI, ski);
   // Files saved before the sidecut-shape setting keep their original (blended) outline.
   if (!hadShape) ski.sidecutShape = "blended";
+  // Files saved before the bend allowance keep their full-length mold, so it still matches one already made.
+  if (!hadBend) ski.bendAllowance = false;
 
   // Rocker-link migration: files saved before the linked/unlinked feature won't have rockerLinked or
   // the takeoff lengths. Default them to LINKED with takeoff = the file's own contacts, so old designs
@@ -2050,7 +2053,7 @@ function sideProfileHeightAt(ski, xmm) {
 }
 
 function makePreset(name,dims,tipR,tipL,tailR,tailL,tipSym,tailSym,profile,core,layup){
-  const base={name,waistPosition:0.48,edgeInset:2.0,coreInset:5,sidecutShape:"single",...dims,tipNodesR:tipR,tipNodesL:tipL||tipR,tailNodesR:tailR,tailNodesL:tailL||tailR,
+  const base={name,bendAllowance:true,waistPosition:0.48,edgeInset:2.0,coreInset:5,sidecutShape:"single",...dims,tipNodesR:tipR,tipNodesL:tipL||tipR,tailNodesR:tailR,tailNodesL:tailL||tailR,
     tipSymmetric:tipSym!==false,tailSymmetric:tailSym!==false,...profile,
     coreProfile:core||makeDefaultCore(),layup:layup||{...DEFAULT_LAYUP}};
   // Pin the core's contact/end nodes to THIS preset's contact positions (its tip/tail length differ).
@@ -8876,6 +8879,7 @@ function decodeDesign(str) {
     // Backfill any keys missing from older shares so renders don't break.
     const out = { ...DEFAULT_SKI, ...obj };
     if (obj.sidecutShape === undefined) out.sidecutShape = "blended";   // links made before the setting keep their shape
+    if (obj.bendAllowance === undefined) out.bendAllowance = false;   // and their full-length mold
     for (const k of Object.keys(DEFAULT_SKI)) {
       const bv = DEFAULT_SKI[k], lv = obj[k];
       if (bv && lv && typeof bv === "object" && typeof lv === "object" && !Array.isArray(bv) && !Array.isArray(lv)) {
@@ -9931,6 +9935,7 @@ function classBuildSki(model, lengthIdx, lay) {
   const len = model.lengths[Math.min(lengthIdx, model.lengths.length - 1)];
   const base = PRESETS.find(p => p.name === len.preset) || PRESETS[0];
   const ski = JSON.parse(JSON.stringify(base));
+  ski.bendAllowance = false;   // the class page keeps making the same files it always has
   if (len.mm && len.mm !== ski.length) {
     const f = len.mm / ski.length;
     for (const k of ["length", "tipLength", "tailLength", "tipRockerLen", "tailRockerLen"]) if (typeof ski[k] === "number") ski[k] = Math.round(ski[k] * f);
@@ -12521,7 +12526,7 @@ export default function App({ handoff, bridge }) {
 
         <AccordionSection isOpen={sectionsOpen.sideProfile} onToggle={() => toggleSection("sideProfile")} title={t("sec.sideProfile", "Side Profile")}>
           <RockerProfileField ski={ski} setSki={setSki} C={C} />
-          <label style={{ display: "flex", alignItems: "center", gap: 7, margin: "8px 0 2px", color: C.label, fontSize: 12, cursor: "pointer" }} title="The rocker line, mold ribs and carved mold come out at the pressed length, so the ends of your flat parts land where the mold has them. Leave it off to match a mold you have already made.">
+          <label style={{ display: "flex", alignItems: "center", gap: 7, margin: "8px 0 2px", color: C.label, fontSize: 12, cursor: "pointer" }} title="The rocker line, mold ribs and carved mold come out at the pressed length, so the ends of your flat parts land where the mold has them. Turn it off to match a mold you have already made.">
             <input type="checkbox" checked={!!ski.bendAllowance} onChange={e => { const on = e.target.checked; setSki(s => ({ ...s, bendAllowance: on })); }} />Shorten the mold for the bend
           </label>
           <div style={{ color: C.labelDim, fontSize: 11, marginBottom: 6 }}>{ski.length} mm flat, {bendOf(ski, sideProfileHeightAt).pressed.toFixed(1)} mm once pressed</div>

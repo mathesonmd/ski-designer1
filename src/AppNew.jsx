@@ -723,6 +723,7 @@ const DEFAULT_LAYUP={wood:"poplar",glass:"triax23",glassLayers:1,fabricSplit:fal
 const SKI_VIEWS = ["plan", "profile", "core", "flex", "layers"];
 const DEFAULT_SKI={
   designName: "Untitled Design",
+  bendAllowance: true,   // on for new designs; designs saved before this setting stay off (see the loaders)
   mode: "ski",       // "ski" | "snowboard". Snowboard mode reveals stance/setback/insert controls
                      // and renders + exports binding inserts; the geometry engine is shared.
   length:1800,tipWidth:132,waistWidth:98,tailWidth:120,
@@ -810,7 +811,7 @@ const WHATS_NEW = {
     { title: "Download the whole build in one zip",
       body: "Under Export, Everything for this build puts the cut files, mold line, print templates, build packet and your design file in one zip. In the CAM workspace, core jobs have a button for every G-code file, numbered in the order you run them." },
     { title: "Shorten the mold for the bend",
-      body: "Under Profile, Rocker shows how long your design is once it's pressed. Turn on Shorten the mold for the bend and the molds come out at that length, so the ends of your flat parts land where the mold has them. It starts off, so your files don't change until you turn it on." },
+      body: "Under Profile, Rocker shows how long your design is once it's pressed. With Shorten the mold for the bend on, the molds come out at that length, so the ends of your flat parts land where the mold has them. It's on for new designs. Designs you already saved keep it off, so their files don't change until you turn it on." },
     { title: "Cassette plate",
       body: "Under Export, Cassette plate draws a plate that carries the layup into the press, with holes for pins that hold the steel edge in place. Prompted by Christopher Chabot's question about supporting a cassette." },
     { title: "Use the designer without internet",
@@ -1064,10 +1065,12 @@ function parseDesignFile(jsonText) {
     }
     return out;
   };
-  const hadShape = ski.sidecutShape !== undefined;
+  const hadShape = ski.sidecutShape !== undefined, hadBend = ski.bendAllowance !== undefined;
   ski = mergeDefaults(DEFAULT_SKI, ski);
   // Files saved before the sidecut-shape setting keep their original (blended) outline.
   if (!hadShape) ski.sidecutShape = "blended";
+  // Files saved before the bend allowance keep their full-length mold, so it still matches one already made.
+  if (!hadBend) ski.bendAllowance = false;
 
   // Rocker-link migration: files saved before the linked/unlinked feature won't have rockerLinked or
   // the takeoff lengths. Default them to LINKED with takeoff = the file's own contacts, so old designs
@@ -2219,7 +2222,7 @@ function sideProfileHeightAt(ski, xmm) {
 }
 
 function makePreset(name,dims,tipR,tipL,tailR,tailL,tipSym,tailSym,profile,core,layup){
-  const base={name,waistPosition:0.48,edgeInset:2.0,coreInset:5,sidecutShape:"single",...dims,tipNodesR:tipR,tipNodesL:tipL||tipR,tailNodesR:tailR,tailNodesL:tailL||tailR,
+  const base={name,bendAllowance:true,waistPosition:0.48,edgeInset:2.0,coreInset:5,sidecutShape:"single",...dims,tipNodesR:tipR,tipNodesL:tipL||tipR,tailNodesR:tailR,tailNodesL:tailL||tailR,
     tipSymmetric:tipSym!==false,tailSymmetric:tailSym!==false,...profile,
     coreProfile:core||makeDefaultCore(),layup:layup||{...DEFAULT_LAYUP}};
   // Pin the core's contact/end nodes to THIS preset's contact positions (its tip/tail length differ).
@@ -9016,6 +9019,7 @@ function decodeDesign(str) {
     // Backfill any keys missing from older shares so renders don't break.
     const out = { ...DEFAULT_SKI, ...obj };
     if (obj.sidecutShape === undefined) out.sidecutShape = "blended";   // links made before the setting keep their shape
+    if (obj.bendAllowance === undefined) out.bendAllowance = false;   // and their full-length mold
     for (const k of Object.keys(DEFAULT_SKI)) {
       const bv = DEFAULT_SKI[k], lv = obj[k];
       if (bv && lv && typeof bv === "object" && typeof lv === "object" && !Array.isArray(bv) && !Array.isArray(lv)) {
@@ -10562,6 +10566,7 @@ function classBuildSki(model, lengthIdx, lay) {
   const len = model.lengths[Math.min(lengthIdx, model.lengths.length - 1)];
   const base = PRESETS.find(p => p.name === len.preset) || PRESETS[0];
   const ski = JSON.parse(JSON.stringify(base));
+  ski.bendAllowance = false;   // the class page keeps making the same files it always has
   if (len.mm && len.mm !== ski.length) {
     const f = len.mm / ski.length;
     for (const k of ["length", "tipLength", "tailLength", "tipRockerLen", "tailRockerLen"]) if (typeof ski[k] === "number") ski[k] = Math.round(ski[k] * f);
@@ -12418,7 +12423,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                   <Switch label="Shorten the mold for the bend" checked={!!ski.bendAllowance} onChange={v => setSki(s => ({ ...s, bendAllowance: v }))} />
                   <p className="note">{ski.length} mm flat, <b>{b.pressed.toFixed(1)} mm</b> once pressed.</p>
                 </>); })()}
-                <Tip>Flat parts lose a little length when they bend up into the tip and tail. Turn this on and the rocker line, mold ribs and carved mold come out at the pressed length, so the contacts and ends of your flat parts land where the mold has them. The flat parts don't change. Leave it off to match a mold you have already made.</Tip>
+                <Tip>Flat parts lose a little length when they bend up into the tip and tail. With this on, the rocker line, mold ribs and carved mold come out at the pressed length, so the contacts and ends of your flat parts land where the mold has them. The flat parts don't change. Turn it off to match a mold you have already made.</Tip>
               </Group>
               <Group k="camber" title="Camber">
                 {inputField("Camber height", "camberHeight", -10, 10, 0.5)}
