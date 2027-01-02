@@ -1,7 +1,14 @@
 import { useState, useRef, useEffect, useCallback, useMemo, useContext, createContext } from "react";
 import { createPortal } from "react-dom";
 import { moldRibPolys } from "./moldRibs.js";
+import { bendOf, pressedSki } from "./bend.js";
+import Ski3D from "./Ski3D.jsx";
+import { cassettePlan, CASSETTE_DEFAULTS } from "./cassette.js";
+import { makeZip, saveBlob } from "./zip.js";
 import PressCavity from "./PressCavity.jsx";
+import { FLAT_TAIL_LIMITS, defaultFlatTail, flatTailNodes, flatTailSize } from "./flatTail.js";
+import UnitInput from "./UnitInput.jsx";
+import { cutSize, fabricWeight, isImperial, rollYards, say, sayFixed, setUnitSystem, tidy, unitName, unitSystem } from "./units.js";
 
 // ══════════════ BLACK CHAPEL THEME ══════════════
 // The look is shared with the Black Chapel Guitar Designer: white panels, gray wells for boxes, one blue for
@@ -628,6 +635,22 @@ function makeSwallowtail(prongX, notchY) {
 function makeSwallowTailR() { return makeSwallowtail(); }
 function makeSwallowTailL() { return makeSwallowtail(); }
 
+// Which tail shape is on: "flat" (src/flatTail.js), "swallow" or "round".
+function tailShapeOf(s) {
+  if (s.tipTailSym) return "round";
+  if (s.flatTail) return "flat";
+  return s.swallowtail || (s.tailNodesR || []).some(n => n.role === "prong" || n.role === "notch") ? "swallow" : "round";
+}
+function withTailShape(s, shape) {
+  if (shape === "round") return { ...s, flatTail: null, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() };
+  if (shape === "flat") return { ...s, flatTail: s.flatTail || defaultFlatTail(s), swallowtail: false, tipTailSym: false, tailSymmetric: true, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() };
+  const patch = { ...s, flatTail: null, swallowtail: true, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: makeSwallowtail(), tailNodesL: makeSwallowtail() };
+  // A swallowtail is centerline-symmetric — clear any advanced L/R asymmetry so you don't have to hunt for a toggle.
+  if (s.asymSidecut) { patch.asymSidecut = false; patch.waistWidth = Math.round(((s.waistOutside ?? s.waistWidth) + (s.waistInside ?? s.waistWidth)) / 2); }
+  if (s.asymContact) { patch.asymContact = false; patch.tipLength = Math.round(((s.tipLengthOutside ?? s.tipLength) + (s.tipLengthInside ?? s.tipLength)) / 2); patch.tailLength = Math.round(((s.tailLengthOutside ?? s.tailLength) + (s.tailLengthInside ?? s.tailLength)) / 2); }
+  return patch;
+}
+
 // Default core thickness profile. The wood core proper runs between the tip and tail CONTACT points;
 // past the contacts it stays flat & thin (filler territory), so we taper to 2mm at each contact and
 // hold 2mm out to the ends. Two nodes are flagged `contact:'tail'|'tip'` — these are pinned to the
@@ -719,6 +742,7 @@ const DEFAULT_LAYUP={wood:"poplar",glass:"triax23",glassLayers:1,fabricSplit:fal
 const SKI_VIEWS = ["plan", "profile", "core", "flex", "layers"];
 const DEFAULT_SKI={
   designName: "Untitled Design",
+  bendAllowance: true,   // on for new designs; designs saved before this setting stay off (see the loaders)
   mode: "ski",       // "ski" | "snowboard". Snowboard mode reveals stance/setback/insert controls
                      // and renders + exports binding inserts; the geometry engine is shared.
   length:1800,tipWidth:132,waistWidth:98,tailWidth:120,
@@ -792,15 +816,33 @@ const BCSKI_FORMAT = "bcs.ski-design";
 const BCSKI_FORMAT_VERSION = 1;
 const APP_VERSION = "1.0";
 // Build stamp shown in the side panel footer, so you can tell which upload the live site is running.
-const APP_BUILD = "2026-12-30";
+const APP_BUILD = "2027-01-01";
 // ── What's new ──
 // Shown once to returning users when `id` changes. Each item can take them to the spot: `go` is what to open
 // ("dimensions" = the Dimensions panel, "plan" = the plan view, "cam" = the CAM workspace on Core with inserts),
 // `target` is the data-wn attribute of the element to highlight. Change `id` and the items for each release.
 const WHATS_NEW = {
-  id: "2026-12-30",
+  id: "2027-01-02",
   title: "What's new",
   items: [
+    { title: "A new 3D view",
+      body: "3D at the top now shows your design's real outline and layup thickness in a photo studio, turning slowly. Jump to the top, base or side, stand it up or lay it down, and zoom in close. Save images gives you four large pictures, and Save video records one full turn." },
+    { title: "Download the whole build in one zip",
+      body: "Under Export, Everything for this build puts the cut files, mold line, print templates, build packet and your design file in one zip. In the CAM workspace, core jobs have a button for every G-code file, numbered in the order you run them." },
+    { title: "Shorten the mold for the bend",
+      body: "Under Profile, Rocker shows how long your design is once it's pressed. With Shorten the mold for the bend on, the molds come out at that length, so the ends of your flat parts land where the mold has them. It's on for new designs. Designs you already saved keep it off, so their files don't change until you turn it on." },
+    { title: "Cassette plate",
+      body: "Under Export, Cassette plate draws a plate that carries the layup into the press, with holes for pins that hold the steel edge in place. Prompted by Christopher Chabot's question about supporting a cassette." },
+    { title: "Use the designer without internet",
+      body: "Under Help, Download the offline app saves the whole designer as one file. Open it in a browser in the shop, with no connection. The STEP export still needs internet." },
+    { title: "Press mold: longer, adjustable and marked ribs", go: "cam",
+      body: "Under Press mold in the CAM workspace, Extra past each end makes the ribs longer than the ski to carry the cassette. The top ribs can now be 3-section too, so both halves adjust together. And a V-bit can engrave the outermost rib with a ruler, the centers, the tip and tail ends, and the design's name; on a 3-section mold the end pieces get a scale for the length. The alignment holes on a 3-section mold are now laid out so one of them gives your design's exact length. Suggested by Christopher Chabot." },
+    { title: "Tip and tail labels on the cut files", go: "cam",
+      body: "The 2D and 3D previews in the CAM workspace now label the tail and tip ends, and the setup sheet says which way each one points. Suggested by Christopher Chabot." },
+    { title: "Flat tail", go: "plan",
+      body: "Under Shape, open Tip and tail. A third tail shape next to Rounded and Swallowtail: the end is cut straight across, as on race skis and boards. Set the width of the end and the corner radius, or drag a corner on the plan view. The outline, base and CNC files follow it. Suggested by Christopher Chabot." },
+    { title: "Imperial units in the layup",
+      body: "Under Layup, switch Units to Imperial to work in ounces per square yard and inches. The materials and cost and the build packet's materials list follow, with the length of cloth in yards. Designs are saved the same way in both. Suggested by Christopher Chabot." },
     { title: "Snowboards: race plate mounts",
       body: "Under Stance, Race plate adds the inserts for an alpine race plate to your binding inserts: Allflex for men's GS, Allflex for slalom and women's GS, or rows you enter from your own plate's drawing (UPM, for example). They show on the plan view and go into the DXF and the CNC insert holes. Makers change these patterns, so check the holes against your plate before you drill. Suggested by Christopher Chabot." },
     { title: "Snowboards: choose how many insert rows",
@@ -973,7 +1015,7 @@ const MOVED = [
 const DEFAULT_TS_LAYERS = () => [{ id: "bg", type: "bg", kind: "solid", color: "#141414", c2: "#3a3a3a", angle: 0, gx: 0.5, gy: 0.5 }];
 const _tsLayersHaveContent = (ls) => Array.isArray(ls) && ls.length > 0 && (ls.length > 1 || ls[0].type !== "bg" || ls[0].kind === "gradient" || ls[0].color !== "#141414");
 
-function saveDesignToFile(ski, study, topsheet, tsLayers, baseArt) {
+function designFile(ski, study, topsheet, tsLayers, baseArt) {
   const envelope = {
     format: BCSKI_FORMAT,
     formatVersion: BCSKI_FORMAT_VERSION,
@@ -992,7 +1034,10 @@ function saveDesignToFile(ski, study, topsheet, tsLayers, baseArt) {
   // Snowboards save as .bcboard, skis as .bcski. Both are the same JSON format (mode is stored inside);
   // the extension is just a friendlier label, and Load accepts either and routes by the mode field.
   const ext = (ski.mode === "snowboard") ? "bcboard" : "bcski";
-  const filename = `bcs-${safeName}-${ski.length}mm.${ext}`;
+  return { json, filename: `bcs-${safeName}-${ski.length}mm.${ext}` };
+}
+function saveDesignToFile(...design) {
+  const { json, filename } = designFile(...design);
   const blob = new Blob([json], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -1047,10 +1092,12 @@ function parseDesignFile(jsonText) {
     }
     return out;
   };
-  const hadShape = ski.sidecutShape !== undefined;
+  const hadShape = ski.sidecutShape !== undefined, hadBend = ski.bendAllowance !== undefined;
   ski = mergeDefaults(DEFAULT_SKI, ski);
   // Files saved before the sidecut-shape setting keep their original (blended) outline.
   if (!hadShape) ski.sidecutShape = "blended";
+  // Files saved before the bend allowance keep their full-length mold, so it still matches one already made.
+  if (!hadBend) ski.bendAllowance = false;
 
   // Rocker-link migration: files saved before the linked/unlinked feature won't have rockerLinked or
   // the takeoff lengths. Default them to LINKED with takeoff = the file's own contacts, so old designs
@@ -1697,7 +1744,7 @@ const _scCache = new WeakMap();
 // Cache key check: the fields the solve reads (so an object edited in place after a solve never returns stale geometry).
 const _scSig = s => [s.length, s.tipWidth, s.waistWidth, s.tailWidth, s.tipLength, s.tailLength, s.waistPosition, s.waistFullLength, s.sidecutShape,
   s.asymSidecut, s.waistInside, s.waistOutside, s.asymContact, s.tipLengthInside, s.tipLengthOutside, s.tailLengthInside, s.tailLengthOutside,
-  s.tipSymmetric, s.tailSymmetric, s.tipTailSym, s.sidecutBlend].join("|");
+  s.tipSymmetric, s.tailSymmetric, s.tipTailSym, s.sidecutBlend, s.flatTail && s.flatTail.width, s.flatTail && s.flatTail.radius].join("|");
 function sidecutSolve(ski) {
   if (ski && typeof ski === "object" && _scCache.has(ski)) {
     const hit = _scCache.get(ski);
@@ -1716,7 +1763,7 @@ function sidecutSolve(ski) {
     const ww2 = (asymW ? (isIn ? (ski.waistInside != null ? ski.waistInside : WW) : (ski.waistOutside != null ? ski.waistOutside : WW)) : WW) / 2;
     const tipCY = L - c.tipL, tailCY = c.tailL;
     const tipNodes = isIn ? ski.tipNodesR : (ski.tipSymmetric ? ski.tipNodesR : ski.tipNodesL);
-    const tailNodes = ttSym ? tipNodes : (isIn ? ski.tailNodesR : (ski.tailSymmetric ? ski.tailNodesR : ski.tailNodesL));
+    const tailNodes = ttSym ? tipNodes : ski.flatTail ? flatTailNodes(ski, c.tailL) : (isIn ? ski.tailNodesR : (ski.tailSymmetric ? ski.tailNodesR : ski.tailNodesL));
     // The tip/tail curves are always the stored nodes: the contact node sits at the entered tip/tail width, so in
     // every mode the contact is where the edge reaches that width.
     const base = { ww2, tipCY, tailCY, hcTip: tipW2, hcTail: tailW2, effTip: tipNodes, effTail: tailNodes,
@@ -2096,6 +2143,7 @@ function rockerPercents(ski){
 // UNLINKED, the takeoff is the independent tipRockerLen/tailRockerLen — the base lifts inboard of the
 // contact, so the side-profile rocker/camber boundary and the top-down contact/radius are decoupled.
 function rockerTakeoffLens(ski){
+  if (ski._bend) { const b = ski._bend, t = rockerTakeoffLens(b.ski); return { tail: b.toX(t.tail), tip: b.pressed - b.toX(b.ski.length - t.tip) }; }   // in the press (see bend.js)
   if (ski.rockerLinked === false) {
     return {
       tip: ski.tipRockerLen != null ? ski.tipRockerLen : ski.tipLength,
@@ -2157,12 +2205,15 @@ function rockerHeight(s, totalHeight) {
 // ski, + toward the tail) it stays put. Kept a little inside the rocker start points so both sides of the
 // camber keep some length.
 function camberApexX(ski) {
+  if (ski._bend) return ski._bend.toX(camberApexX(ski._bend.ski));
   const t = rockerTakeoffLens(ski), a = t.tail, b = ski.length - t.tip, mid = (a + b) / 2;
   if (ski.camberApexSet == null || !isFinite(ski.camberApexSet)) return mid;
   const m = Math.max(5, (b - a) * 0.05);
   return Math.max(a + m, Math.min(b - m, ski.length / 2 - ski.camberApexSet));
 }
+const inPress = ski => pressedSki(ski, sideProfileHeightAt);   // for the mold and the rocker line, which are as long as the pressed ski
 function sideProfileHeightAt(ski, xmm) {
+  if (ski._bend) return sideProfileHeightAt(ski._bend.ski, ski._bend.toS(xmm));
   const t = rockerTakeoffLens(ski);
   const tailTakeoff = t.tail;                 // mm from tail end
   const tipTakeoff = ski.length - t.tip;      // absolute x where tip rocker begins
@@ -2198,7 +2249,7 @@ function sideProfileHeightAt(ski, xmm) {
 }
 
 function makePreset(name,dims,tipR,tipL,tailR,tailL,tipSym,tailSym,profile,core,layup){
-  const base={name,waistPosition:0.48,edgeInset:2.0,coreInset:5,sidecutShape:"single",...dims,tipNodesR:tipR,tipNodesL:tipL||tipR,tailNodesR:tailR,tailNodesL:tailL||tailR,
+  const base={name,bendAllowance:true,waistPosition:0.48,edgeInset:2.0,coreInset:5,sidecutShape:"single",...dims,tipNodesR:tipR,tipNodesL:tipL||tipR,tailNodesR:tailR,tailNodesL:tailL||tailR,
     tipSymmetric:tipSym!==false,tailSymmetric:tailSym!==false,...profile,
     coreProfile:core||makeDefaultCore(),layup:layup||{...DEFAULT_LAYUP}};
   // Pin the core's contact/end nodes to THIS preset's contact positions (its tip/tail length differ).
@@ -2244,7 +2295,11 @@ const SNOWBOARD_PRESETS=[
     rT,null,rTa,null,true,true,{tipHeight:48,tailHeight:34,camberHeight:4,waistPosition:0.48}),
 ];
 // ══════════════ EXPORTS ══════════════
+// While a zip is being made, files go into it instead of being downloaded one by one.
+let _collect = null;
+const collectFiles = run => { const files = []; _collect = files; try { run(); } finally { _collect = null; } return files; };
 function downloadFile(content,filename,mime){
+  if (_collect) { _collect.push({ name: filename, data: content }); return; }
   const blob=new Blob([content],{type:mime});const url=URL.createObjectURL(blob);
   const a=document.createElement("a");a.href=url;a.download=filename;
   document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);
@@ -2341,8 +2396,9 @@ function printTiledPlan(ski, paper, opts) {
   // Rocker/camber base curve = the mold surface (what you trace onto the mold blank). Its own strip below
   // the plan and thickness profile, length-aligned, so the same sheets carry the mold shape too.
   let rockPts = [], maxRock = 0;
+  const rockX = ski.bendAllowance ? bendOf(ski, sideProfileHeightAt).toX : (x => x);   // the mold is a little shorter than the flat parts
   if (opts.rocker !== false) {
-    try { for (let i = 0; i <= 240; i++) { const len = i / 240 * ski.length; const h = sideProfileHeightAt(ski, len); if (h > maxRock) maxRock = h; rockPts.push({ len, h }); } } catch (e) { rockPts = []; }
+    try { for (let i = 0; i <= 240; i++) { const len = i / 240 * ski.length; const h = sideProfileHeightAt(ski, len); if (h > maxRock) maxRock = h; rockPts.push({ len: rockX(len), h }); } } catch (e) { rockPts = []; }
   }
   const rockBand = rockPts.length ? maxRock : 0;
   const planBand = 2 * maxHalf, profBand = profPts.length ? maxThick : 0;
@@ -2382,7 +2438,7 @@ function printTiledPlan(ski, paper, opts) {
   let rockD = "", rockExtra = "";
   if (rockPts.length) {
     const top = rockPts.map(p => `${(p.len + margin).toFixed(2)},${(rockBase - p.h).toFixed(2)}`);
-    rockD = `M${margin.toFixed(2)},${rockBase.toFixed(2)} L${top.join(" L")} L${(ski.length + margin).toFixed(2)},${rockBase.toFixed(2)} Z`;
+    rockD = `M${margin.toFixed(2)},${rockBase.toFixed(2)} L${top.join(" L")} L${(rockX(ski.length) + margin).toFixed(2)},${rockBase.toFixed(2)} Z`;
     rockExtra = `<line x1="${margin.toFixed(2)}" y1="${rockBase.toFixed(2)}" x2="${(ski.length + margin).toFixed(2)}" y2="${rockBase.toFixed(2)}" stroke="#999" stroke-width="0.3"/>`
       + `<text x="${(margin + 2).toFixed(2)}" y="${(rockBase - rockBand - 1).toFixed(2)}" font-size="3" fill="#0a8a5f" font-family="monospace">ROCKER / CAMBER \u00B7 mold surface (base curve) \u00B7 tip ${ski.tipHeight}mm \u00B7 tail ${ski.tailHeight}mm \u00B7 camber ${ski.camberHeight}mm</text>`;
   }
@@ -2395,7 +2451,7 @@ function printTiledPlan(ski, paper, opts) {
     const tailC = ski.tailLength, tipC = ski.length - ski.tipLength;
     const wpf = ski.waistPosition !== undefined ? ski.waistPosition : 0.48;
     const waistLen = tailC + (tipC - tailC) * wpf;
-    const botY = rockPts.length ? rockBase : (profPts.length ? profBase : (planCy + maxHalf));
+    const botY = rockPts.length && !ski.bendAllowance ? rockBase : (profPts.length ? profBase : (planCy + maxHalf));
     for (const [lab, len] of [["TAIL CONTACT", tailC], ["TIP CONTACT", tipC]]) {
       const x = len + margin;
       marks += `<line x1="${x.toFixed(2)}" y1="${margin.toFixed(2)}" x2="${x.toFixed(2)}" y2="${botY.toFixed(2)}" stroke="#e8552a" stroke-width="0.3" stroke-dasharray="3,2"/>`;
@@ -2417,7 +2473,7 @@ function printTiledPlan(ski, paper, opts) {
     if (rockPts.length) {
       for (let len = 0; len <= ski.length + 0.1; len += 100) {
         let h = 0; try { h = sideProfileHeightAt(ski, len); } catch (e) {}
-        const x = len + margin;
+        const x = rockX(len) + margin;
         marks += `<line x1="${x.toFixed(2)}" y1="${rockBase.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(rockBase - h).toFixed(2)}" stroke="#bbb" stroke-width="0.2"/>`;
         marks += `<text x="${x.toFixed(2)}" y="${(rockBase + 3.4).toFixed(2)}" font-size="2.7" fill="#0a8a5f" font-family="monospace" text-anchor="middle">${h.toFixed(1)}</text>`;
       }
@@ -2426,7 +2482,7 @@ function printTiledPlan(ski, paper, opts) {
     // shares this frame), plus short ticks crossing each edge and extending outside the outline so the layers
     // — including the topsheet past its bleed — can be lined up edge-to-edge in the stack.
     if (opts.align !== false && ski.alignMarks) {
-      const dia = ski.alignDowelDia || 12.7, botY = rockPts.length ? rockBase : (profPts.length ? profBase : (planCy + maxHalf));
+      const dia = ski.alignDowelDia || 12.7, botY = rockPts.length && !ski.bendAllowance ? rockBase : (profPts.length ? profBase : (planCy + maxHalf));
       try {
         alignHoles(ski).forEach(h => {
           const c = toP({ x: 0, y: h.y });
@@ -2855,6 +2911,7 @@ function getFullOutlinePoints(ski){
 // tail contact, waist (configurable), tip contact, plus the centerline. Each entry returns
 // the skiY position and an optional label.
 function getRegistrationMarks(ski) {
+  if (ski._bend) return getRegistrationMarks(ski._bend.ski).map(m => ({ ...m, skiY: ski._bend.toX(m.skiY) }));
   const tailC = ski.tailLength;
   const tipC = ski.length - ski.tipLength;
   const waistY = resolveWaistY(ski);
@@ -2993,6 +3050,7 @@ function measurementRows(ski, extra = {}) {
   rows.push(["Tail width", `${ski.tailWidth}`]);
   rows.push(["Tip length (shovel)", `${ski.tipLength}`]);
   rows.push(["Tail length", `${ski.tailLength}`]);
+  if (tailShapeOf(ski) === "flat") { const f = flatTailSize(ski); rows.push(["Flat tail end / corner radius", `${Math.round(f.w * 2)} / ${Math.round(f.r * 10) / 10}`]); }
   rows.push(["Running / effective edge", `${derived.effectiveEdge.toFixed(0)}`]);
   const rk = rockerPercents(ski);
   rows.push(["Rocker profile (T/C/T %)", `${rk.tip.toFixed(0)} / ${rk.camber.toFixed(0)} / ${rk.tail.toFixed(0)}`]);
@@ -3633,6 +3691,7 @@ ${body}
 // Simple line representing the side-view rocker shape — feeds directly into the ski press mold.
 // Includes registration marks (vertical lines at tail contact, waist, tip contact) and a baseline.
 function exportRockerDXF(ski){
+  ski = inPress(ski);
   const N = 400;
   const pts = [];
   for (let i = 0; i <= N; i++) {
@@ -3674,6 +3733,7 @@ function exportRockerDXF(ski){
 // is the ski's base profile (camber + rocker) raised on a solid rib of ski.ribHeight, extended past both ends
 // by ski.ribOverhang along the end slope, and lowered by ski.ribSkin for any mold skin laid over the ribs.
 function exportMoldRibDXF(ski) {
+  ski = inPress(ski);
   const L = ski.length, H = ski.ribHeight != null ? ski.ribHeight : 100, over = ski.ribOverhang != null ? ski.ribOverhang : 50, skin = ski.ribSkin || 0;
   const hAt = x => { if (x >= 0 && x <= L) return sideProfileHeightAt(ski, x); const e = x < 0 ? 0 : L, d = x < 0 ? 5 : -5, s = (sideProfileHeightAt(ski, e) - sideProfileHeightAt(ski, e + d)) / Math.abs(d); return sideProfileHeightAt(ski, e) + s * Math.abs(x - e); };
   const N = 400, top = [];
@@ -3690,7 +3750,21 @@ function exportMoldRibDXF(ski) {
   downloadFile(dxf, `bcs-mold-rib-${L}mm.dxf`, "application/dxf");
 }
 
+// The cassette plate (cassette.js): the plate to cut, its pin holes, and the ski's outline to check against.
+function exportCassetteDXF(ski) {
+  const c = cassettePlan(ski, computeOutline, ski.cassette), O = skiOrientation(ski), Q = p => orientPt(p.y - c.plate.y0, p.x, O);
+  let dxf = dxfStart([]);
+  dxf += dxfLwpolyline('PLATE', c.border.map(Q), true);
+  c.holes.forEach(h => { const p = Q(h); dxf += dxfCircle('PIN_HOLES', p.x, p.y, c.o.hole / 2); });
+  c.outlines.forEach(l => { dxf += dxfLwpolyline('OUTLINE_REFERENCE', l.map(Q), true); });
+  c.centers.forEach(x => { const a = Q({ x, y: c.plate.y0 }), b = Q({ x, y: c.plate.y1 }); dxf += dxfLine('CENTERLINE', a.x, a.y, b.x, b.y); });
+  [["TAIL", c.plate.y0 + 12], ["TIP", c.plate.y1 - 30]].forEach(([t, y]) => { const p = Q({ x: c.plate.W / 2 - 30, y }); dxf += dxfText('TEXT', p.x, p.y, 8, t); });
+  dxf += dxfEnd();
+  downloadFile(dxf, `bcs-cassette-plate-${ski.length}mm.dxf`, "application/dxf");
+}
+
 function exportRockerSVG(ski){
+  ski = inPress(ski);
   const N = 400;
   const pts = [];
   for (let i = 0; i <= N; i++) {
@@ -4416,61 +4490,6 @@ function buildTopsheetTemplateSVG(ski, topsheet, imgDims, bleedMM = 8, pair = fa
 //   ROW 2 (bottom, ~62% of height): Two side-by-side zoom panels — tail (left) | tip (right).
 //                                   Lots of headroom so handle dragging doesn't hit the edge.
 //                                   This is where bezier handles are edited.
-// Builds plain vertex data for a 3D ski mesh (top surface = topsheet-mapped, bottom = base, walls =
-// edge). Kept dependency-free and pure so it can be unit-tested; the 3D modal uploads these arrays
-// into THREE BufferGeometries. Units are scaled by S (mm -> ~cm) for numerical comfort.
-function buildSki3DGeometry(ski, pair) {
-  const L = ski.length, TL = ski.tipLength, TAIL = ski.tailLength, N = 160, S = 0.01;
-  const halfW = (pos) => {
-    const xmm = pos * L;
-    let base = getWidthAtPos(ski, pos) / 2;
-    if (xmm >= L - TL) { const u = TL > 0 ? (xmm - (L - TL)) / TL : 0; base = (ski.tipWidth / 2) * Math.sqrt(Math.max(0, 1 - u * u)); }
-    else if (xmm <= TAIL) { const u = TAIL > 0 ? (TAIL - xmm) / TAIL : 0; base = (ski.tailWidth / 2) * Math.sqrt(Math.max(0, 1 - u * u)); }
-    return Math.max(0, base);
-  };
-  const thick = (pos) => (getCoreThickAt(ski.coreProfile, pos) + 2);
-  const cc = coreCrossOn(ski);
-  const st = [];
-  for (let i = 0; i <= N; i++) {
-    const pos = i / N, xmm = pos * L, y = (xmm - L / 2) * S;
-    const hw = halfW(pos) * S, bz = sideProfileHeightAt(ski, xmm) * S, tz = bz + thick(pos) * S;
-    // Shaped across the width: flat center band, straight slope down to the thinner edge.
-    const cx = cc ? coreCrossAt(ski, pos, cc) : null;
-    const bhw = cx && cx.hw > 0 ? Math.min(hw, hw * cx.bandHW / cx.hw) : hw, tzE = cx ? tz - cx.drop * S : tz;
-    st.push({ pos, y, hw, bz, tz, bhw, tzE });
-  }
-  const maxHW = Math.max(0.001, ...st.map(s => s.hw));
-  const gap = maxHW * 0.4;
-  const cOff = pair ? (maxHW + gap / 2) : 0;
-  // The topsheet UV spans the WHOLE pair across its combined width, so one image flows continuously
-  // over both skis (not doubled/mirrored). u = along length, v = lateral position across the pair.
-  const combMin = -(cOff + maxHW), combSpan = 2 * (cOff + maxHW) || 1;
-  const topPos = [], topUV = [], topIdx = [], botPos = [], botUV = [], botIdx = [], wallPos = [], wallIdx = [];
-  // sign: +1 normal, -1 mirrored (flips lateral so an asymmetric tip mirrors). off: lateral world offset.
-  const emit = (sign, off) => {
-    const xL = (s) => off + sign * (-s.hw), xR = (s) => off + sign * (s.hw);
-    let b = topPos.length / 3;
-    // Four points across the top at each station: edge, band edge, band edge, edge (flat when not shaped).
-    for (let i = 0; i <= N; i++) { const s = st[i]; const xs = [xL(s), off + sign * (-s.bhw), off + sign * s.bhw, xR(s)], zs = [s.tzE, s.tz, s.tz, s.tzE]; for (let j = 0; j < 4; j++) { topPos.push(xs[j], zs[j], s.y); topUV.push(s.pos, (xs[j] - combMin) / combSpan); } }
-    for (let i = 0; i < N; i++) for (let j = 0; j < 3; j++) { const a = b + i * 4 + j, c = a + 4; topIdx.push(a, a + 1, c + 1, a, c + 1, c); }
-    b = botPos.length / 3;
-    // Base texture: seen from underneath, so it runs the other way across (the -X side is at the top of the image).
-    for (let i = 0; i <= N; i++) { const s = st[i]; botPos.push(xL(s), s.bz, s.y, xR(s), s.bz, s.y); botUV.push(s.pos, 1 - (xL(s) - combMin) / combSpan, s.pos, 1 - (xR(s) - combMin) / combSpan); }
-    for (let i = 0; i < N; i++) { const a = b + i * 2; botIdx.push(a, a + 3, a + 1, a, a + 2, a + 3); }
-    b = wallPos.length / 3;
-    for (let i = 0; i <= N; i++) { const s = st[i]; wallPos.push(xL(s), s.tzE, s.y, xL(s), s.bz, s.y); }
-    for (let i = 0; i < N; i++) { const a = b + i * 2; wallIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-    b = wallPos.length / 3;
-    for (let i = 0; i <= N; i++) { const s = st[i]; wallPos.push(xR(s), s.tzE, s.y, xR(s), s.bz, s.y); }
-    for (let i = 0; i < N; i++) { const a = b + i * 2; wallIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  };
-  // Pair: the first ski on +X, its mirrored partner on -X, the same arrangement as the plan view.
-  if (pair) { emit(1, cOff); emit(-1, -cOff); } else { emit(1, 0); }
-  const skiHWmm = maxHW / S;
-  const len = L * S;
-  return { topPos, topUV, topIdx, botPos, botUV, botIdx, wallPos, wallIdx, len, maxHW: cOff + maxHW, skiHWmm };
-}
-
 // Builds a branded one-page "build card" spec sheet (fixed 1400x900 SVG) summarizing the design:
 // silhouette + all key numbers + layup + flex + estimated core mass, in the Black Chapel palette.
 // Ordered physical layer stack (top surface -> base) derived from the layup. Drives the cross-section
@@ -4497,7 +4516,7 @@ function layupStack(ski) {
       else if (L.kind === "veneer") { const w = VENEERS[L.mat] || VENEERS.walnut; St.push({ role: "veneer", name: (w.name || "Wood") + " veneer \u00B7 " + (L.thick != null ? L.thick : 0.6) + "mm", thick: (L.thick != null ? L.thick : 0.6), count: 1 }); }
       else if (L.kind === "vds") { St.push({ role: "vds", name: "VDS rubber \u00B7 " + (L.thick != null ? L.thick : 0.2) + "mm", thick: (L.thick != null ? L.thick : 0.2), count: 1 }); }
       else if (L.kind === "metal") { const m = METALS[L.mat] || METALS.titanal; St.push({ role: "metal", name: m.name, thick: L.thick != null ? L.thick : m.thick, count: 1 }); }
-      else { const f = FIBERS[L.mat] || FIBERS.glassBiax; const role = L.kind === "uni" ? (String(L.mat).startsWith("glass") ? "stringerG" : isF(L.mat) ? "fabricF" : "stringerC") : (isC(L.mat) ? "fabricC" : isF(L.mat) ? "fabricF" : "fabric"); const eff = L.kind === "fabric" ? fabricEff(L) : null; const gsm = eff ? eff.gsm : (L.gsm || f.gsm); const nm = f.name + (L.kind === "uni" ? (L.width > 0 ? " " + L.width + "mm" : " full") : "") + " \u00B7 " + gsm + " g/m\u00B2"; St.push({ role, name: nm, thick: fiberThickOf(L.mat, gsm), count: 1 }); }
+      else { const f = FIBERS[L.mat] || FIBERS.glassBiax; const role = L.kind === "uni" ? (String(L.mat).startsWith("glass") ? "stringerG" : isF(L.mat) ? "fabricF" : "stringerC") : (isC(L.mat) ? "fabricC" : isF(L.mat) ? "fabricF" : "fabric"); const eff = L.kind === "fabric" ? fabricEff(L) : null; const gsm = eff ? eff.gsm : (L.gsm || f.gsm); const nm = f.name + (L.kind === "uni" ? (L.width > 0 ? " " + say("mm", L.width, L.width + "mm") : " full") : "") + " \u00B7 " + fabricWeight(gsm); St.push({ role, name: nm, thick: fiberThickOf(L.mat, gsm), count: 1 }); }
     }
     return St;
   }
@@ -4791,6 +4810,7 @@ function pourEstimate(ski, cam) {
 // 0.345 L -> "345 mL (11.7 fl oz)"
 const pourAmount = l => (l < 1 ? Math.round(l * 1000) + " mL" : l.toFixed(2) + " L") + " (" + (l * 33.814).toFixed(1) + " US fl oz)";
 function buildCoreCAM(ski, opt) {
+  if (opt && opt.heightMode === "base") ski = inPress(ski);   // the carved mold
   const o = Object.assign({ units: "mm", toolDia: 12.7, feed: 2500, plunge: 800, spindle: 18000,
     stepdown: 3, stepover: 6, safeZ: 6, stockThick: 13, zZero: "bed", doProfile: true, doPerimeter: true,
     perimeterSide: "outside", cutThrough: 0.5, tabN: 4, tabLen: 8, tabHeight: 2, origin: "corner",
@@ -4800,7 +4820,7 @@ function buildCoreCAM(ski, opt) {
   // User-entered lengths/feeds are in the SELECTED unit; convert to mm so all geometry math stays metric,
   // then convert back on output. This makes an inch program come out in real inches and inch/min (IPM).
   const disp = {};
-  for (const k of ["toolDia", "zeroMarkGap", "stockThick", "stockL", "stockW", "safeZ", "stepover", "stepdown", "cutThrough", "tabHeight", "tabLen", "rampLen", "sidewallThick", "edgeOverlap", "moldMargin", "slatHoleDia", "boreDia", "boreDepth", "insBarrelDia", "insFlangeDia", "insFlangeDepth", "insConeBotDia", "insConeStep", "insStepover", "insBarrelDepth", "insToolDia", "insFeed", "insPlunge", "offsetX", "offsetY", "pocketL", "pocketW", "pocketDepth", "taperEndOver", "rabbetWidth", "rabbetDepth", "chanWidth", "chanSkin", "chanExtra", "roughToolDia", "roughStepover", "roughStepdown", "finishAllowance", "bladeOffset", "dragLeadIn", "feed", "plunge"]) { if (o[k] == null) continue; disp[k] = o[k]; o[k] = o[k] * uL; }
+  for (const k of ["toolDia", "zeroMarkGap", "stockThick", "stockL", "stockW", "safeZ", "stepover", "stepdown", "cutThrough", "tabHeight", "tabLen", "rampLen", "sidewallThick", "edgeOverlap", "moldMargin", "slatHoleDia", "slatMarkDepth", "boreDia", "boreDepth", "insBarrelDia", "insFlangeDia", "insFlangeDepth", "insConeBotDia", "insConeStep", "insStepover", "insBarrelDepth", "insToolDia", "insFeed", "insPlunge", "offsetX", "offsetY", "pocketL", "pocketW", "pocketDepth", "taperEndOver", "rabbetWidth", "rabbetDepth", "chanWidth", "chanSkin", "chanExtra", "roughToolDia", "roughStepover", "roughStepdown", "finishAllowance", "bladeOffset", "dragLeadIn", "feed", "plunge"]) { if (o[k] == null) continue; disp[k] = o[k]; o[k] = o[k] * uL; }
   const pst = Object.assign({}, POST_PROFILES[o.postKey] || POST_PROFILES.centroid, o.postOverride || {});
   const f = n => { const v = n / uL; const dp = pst.decimals != null ? pst.decimals : (inch ? 4 : 3); return v.toFixed(dp); };
   const uu = inch ? "in" : "mm", uf = inch ? "in/min" : "mm/min";
@@ -4978,8 +4998,10 @@ function buildCoreCAM(ski, opt) {
   P(inch ? "G20" : "G21"); P("G90"); P("G17"); P("G94");
   if (o.bottomSide && !o.bandKind) PC("BOTTOM FACE UP. Sections run in order: " + [o.drillAlign ? "dowel holes" : null, o.borePts && o.borePts.length ? "insert bores" : null, o.doPerimeter ? "outer profile" : null].filter(Boolean).join(", ") + ". Each loads its own tool.");
   if (o.alignOnly) PC(`ALIGNMENT HOLES ONLY, ${o.alignFace === "bottom" ? "BOTTOM" : "TOP"} FACE UP. Run this first. Then run the next file in the same setup: don't move the blank or re-zero X and Y.`);
-  // The first bit the file uses: with roughing, the surfacing starts with the roughing bit.
-  if (!o.bottomSide) { toolChange(o.doProfile && o.roughing && o.roughToolNum != null ? o.roughToolNum : o.toolNum); P((o.baseOp && !o.baseRouter) ? "M5" : `S${o.spindle} M3`); } if ((o.baseOp && !o.baseRouter)) PC("DRAG KNIFE — spindle stays OFF (blade is dragged, not spun)"); P(`G0 Z${f(safeZ)}`);
+  // The first bit the file uses: with roughing, the surfacing starts with the roughing bit; marked ribs start with the V-bit.
+  const markPolys = (o.slatPolys || []).filter(p => p._marks && p._marks.length);
+  if (markPolys.length) PC(`V-bit T${o.slatMarkToolNum} engraves the marks first, ${f(o.slatMarkDepth)} ${uu} deep, then T${o.toolNum} cuts the ribs`);
+  if (!o.bottomSide) { toolChange(markPolys.length ? o.slatMarkToolNum : o.doProfile && o.roughing && o.roughToolNum != null ? o.roughToolNum : o.toolNum); P((o.baseOp && !o.baseRouter) ? "M5" : `S${o.spindle} M3`); } if ((o.baseOp && !o.baseRouter)) PC("DRAG KNIFE — spindle stays OFF (blade is dragged, not spun)"); P(`G0 Z${f(safeZ)}`);
   if (o.doProfile) {
     PB(); PC("===== CORE PROFILE (top surface to thickness) =====");
     let minTop = 1e9; for (let x = 0; x <= L; x += 5) minTop = Math.min(minTop, xc ? coreThickAtXY(ski, x / L, 1e6, xc) : topH(x));
@@ -5229,6 +5251,13 @@ function buildCoreCAM(ski, opt) {
   if (o.slatPolys && o.slatPolys.length) {
     PB(); PC("===== MOLD SLATS (camber/rocker ribs cut through sheet) =====");
     const botH = -o.cutThrough, pPass = Math.max(1, Math.ceil((o.stockThick - botH) / o.stepdown - 1e-6));
+    // Marks on the outermost rib, engraved while the sheet is still whole.
+    for (const poly0 of markPolys) {
+      PC(`-- engrave ${poly0._label} --`);
+      const z = MZ(o.stockThick - o.slatMarkDepth);
+      for (const ln of poly0._marks) { g0(ln[0].x, ln[0].y); g0z(MZ(o.stockThick + 1)); g1z(z); for (let i = 1; i < ln.length; i++) { g1(ln[i].x, ln[i].y, z); cutDist += Math.hypot(ln[i].x - ln[i - 1].x, ln[i].y - ln[i - 1].y); } g0z(safeZ); }
+    }
+    if (markPolys.length) useTool(o.toolNum);
     o.slatPolys.forEach((poly0, idx) => {
       let path = poly0;
       try { const op2 = offsetPolygonOutward(poly0, R); if (op2 && op2.length >= 3) path = op2; } catch (e) {}
@@ -5480,9 +5509,20 @@ function buildCoreCAM(ski, opt) {
   else if (o.drillAlign) runDowels();
   if (o._marks) G.push(";@@END");
   PB(); P(`G0 Z${f(safeZ)}`); P("G0 X0 Y0"); pst.end.forEach(e => P(e)); if (pst.pct) G.push("%");
+  // Where the tail and tip are in the file, for the labels on the previews. dx, dy point away from the part.
+  const endAt = (text, x, y, dir) => { const [mx, my] = emitXY(x, y); return { text, x: mx / uL, y: my / uL, dx: o.partAxis === "x" ? dir : 0, dy: o.partAxis === "x" ? 0 : dir }; };
+  const ends = [];
+  if (o.slatPolys) {
+    const cols = new Set();
+    for (const p of o.slatPolys) {
+      const a = p[0].x, b = p[p.length - 2].x, ym = (p[0].y + p[p.length - 1].y) / 2, short = /\b(tail|tip) #(\d+)/.exec(p._label);
+      if (short) { if (short[2] === "1") ends.push(endAt(short[1] === "tail" ? "Tail" : "Tip", (a + b) / 2, ym, 0)); }
+      else if (!cols.has(a)) { cols.add(a); ends.push(endAt("Tail", a, ym, -1), endAt("Tip", b, ym, 1)); }
+    }
+  } else if (!o.doPocket) ends.push(endAt("Tail", sx0, 0, -1), endAt("Tip", sx1, 0, 1));
   let _gc = G.join("\n"), _lines = G.length;
   if (o.arcOut) { const dec = pst.decimals != null ? pst.decimals : (inch ? 4 : 3); _gc = arcFitGcode(_gc, 0.02 / uL, dec, pst.lineNum); _lines = _gc.split("\n").length; }
-  return { gcode: _gc, stats: { lines: _lines, cuts, rapids, cutDistMM: Math.round(cutDist), minZ: +(minZ / uL).toFixed(inch ? 3 : 2), maxZ: +(maxZ / uL).toFixed(inch ? 3 : 2), estMin: +(cutDist / o.feed + rapids * 0.03).toFixed(1), unit: uu, ext: pst.ext, machX: +((maxCX - minCX) / uL).toFixed(inch ? 2 : 0), machY: +((maxCY - minCY) / uL).toFixed(inch ? 2 : 0), stockX: dv(stockX), stockY: dv(stockY), stockT, stockLbl, stockKind: o.slatPolys ? "sheet" : isBase ? "mold" : o.baseOp ? "base" : "blank", setThick: disp.stockThick } };
+  return { gcode: _gc, stats: { ends, lines: _lines, cuts, rapids, cutDistMM: Math.round(cutDist), minZ: +(minZ / uL).toFixed(inch ? 3 : 2), maxZ: +(maxZ / uL).toFixed(inch ? 3 : 2), estMin: +(cutDist / o.feed + rapids * 0.03).toFixed(1), unit: uu, ext: pst.ext, machX: +((maxCX - minCX) / uL).toFixed(inch ? 2 : 0), machY: +((maxCY - minCY) / uL).toFixed(inch ? 2 : 0), stockX: dv(stockX), stockY: dv(stockY), stockT, stockLbl, stockKind: o.slatPolys ? "sheet" : isBase ? "mold" : o.baseOp ? "base" : "blank", setThick: disp.stockThick } };
 }
 
 // Batch: the same core (or alternating mirror images) cut 2 or 4 at a time from separate blanks laid side by side across
@@ -5549,7 +5589,7 @@ function buildBatchCAM(ski, opt, bt) {
   const gcode = g.join("\n"), st = runs.map(r => r.stats);
   const sum = k => st.reduce((a, s) => a + (s[k] || 0), 0);
   const lat = opt.partAxis === "x" ? "machY" : "machX";
-  const stats = { ...s0, lines: g.length, cuts: sum("cuts"), rapids: sum("rapids"), cutDistMM: sum("cutDistMM"), estMin: +sum("estMin").toFixed(1),
+  const stats = { ...s0, ends: st.flatMap(s => s.ends), lines: g.length, cuts: sum("cuts"), rapids: sum("rapids"), cutDistMM: sum("cutDistMM"), estMin: +sum("estMin").toFixed(1),
     minZ: Math.min(...st.map(s => s.minZ)), maxZ: Math.max(...st.map(s => s.maxZ)),
     [lat]: +(s0[lat] + (N - 1) * pitchU).toFixed(inch ? 2 : 0), stockY: +(s0.stockY + (N - 1) * pitchU).toFixed(inch ? 3 : 1), batch: { n: N, pitch: +pitchU.toFixed(inch ? 3 : 1), blankW: blankU, gap: gapU, mirrorAlt: !!bt.mirrorAlt, coreMachX: s0.machX, coreMachY: s0.machY } };
   return { gcode, stats };
@@ -5616,7 +5656,22 @@ function parseToolpath(gcode) {
   mv.moves.forEach((m, i) => { if (m.xy) segs.push({ x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1, z: m.z1, cut: m.cut, i }); });
   return { segs, moves: mv.moves, zMin: mv.zMin, zMax: mv.zMax, bx0: mv.bx0, by0: mv.by0, bx1: mv.bx1, by1: mv.by1 };
 }
-function drawToolpathCanvas(cv, data, machine, view, stock, sim, grid) {
+// Labels the tail and tip ends of the part on a preview, so a symmetrical ski or board can't be mistaken end for end.
+function drawEndLabels(ctx, W, H, ends, toScreen) {
+  const font = `600 11.5px ${FONT}`;
+  ctx.font = font; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.setLineDash([]);
+  for (const e of ends) {
+    const p = toScreen(e.x, e.y), w = ctx.measureText(e.text).width + 10, h = 17;
+    let x = p.x + e.dx * (w / 2 + 5), y = p.y - e.dy * (h / 2 + 5);
+    // At full view the part nearly fills the pane: keep the label inside it.
+    if (p.x > -2 && p.x < W + 2 && p.y > -2 && p.y < H + 2) { x = Math.max(w / 2 + 2, Math.min(W - w / 2 - 2, x)); y = Math.max(h / 2 + 2, Math.min(H - h / 2 - 2, y)); }
+    ctx.fillStyle = C.canvasBg; ctx.fillRect(x - w / 2, y - h / 2, w, h);
+    ctx.strokeStyle = C.accentText; ctx.lineWidth = 1; ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+    ctx.fillStyle = C.accentText; ctx.fillText(e.text, x, y + 0.5);
+  }
+  ctx.textBaseline = "alphabetic";
+}
+function drawToolpathCanvas(cv, data, machine, view, stock, sim, grid, ends) {
   const ctx = cv.getContext("2d"); const W = cv.width, H = cv.height;
   const parsed = typeof data === "string" ? parseToolpath(data) : data;
   const { segs, zMin, zMax, bx0, by0, bx1, by1 } = parsed || { segs: [] };
@@ -5733,16 +5788,17 @@ function drawToolpathCanvas(cv, data, machine, view, stock, sim, grid) {
     ctx.strokeStyle = C.blue; ctx.lineWidth = 1.5; ctx.setLineDash(sim.cutting ? [] : [3, 3]); ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(px - 3, py); ctx.lineTo(px + 3, py); ctx.moveTo(px, py - 3); ctx.lineTo(px, py + 3); ctx.stroke();
   }
+  if (ends) drawEndLabels(ctx, W, H, ends, (gx, gy) => ({ x: MXc(gx, gy), y: MYc(gx, gy) }));
   return { sBase, s, ox, oy, mnx, mny, bw, bh, H };
 }
 
 // Live right-side toolpath view — redraws whenever the G-code or size changes. Zoom (wheel/buttons) + pan (drag).
-function ToolpathView({ gcode, width, height, machine, stock, sim, grid }) {
+function ToolpathView({ gcode, width, height, machine, stock, sim, grid, ends }) {
   const ref = useRef(null), tf = useRef(null), drag = useRef(null), raf = useRef(0);
   const parsed = useMemo(() => parseToolpath(gcode), [gcode]);   // parse ONCE per G-code, not per pan/zoom frame
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  useEffect(() => { const cv = ref.current; if (!cv) return; const fw = Math.max(1, Math.floor(width)), fh = Math.max(1, Math.floor(height)); if (cv.width !== fw) cv.width = fw; if (cv.height !== fh) cv.height = fh; tf.current = drawToolpathCanvas(cv, parsed, machine, { zoom, panX: pan.x, panY: pan.y }, stock, sim, grid); }, [parsed, width, height, machine, stock, zoom, pan, sim, C.canvasBg, grid && grid.step, grid && grid.unit]);
+  useEffect(() => { const cv = ref.current; if (!cv) return; const fw = Math.max(1, Math.floor(width)), fh = Math.max(1, Math.floor(height)); if (cv.width !== fw) cv.width = fw; if (cv.height !== fh) cv.height = fh; tf.current = drawToolpathCanvas(cv, parsed, machine, { zoom, panX: pan.x, panY: pan.y }, stock, sim, grid, ends); }, [parsed, ends, width, height, machine, stock, zoom, pan, sim, C.canvasBg, grid && grid.step, grid && grid.unit]);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   const ptr = e => { const cv = ref.current, r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * (cv.width / r.width), y: (e.clientY - r.top) * (cv.height / r.height), sc: cv.width / r.width }; };
   const onWheel = e => { e.preventDefault(); const t = tf.current; if (!t) return; const p = ptr(e); const wx = (p.x - t.ox) / t.s, wy = (t.H - p.y - t.oy) / t.s; const nz = Math.max(1, Math.min(24, zoom * (1 - e.deltaY * 0.0015))); const ns = t.sBase * nz; setZoom(nz); setPan({ x: (p.x - wx * ns) - ((ref.current.width - t.bw * ns) / 2 - t.mnx * ns), y: (t.H - p.y - wy * ns) - ((t.H - t.bh * ns) / 2 - t.mny * ns) }); };
@@ -5768,7 +5824,7 @@ function ToolpathView({ gcode, width, height, machine, stock, sim, grid }) {
 // GPU 3D toolpath view (Three.js): cut moves colored by depth, rapids dim, orbit/zoom, ground grid.
 // The CAM preview pane with a cutting simulation: plays the bit along the file, showing what it has cut so far.
 // Its own component so the 60-frames-a-second clock re-renders only this pane, not the whole app.
-function ToolpathSimPane({ gcode, ok, preview3D, machine, stock, toolDias, playReq, C, grid }) {
+function ToolpathSimPane({ gcode, ok, ends, preview3D, machine, stock, toolDias, playReq, C, grid }) {
   const rootRef = useRef(null);
   const [on, setOn] = useState(false), [play, setPlay] = useState(false), [t, setT] = useState(0), [speed, setSpeed] = useState(20);
   const tRef = useRef(0); tRef.current = t;
@@ -5813,8 +5869,8 @@ function ToolpathSimPane({ gcode, ok, preview3D, machine, stock, toolDias, playR
           </div>
         )}
         {preview3D
-          ? <Toolpath3DView gcode={gcode} machine={machine} sim={sim} />
-          : <ToolpathView gcode={gcode} width={880} height={500} machine={machine} stock={stock} sim={sim} grid={grid} />}
+          ? <Toolpath3DView gcode={gcode} ends={ends} machine={machine} sim={sim} />
+          : <ToolpathView gcode={gcode} width={880} height={500} machine={machine} stock={stock} sim={sim} grid={grid} ends={ends} />}
       </div>
       {ok && (!on ? (
         <div data-wn="cam-sim" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -5843,7 +5899,7 @@ function ToolpathSimPane({ gcode, ok, preview3D, machine, stock, toolDias, playR
   );
 }
 
-function Toolpath3DView({ gcode, machine, sim }) {
+function Toolpath3DView({ gcode, ends, machine, sim }) {
   const mountRef = useRef(null);
   const simR = useRef(sim); simR.current = sim;   // read every frame, so moving the bit never rebuilds the scene
   const [status, setStatus] = useState("loading");
@@ -5898,6 +5954,13 @@ function Toolpath3DView({ gcode, machine, sim }) {
         const hgt = bit.geometry.parameters.height; bit.position.set(B[0], B[1] + hgt / 2, B[2]);
         bitMat.opacity = sm.cutting ? 0.75 : 0.35;
       };
+      // Tail and tip labels, always facing the viewer.
+      for (const e of ends || []) {
+        const cv = document.createElement("canvas"); cv.width = 128; cv.height = 64;
+        const cx2 = cv.getContext("2d"); cx2.font = `600 40px ${FONT}`; cx2.textAlign = "center"; cx2.textBaseline = "middle"; cx2.fillStyle = C.accentText; cx2.fillText(e.text, 64, 34);
+        const tex = new THREE.CanvasTexture(cv), mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }), sp = new THREE.Sprite(mat), h = size * 0.055;
+        sp.scale.set(h * 2, h, 1); sp.position.set(...P(e.x + e.dx * h * 0.9, e.y + e.dy * h * 0.9, bz1)); sp.renderOrder = 5; scene.add(sp); cleanup.push(() => { tex.dispose(); mat.dispose(); });
+      }
       const floorY = zmin - cz - 0.5;
       // Machine bed footprint on the floor (short X x long Y), anchored at the toolpath's corner —
       // matches the 2D view. Falls back to a tight grid hugging the part when no bed is set.
@@ -5936,7 +5999,7 @@ function Toolpath3DView({ gcode, machine, sim }) {
       setStatus("ok");
     }).catch(() => { if (!disposed) setStatus("error"); });
     return () => { disposed = true; if (raf) cancelAnimationFrame(raf); if (ro) ro.disconnect(); cleanup.forEach(fn => { try { fn(); } catch (e) {} }); if (renderer) { try { renderer.dispose(); if (renderer.domElement && renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement); } catch (e) {} } };
-  }, [gcode, machine, C.canvasBg]);
+  }, [gcode, ends, machine, C.canvasBg]);
   return <div ref={mountRef} style={{ width: "100%", height: "100%", cursor: "grab", position: "relative" }}>{status !== "ok" && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: status === "error" ? C.torch : C.label, fontSize: 13, fontFamily: FONT }}>{status === "error" ? "3D unavailable" : status === "empty" ? "no cuts to show" : "loading 3D\u2026"}</div>}</div>;
 }
 
@@ -6060,7 +6123,7 @@ function buildSpecSheetSVG(ski, derived, flex, bom, brand, opts) {
   const _stack = (ski.layup && ski.layup.stack) || [];
   const _coreL = _stack.find(l => l.kind === "core");
   const _coreName = _coreL ? coreWoodText(_coreL) : (ski.layup.wood || "--");
-  const _fabs = _stack.filter(l => l.kind === "fabric").map(l => { const f = FIBERS[l.mat] || {}; const eff = fabricEff(l); return (f.name || l.mat) + " " + (eff ? eff.gsm : (l.gsm || f.gsm)) + "g"; });
+  const _fabs = _stack.filter(l => l.kind === "fabric").map(l => { const f = FIBERS[l.mat] || {}; const eff = fabricEff(l); return (f.name || l.mat) + " " + fabricWeight(eff ? eff.gsm : (l.gsm || f.gsm), true); });
   const _unis = _stack.filter(l => l.kind === "uni").map(l => (FIBERS[l.mat] || {}).name || l.mat);
   const _metals = _stack.filter(l => l.kind === "metal").map(l => (METALS[l.mat] || {}).name || l.mat);
   const _veneers = _stack.filter(l => l.kind === "veneer").map(l => ((VENEERS[l.mat] || {}).name || l.mat) + " veneer");
@@ -6071,6 +6134,7 @@ function buildSpecSheetSVG(ski, derived, flex, bom, brand, opts) {
     ["Sidecut radius", fmtR(derived.sidecutRadius)],
     ["Effective edge", `${Math.round(derived.effectiveEdge)} mm`],
     ["Tip / tail length", `${ski.tipLength} / ${ski.tailLength} mm`],
+    ...(tailShapeOf(ski) === "flat" ? [["Flat tail", (f => `${Math.round(f.w * 2)} mm, R${Math.round(f.r * 10) / 10} corners`)(flatTailSize(ski))]] : []),
     ["Tip / tail rise", `${ski.tipHeight} / ${ski.tailHeight} mm`],
     ["Camber", `${ski.camberHeight} mm`],
     ["Flex", `${rating.label} (${Math.round(flex.underfootK)} N/mm)`],
@@ -6366,6 +6430,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
     // Bezier nodes and tangent handles — handles ONLY appear in zoom panels (not main view)
     // to keep the main view uncluttered.
     const addShape = (nodes, prefix, isTip, sign, zoomFrame) => {
+      const noHandles = !isTip && !!ski.flatTail;   // a flat tail is set by its two sizes, not by handles
       const wHalf = isTip ? ski.tipWidth/2 : ski.tailWidth/2;
       const yBase = isTip ? tipContactY : tailContactY;
       const ySpan = isTip ? ski.tipLength : -tailContactY;  // tail uses negative span
@@ -6381,6 +6446,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
         });
         // Tangent handles (zoom frame only). Dual-tangent nodes get an OUT handle (unless last node) and an
         // IN handle (unless first); legacy single-tangent nodes get one.
+        if (noHandles) return;
         if (n.txIn !== undefined || n.txOut !== undefined) {
           if (i < nodes.length - 1 && ((n.txOut || 0) !== 0 || (n.tyOut || 0) !== 0)) {
             cps.push({ id: `${prefix}_to${i}`, skiX: sign * (n.x + (n.txOut || 0)) * wHalf, skiY: yBase + (n.y + (n.tyOut || 0)) * ySpan, type: `${prefix}TangentOut`, idx: i, sign, isTip, frames: [zoomFrame], parentNodeIdx: i });
@@ -6859,7 +6925,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
     // contact in the arc sidecut shapes, where the arc carries on into the tip/tail before it turns in).
     ctx.fillStyle = C.heading;
     ctx.font = `600 11px ${FONT}`;
-    const widestY = (tip) => { let bx = -Infinity, by = tip ? tipContactY : tailContactY; for (const p of right) { if (tip ? p.y < tipContactY : p.y > tailContactY) continue; if (p.x > bx + 1e-9) { bx = p.x; by = p.y; } } return by; };
+    const widestY = (tip) => { if (!tip && ski.flatTail && !ski.tipTailSym) return tailContactY; let bx = -Infinity, by = tip ? tipContactY : tailContactY; for (const p of right) { if (tip ? p.y < tipContactY : p.y > tailContactY) continue; if (p.x > bx + 1e-9) { bx = p.x; by = p.y; } } return by; };
     [
       { skiY: widestY(false), w: ski.tailWidth },
       { skiY: waistY,       w: ski.waistWidth },
@@ -6895,7 +6961,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
 
     // ── Zoom panels (bottom row) ─────────────────────────────────
     // Along-the-ski position where the outline is widest past the contact (tip) or before it (tail).
-    const widestAt = (tip) => { let bx = -Infinity, by = tip ? tipContactY : tailContactY; for (const p of right) { if (tip ? p.y < tipContactY : p.y > tailContactY) continue; if (p.x > bx + 1e-9) { bx = p.x; by = p.y; } } return by; };
+    const widestAt = (tip) => { if (!tip && ski.flatTail && !ski.tipTailSym) return tailContactY; let bx = -Infinity, by = tip ? tipContactY : tailContactY; for (const p of right) { if (tip ? p.y < tipContactY : p.y > tailContactY) continue; if (p.x > bx + 1e-9) { bx = p.x; by = p.y; } } return by; };
     const drawZoomPanel = (panelX, panelY, panelW, label, toFrame, viewMinY, viewSpanY, zoomFactor) => {
       // Background and border
       ctx.fillStyle = C.bgDeep;
@@ -7031,6 +7097,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
 
     // ── Tangent handle lines (only in zoom panels) ───────────────
     const drawTangents = (toFrame, nodes, isTip, sign, clipRect) => {
+      if (!isTip && ski.flatTail) return;
       const wHalf = isTip ? ski.tipWidth/2 : ski.tailWidth/2;
       const yBase = isTip ? tipContactY : tailContactY;
       const ySpan = isTip ? ski.tipLength : -tailContactY;
@@ -7114,7 +7181,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
     // Swallowtail: dashed "length" line across the prong tips, drawn on top so a topsheet can't hide it, and
     // pegged to the actual prong node (the furthest-extent node) so it tracks as you drag the prong.
     const _swR = ski.tailNodesR || [];
-    if ((ski.swallowtail || _swR.some(n => n.role === "prong" || n.role === "notch")) && _swR.length) {
+    if (!ski.flatTail && (ski.swallowtail || _swR.some(n => n.role === "prong" || n.role === "notch")) && _swR.length) {
       let prong = _swR[0];
       for (const n of _swR) if (n.y > prong.y) prong = n;   // furthest-extent node
       const px = Math.abs(prong.x) * (ski.tailWidth / 2);
@@ -7333,7 +7400,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       // Alt-click a bezier node → convert it smooth ↔ corner (pen-tool style). Interior dual-tangent nodes only.
       if (e.altKey) {
         const cp = cps.find(c => c.id === id);
-        if (cp && cp.type && cp.type.endsWith("Node") && cp.idx > 0) {
+        if (cp && cp.type && cp.type.endsWith("Node") && cp.idx > 0 && (cp.isTip || !ski.flatTail)) {
           const isTip = cp.isTip;
           const sideR = cp.type.startsWith("tipR") || cp.type.startsWith("tailR");
           const param = isTip ? (sideR ? "tipNodesR" : "tipNodesL") : (sideR ? "tailNodesR" : "tailNodesL");
@@ -7406,6 +7473,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       const cp = cps.find(c => c.id === id);
       if (cp && cp.type?.endsWith("Node")) {
         const isTip = cp.isTip;
+        if (!isTip && ski.flatTail) return;   // no points to reset or remove on a flat tail
         const sideR = cp.type.startsWith("tipR") || cp.type.startsWith("tailR");
         const param = isTip ? (sideR ? "tipNodesR" : "tipNodesL") : (sideR ? "tailNodesR" : "tailNodesL");
         const mateKey = isTip ? (sideR ? "tipNodesL" : "tipNodesR") : (sideR ? "tailNodesL" : "tailNodesR");
@@ -7453,7 +7521,7 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       // split on those; the stored contact node keeps its own position and only takes the new handle length.
       const effFor = (s) => { const e = sidecutSolve(s).sides.in; return normalizeShape(isTip ? e.effTip : e.effTail); };
       const arr0 = (arcShape ? effFor(ski) : null) || normalizeShape((isTip ? ski.tipNodesR : ski.tailNodesR) || (isTip ? makeRoundedTip() : makeRoundedTail()));
-      if (arr0.length < 8) {
+      if (arr0.length < 8 && (isTip || !ski.flatTail)) {
         let best = { d: Infinity, seg: 0, t: 0.5 };
         for (let si = 0; si < arr0.length - 1; si++) {
           for (let k = 1; k < 24; k++) {
@@ -7580,7 +7648,16 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
       else if (t === "tipL")  { arrKey="tipNodesL";  nodes=dragStart.ski.tipNodesL;  wHalf=dragStart.ski.tipWidth/2;  ySpan=dragStart.ski.tipLength;  isTip=true;  sign=-1; }
       else if (t === "tailR") { arrKey="tailNodesR"; nodes=dragStart.ski.tailNodesR; wHalf=dragStart.ski.tailWidth/2; ySpan=-dragStart.ski.tailLength; isTip=false; }
       else if (t === "tailL") { arrKey="tailNodesL"; nodes=dragStart.ski.tailNodesL; wHalf=dragStart.ski.tailWidth/2; ySpan=-dragStart.ski.tailLength; isTip=false; sign=-1; }
+      const flat = !isTip && !!dragStart.ski.flatTail;
+      if (flat) nodes = flatTailNodes(dragStart.ski);
       if (!nodes) return;
+      if (flat && (cp.idx === 1 || cp.idx === 2)) {
+        // Either corner point of a flat tail: dragging across sets the width of the end.
+        const f = dragStart.ski.flatTail, w0 = flatTailSize(dragStart.ski).w * 2;
+        const width = clamp(Math.round(w0 + dSkiX * sign * 2), FLAT_TAIL_LIMITS.widthMin, Math.round(dragStart.ski.tailWidth));
+        setSki(s => ({ ...s, flatTail: { ...f, width } }));
+        return;
+      }
 
       const dNx = (dSkiX * sign) / wHalf;
       const dNy = dSkiY / ySpan;
@@ -7709,9 +7786,11 @@ function PlanView({ ski, setSki, width, height, orientation = "horizontal", tops
         // Without the lower bound, dragging past x=0 would put both sides on the wrong half,
         // producing self-crossing outlines that CAM software rejects. The upper bound of 0.50
         // accommodates wide-notch tails like the swallowtail preset (which starts at x=0.40).
-        newNodes[cp.idx].x = clamp(nodes[cp.idx].x + dNx, 0, 0.50);
         // Keep bezier normalized y at its original value (1.0).
-        updates[arrKey] = newNodes;
+        if (!flat) {   // a flat tail's end only moves along the ski
+          newNodes[cp.idx].x = clamp(nodes[cp.idx].x + dNx, 0, 0.50);
+          updates[arrKey] = newNodes;
+        }
       } else {
         // Interior node (3+ node shapes like future swallowtail extensions). Pure shape edit.
         // Same centerline rule applies — stored x is positive, can't cross centerline.
@@ -8617,15 +8696,15 @@ const FIND_INDEX = [
   { k: "splitboard", stage: "shape", title: "Board type", terms: "splitboard solid touring split hardware", mode: "snowboard" },
   { k: "dimensions", stage: "shape", title: "Dimensions", terms: "length width waist tip tail nose mm dimensions taper running edge" },
   { k: "sidecut", stage: "shape", title: "Sidecut", terms: "radius sidecut waist position single two radii blended reverse transition" },
-  { k: "symmetry", stage: "shape", title: "Tip and tail", terms: "symmetric mirror tip tail nodes bezier asymmetric swallowtail twin directional" },
+  { k: "symmetry", stage: "shape", title: "Tip and tail", terms: "symmetric mirror tip tail nodes bezier asymmetric swallowtail flat square tail twin directional" },
   { k: "asym", stage: "shape", title: "Left and right edges", terms: "asymmetric inside outside different radii effective edges" },
-  { k: "sideProfile", stage: "profile", title: "Rocker", terms: "rocker tip rise tail rise profile height early rise takeoff" },
+  { k: "sideProfile", stage: "profile", title: "Rocker", terms: "rocker tip rise tail rise profile height early rise takeoff bend allowance pressed length mold shorter" },
   { k: "camber", stage: "profile", title: "Camber", terms: "camber reverse zones triple high point setback" },
   { k: "edges", stage: "core", title: "Steel edges", terms: "edge inset wrap partial serrated wavy bumps extension" },
   { k: "coreThick", stage: "core", title: "Core thickness", terms: "core thickness taper points flat binding thinner edges cross section" },
   { k: "sidewalls", stage: "core", title: "Core width and sidewalls", terms: "core inset sidewall abs phenolic material" },
   { k: "coreEnds", stage: "core", title: "Core ends", terms: "v-cut vcut fill notch spear swallowtail interlock key filler core end extension" },
-  { k: "layup", stage: "layup", title: "Layup", terms: "layup materials fiber fabric glass carbon biax triax metal titanal wood stiffness ud stringer epoxy flax veneer base topsheet recipe strips" },
+  { k: "layup", stage: "layup", title: "Layup", terms: "layup materials fiber fabric glass carbon biax triax metal titanal wood stiffness ud stringer epoxy flax veneer base topsheet recipe strips units imperial metric ounces oz yards inches" },
   { k: "inserts", stage: "layup", title: "Metal and fabric inserts", terms: "metal titanal carbon insert frame strip reinforcement plate" },
   { k: "advConst", stage: "layup", title: "Material constants", terms: "modulus density constants advanced stiffness e mpa" },
   { k: "snowboard", stage: "stance", title: "Stance and inserts", terms: "stance setback insert binding pack 2x4 4x4 channel rows race plate upm allflex alpine", mode: "snowboard" },
@@ -8635,6 +8714,8 @@ const FIND_INDEX = [
   { k: "designStudy", stage: "flex", title: "Compare designs", terms: "design study variants compare report" },
   { k: "topsheet", stage: "art", title: "Topsheet", terms: "topsheet art image graphic overlay png preview scale rotate template print" },
   { k: "baseArt", stage: "art", title: "Base", terms: "base graphic sublimated printed base art image underside" },
+  { k: "buildZip", stage: "export", title: "Everything for this build", terms: "zip download all files package bundle" },
+  { k: "cassette", stage: "export", title: "Cassette plate", terms: "cassette plate pins aluminum press locating caul sheet" },
   { k: "printExport", stage: "export", title: "Print at full size", terms: "print templates tiled a4 letter jig paper" },
   { k: "cncExport", stage: "export", title: "Cut files", terms: "cnc export dxf svg stl step core base cut orientation vertical horizontal alignment dowel mold rib" },
   { k: "cam", stage: "export", title: "CNC toolpaths (CAM)", terms: "cam gcode g-code toolpath nc centroid avid mill router core profile perimeter feed spindle machine slats mold drag knife base sheet rabbet alignment" },
@@ -9025,6 +9106,7 @@ function decodeDesign(str) {
     // Backfill any keys missing from older shares so renders don't break.
     const out = { ...DEFAULT_SKI, ...obj };
     if (obj.sidecutShape === undefined) out.sidecutShape = "blended";   // links made before the setting keep their shape
+    if (obj.bendAllowance === undefined) out.bendAllowance = false;   // and their full-length mold
     for (const k of Object.keys(DEFAULT_SKI)) {
       const bv = DEFAULT_SKI[k], lv = obj[k];
       if (bv && lv && typeof bv === "object" && typeof lv === "object" && !Array.isArray(bv) && !Array.isArray(lv)) {
@@ -9036,262 +9118,25 @@ function decodeDesign(str) {
 }
 
 // ══════════════ 3D PREVIEW ══════════════
-// Loads Three.js from a CDN at runtime (once) so the single-file deploy flow needs no new npm deps.
-let _threePromise = null;
-function loadThree() {
-  if (typeof window !== "undefined" && window.THREE) return Promise.resolve(window.THREE);
-  if (_threePromise) return _threePromise;
-  _threePromise = new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.id = "three-cdn";
-    s.src = "https://unpkg.com/three@0.149.0/build/three.min.js";
-    s.onload = () => resolve(window.THREE);
-    s.onerror = () => reject(new Error("Could not load 3D library"));
-    document.head.appendChild(s);
-  });
-  return _threePromise;
-}
+// three.js is its own file in the build, downloaded the first time a 3D view opens.
+const loadThree = () => import("three");
 
-// A soft vertical-gradient background texture (studio backdrop) for the 3D view.
-function makeGradientTex(THREE, top, bottom) {
-  const c = document.createElement("canvas"); c.width = 16; c.height = 256;
-  const ctx = c.getContext("2d"); const grd = ctx.createLinearGradient(0, 0, 0, 256);
-  grd.addColorStop(0, top); grd.addColorStop(1, bottom); ctx.fillStyle = grd; ctx.fillRect(0, 0, 16, 256);
-  const t = new THREE.CanvasTexture(c);
-  if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace; else if (THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding;
-  return t;
-}
-// A small procedural studio (bright softbox planes on a dim room) baked to an environment map with PMREM,
-// so the topsheet and steel edges pick up real reflections instead of flat shading. No examples/jsm needed.
-function makeStudioEnv(THREE, renderer) {
-  try {
-    const pm = new THREE.PMREMGenerator(renderer);
-    const es = new THREE.Scene(); es.background = new THREE.Color(0x1c1a17);
-    const soft = (x, y, z, w, h, col, intn) => {
-      const c = new THREE.Color(col).multiplyScalar(intn);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
-      m.position.set(x, y, z); m.lookAt(0, 0, 0); es.add(m);
-    };
-    soft(0, 10, 4, 16, 10, 0xffffff, 5);      // key softbox overhead
-    soft(-9, 3, -5, 10, 12, 0xbcd2ff, 2.0);   // cool fill, camera left
-    soft(8, 2, 3, 8, 8, 0xffe6c4, 1.6);       // warm fill, camera right
-    soft(0, -6, -2, 20, 12, 0x14110e, 1);     // dark floor
-    const env = pm.fromScene(es, 0.04).texture;
-    pm.dispose();
-    es.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
-    return env;
-  } catch (e) { return null; }
-}
-
-function Ski3DModal({ ski, topsheet, baseArt, pairView, onClose }) {
-  const mountRef = useRef(null);
-  const [status, setStatus] = useState("loading"); // loading | ok | error
-
-  useEffect(() => {
-    let renderer, scene, camera, raf, ro;
-    let disposed = false;
-    const cleanupFns = [];
-    loadThree().then((THREE) => {
-      if (disposed || !mountRef.current) return;
-      const mount = mountRef.current;
-      const W = mount.clientWidth, H = mount.clientHeight;
-      scene = new THREE.Scene();
-      scene.background = _THEME === "light" ? makeGradientTex(THREE, "#ffffff", "#e3e7ec") : makeGradientTex(THREE, "#2a3037", "#14171b");
-      camera = new THREE.PerspectiveCamera(42, W / H, 0.05, 1000);
-      renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(W, H);
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.0;
-      if (THREE.SRGBColorSpace && "outputColorSpace" in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
-      else if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      mount.appendChild(renderer.domElement);
-
-      // Image-based lighting from a procedural studio — real reflections on topsheet and edges.
-      const envMap = makeStudioEnv(THREE, renderer);
-      if (envMap) scene.environment = envMap;
-      cleanupFns.push(() => { if (envMap) envMap.dispose(); });
-
-      // Geometry first so lights/ground can size to it.
-      const g = buildSki3DGeometry(ski, pairView);
-      const grp = new THREE.Group();
-      const mkGeom = (pos, idx, uv) => {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-        if (uv) geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-        geo.setIndex(idx);
-        geo.computeVertexNormals();
-        return geo;
-      };
-      const topGeo = mkGeom(g.topPos, g.topIdx, g.topUV);
-      const botGeo = mkGeom(g.botPos, g.botIdx, g.botUV);
-      const wallGeo = mkGeom(g.wallPos, g.wallIdx);
-
-      // Lights: soft hemisphere fill, a warm key that casts a soft contact shadow, and a cool rim.
-      scene.add(new THREE.HemisphereLight(0xf3ede2, 0x26211c, 0.5));
-      const key = new THREE.DirectionalLight(0xfff2e2, 1.3);
-      key.position.set(-0.55, 1.5, 0.85).multiplyScalar(g.len);
-      key.castShadow = true;
-      key.shadow.mapSize.set(2048, 2048);
-      { const s = g.len * 0.85, sc = key.shadow.camera; sc.left = -s; sc.right = s; sc.top = s; sc.bottom = -s; sc.near = g.len * 0.05; sc.far = g.len * 6; key.shadow.bias = -0.0005; if ("radius" in key.shadow) key.shadow.radius = 6; }
-      scene.add(key);
-      const rim = new THREE.DirectionalLight(0x9ec4ff, 0.4);
-      rim.position.set(0.6, 0.5, -1.1).multiplyScalar(g.len); scene.add(rim);
-
-      const eiTop = 0.55, eiEdge = 1.15, eiBase = 0.5;
-      let topMat;
-      if (topsheet && topsheet.src) {
-        const tex = new THREE.Texture();
-        const im = new Image();
-        // Paint the art onto a canvas laid out like the plan view (tail on the left, the ski's length across,
-        // its width down), with the same fit, scale, shift and rotation, so the 3D view matches the plan view.
-        // The texture runs along the ski's length (u) and across the width, or across the pair (v).
-        im.onload = () => {
-          const Wmm = ski.length, Hmm = Math.max(1, (2 * g.maxHW) / 0.01), h = 2 * g.skiHWmm, TW = 4096, TH = 1024;
-          const cv = document.createElement("canvas"); cv.width = TW; cv.height = TH;
-          const cx = cv.getContext("2d");
-          cx.fillStyle = "#1c1916"; cx.fillRect(0, 0, TW, TH);
-          cx.setTransform(TW / Wmm, 0, 0, TH / Hmm, 0, 0);
-          // As in the plan view, a ski's art box is its own outline's box stretched to 2.1 times its width toward
-          // the partner ski, so a pair shares one graphic and a single ski shows the same slice it would in a pair.
-          // A snowboard's box is just its outline.
-          const board = ski.mode === "snowboard";
-          const paint = (y0, y1, bMin, bMax) => { cx.save(); cx.beginPath(); cx.rect(0, y0, Wmm, y1 - y0); cx.clip(); drawTopsheetImage(cx, im, { minX: 0, minY: bMin, maxX: Wmm, maxY: bMax }, topsheet); cx.restore(); };
-          if (board) paint(0, Hmm, 0, Hmm);
-          else { paint(0, h, 0, 2.1 * h); if (pairView) paint(Hmm - h, Hmm, Hmm - 2.1 * h, Hmm); }
-          tex.image = cv; tex.needsUpdate = true;
-        };
-        im.src = topsheet.src;
-        if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace; else if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
-        if (renderer.capabilities && renderer.capabilities.getMaxAnisotropy) tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        topMat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.55, metalness: 0.0, clearcoat: 0.4, clearcoatRoughness: 0.38, envMapIntensity: eiTop, side: THREE.DoubleSide });
-      } else {
-        topMat = new THREE.MeshPhysicalMaterial({ color: "#c8935a", roughness: 0.5, metalness: 0.05, clearcoat: 0.5, clearcoatRoughness: 0.3, envMapIntensity: 0.8, side: THREE.DoubleSide });
-      }
-      let botMat;
-      if (baseArt && baseArt.src) {
-        // Base art: placed exactly as on its print template (the base seen from underneath, tail at the left),
-        // each ski cut from its own band of the template, so the 3D view and the print agree.
-        const btex = new THREE.Texture(), bim = new Image();
-        bim.onload = () => {
-          const pair = !!pairView && ski.mode !== "snowboard";
-          const lay = templateLayout(baseCutOutline(ski), 8, pair, true), bx = lay.box;
-          const Wmm = ski.length, Hmm = Math.max(1, (2 * g.maxHW) / 0.01), h = 2 * g.skiHWmm, TW = 4096, TH = 1024;
-          const cv = document.createElement("canvas"); cv.width = TW; cv.height = TH;
-          const cx = cv.getContext("2d");
-          cx.fillStyle = "#161310"; cx.fillRect(0, 0, TW, TH);
-          cx.setTransform(TW / Wmm, 0, 0, TH / Hmm, 0, 0);
-          // Canvas rows run across the ski from the -X side; template rows run down the page. Line up each ski's
-          // centerline (canvas) with its band's centerline (template).
-          const paint = (y0, y1, cCanvas, cTpl) => { cx.save(); cx.beginPath(); cx.rect(0, y0, Wmm, y1 - y0); cx.clip(); drawTopsheetImage(cx, bim, { minX: bx.minX, maxX: bx.maxX, minY: bx.minY - cTpl + cCanvas, maxY: bx.maxY - cTpl + cCanvas }, baseArt); cx.restore(); };
-          if (pair) { paint(0, h, h / 2, lay.cB); paint(Hmm - h, Hmm, Hmm - h / 2, lay.cA); }
-          else paint(0, Hmm, Hmm / 2, lay.cA);
-          btex.image = cv; btex.needsUpdate = true;
-        };
-        bim.src = baseArt.src;
-        if (THREE.SRGBColorSpace) btex.colorSpace = THREE.SRGBColorSpace; else if (THREE.sRGBEncoding) btex.encoding = THREE.sRGBEncoding;
-        botMat = new THREE.MeshStandardMaterial({ map: btex, roughness: 0.6, metalness: 0.0, envMapIntensity: eiBase, side: THREE.DoubleSide });
-      } else botMat = new THREE.MeshStandardMaterial({ color: "#161310", roughness: 0.86, metalness: 0.0, envMapIntensity: eiBase, side: THREE.DoubleSide });
-      const wallMat = new THREE.MeshStandardMaterial({ color: "#c4c8ce", roughness: 0.26, metalness: 0.92, envMapIntensity: eiEdge, side: THREE.DoubleSide });
-      const meshes = [new THREE.Mesh(topGeo, topMat), new THREE.Mesh(botGeo, botMat), new THREE.Mesh(wallGeo, wallMat)];
-      meshes.forEach(m => { m.castShadow = true; grp.add(m); });
-      scene.add(grp);
-
-      // Soft contact shadow on a transparent ground plane just under the ski.
-      const bbox = new THREE.Box3().setFromObject(grp);
-      const groundGeo = new THREE.PlaneGeometry(g.len * 4, g.len * 4);
-      const groundMat = new THREE.ShadowMaterial({ opacity: 0.4 });
-      const ground = new THREE.Mesh(groundGeo, groundMat);
-      ground.rotation.x = -Math.PI / 2; ground.position.y = bbox.min.y - g.len * 0.004; ground.receiveShadow = true;
-      scene.add(ground);
-      cleanupFns.push(() => { groundGeo.dispose(); groundMat.dispose(); });
-      cleanupFns.push(() => { [topGeo, botGeo, wallGeo].forEach(x => x.dispose()); [topMat, botMat, wallMat].forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); });
-
-      // Orbit (custom, no OrbitControls dep).
-      let az = 0.7, pol = 1.05, rad = g.len * 1.5;
-      const updateCam = () => {
-        camera.position.set(rad * Math.sin(pol) * Math.sin(az), rad * Math.cos(pol), rad * Math.sin(pol) * Math.cos(az));
-        camera.lookAt(0, 0, 0);
-      };
-      updateCam();
-      let drag = null;
-      const el = renderer.domElement;
-      const onDown = (e) => { drag = { x: e.clientX, y: e.clientY }; };
-      const onMove = (e) => {
-        if (!drag) return;
-        const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
-        az -= dx * 0.008; pol = Math.max(0.15, Math.min(Math.PI - 0.15, pol - dy * 0.008)); updateCam();
-      };
-      const onUp = () => { drag = null; };
-      const onWheel = (e) => { e.preventDefault(); rad = Math.max(g.len * 0.5, Math.min(g.len * 4, rad * (1 + e.deltaY * 0.001))); updateCam(); };
-      const onTouchStart = (e) => { if (e.touches[0]) drag = { x: e.touches[0].clientX, y: e.touches[0].clientY }; };
-      const onTouchMove = (e) => { if (drag && e.touches[0]) { const t = e.touches[0]; const dx = t.clientX - drag.x, dy = t.clientY - drag.y; drag = { x: t.clientX, y: t.clientY }; az -= dx * 0.008; pol = Math.max(0.15, Math.min(Math.PI - 0.15, pol - dy * 0.008)); updateCam(); } };
-      el.addEventListener("pointerdown", onDown); window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
-      el.addEventListener("wheel", onWheel, { passive: false });
-      el.addEventListener("touchstart", onTouchStart, { passive: true }); el.addEventListener("touchmove", onTouchMove, { passive: true }); el.addEventListener("touchend", onUp);
-      cleanupFns.push(() => { el.removeEventListener("pointerdown", onDown); window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); el.removeEventListener("wheel", onWheel); el.removeEventListener("touchstart", onTouchStart); el.removeEventListener("touchmove", onTouchMove); el.removeEventListener("touchend", onUp); });
-
-      // Gentle auto-spin until the user interacts.
-      let spun = false;
-      const markSpun = () => { spun = true; };
-      el.addEventListener("pointerdown", markSpun);
-      const animate = () => {
-        raf = requestAnimationFrame(animate);
-        if (!spun) { az += 0.003; updateCam(); }
-        renderer.render(scene, camera);
-      };
-      animate();
-
-      ro = new ResizeObserver(() => {
-        if (!mountRef.current) return;
-        const w = mountRef.current.clientWidth, h = mountRef.current.clientHeight;
-        camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h);
-      });
-      ro.observe(mount);
-      setStatus("ok");
-    }).catch(() => { if (!disposed) setStatus("error"); });
-
-    return () => {
-      disposed = true;
-      if (raf) cancelAnimationFrame(raf);
-      if (ro) ro.disconnect();
-      cleanupFns.forEach(fn => { try { fn(); } catch (e) {} });
-      if (renderer) { try { renderer.dispose(); if (renderer.domElement && renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement); } catch (e) {} }
-    };
-  }, [ski, topsheet, baseArt, pairView]);
-
-  return (
-    <div style={{ position: "fixed", inset: 0, background: _THEME === "light" ? "rgba(255,255,255,0.98)" : "rgba(20,23,27,0.97)", zIndex: 1000, display: "flex", flexDirection: "column" }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", borderBottom: `1px solid ${C.panelBorder}` }}>
-        <div style={{ color: C.heading, fontSize: 13, fontFamily: FONT }}>
-          3D view, {(ski.designName || "Untitled")}
-        </div>
-        <button onClick={onClose} style={{ background: "transparent", border: `1px solid ${C.panelBorder}`, color: C.value, padding: "6px 14px", borderRadius: 7, cursor: "pointer", fontSize: 13, fontFamily: FONT }}>Close</button>
-      </div>
-      <div ref={mountRef} style={{ flex: 1, position: "relative", cursor: "grab", minHeight: 0 }}>
-        {status !== "ok" && (
-          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: status === "error" ? C.torch : C.label, fontSize: 13, fontFamily: FONT, textAlign: "center", padding: 20 }}>
-            {status === "error"
-              ? "Couldn't load the 3D preview (the 3D library may be blocked on your network). Everything else works normally."
-              : "Loading 3D preview\u2026"}
-          </div>
-        )}
-      </div>
-      <div style={{ padding: "8px 16px", borderTop: `1px solid ${C.panelBorder}`, color: C.labelDim, fontSize: 12, fontFamily: FONT, textAlign: "center" }}>
-        Drag to turn it, scroll to zoom
-      </div>
-    </div>
-  );
-}
+// The 3D view is in Ski3D.jsx. These are the designer's own functions it draws with.
+const flatEdge = () => 0;
+const GEO_3D = {
+  outline: computeOutline, heightAt: sideProfileHeightAt, thickAt: skiThickAt, drawArt: drawTopsheetImage,
+  edgeDrop: (ski, y) => { const c = coreCrossAt(ski, y / ski.length); return c ? x => c.drop * crossSlopeFrac(c, x) : flatEdge; },   // core thinner toward the edges
+  inserts: ski => ski.mode === "snowboard" ? computeInserts(ski).holes || [] : [],
+  baseLayout: (ski, pair) => templateLayout(baseCutOutline(ski), 8, pair, true),
+};
 
 // ══════════════ REFERENCE DATABASE (skis + snowboards) ══════════════
 // Loads a static /ski-database.json or /snowboard-database.json once per kind, cached. No backend —
 // edit the JSON to grow the database without touching this file.
+const OFFLINE = typeof window !== "undefined" ? window.BCS_OFFLINE : null;   // set in the downloaded copy (offline-entry.jsx)
 const _dbCache = {}, _dbPromise = {};
 function loadDesignDb(kind) {
+  if (OFFLINE) return Promise.resolve(OFFLINE[kind === "snowboard" ? "snowboard" : "ski"]);
   const file = kind === "snowboard" ? "/snowboard-database.json" : "/ski-database.json";
   if (_dbCache[kind]) return Promise.resolve(_dbCache[kind]);
   if (_dbPromise[kind]) return _dbPromise[kind];
@@ -10533,7 +10378,7 @@ function CoreStripTopView({ ski, width, height }) {
         <clipPath id={id + "c"}><polygon points={cPts} /></clipPath>
       </defs>
       <text x={16} y={24} fill={brass} fontSize="13" fontWeight="600" fontFamily={FONT}>{st ? "Core strips" : "Core"} from above</text>
-      <text x={16} y={42} fill={dim} fontSize="11.5" fontFamily={FONT}>{Math.round(S)} mm section at the waist (narrowest point between the contacts) {"\u00b7"} tip {"\u2192"}</text>
+      <text x={16} y={42} fill={dim} fontSize="11.5" fontFamily={FONT}>{say("mm", S, Math.round(S) + " mm")} section at the waist (narrowest point between the contacts) {"\u00b7"} tip {"\u2192"}</text>
       <g clipPath={`url(#${id}s)`}>
         <polygon points={oPts} fill={swCol} />
         <g clipPath={`url(#${id}o)`}><polygon points={oPts} fill="none" stroke={edgeCol} strokeWidth={2 * EDGE_W * sc} /></g>
@@ -10547,11 +10392,11 @@ function CoreStripTopView({ ski, width, height }) {
       <line x1={X(x1)} x2={X(x1)} y1={padT - 8} y2={height - padB + 8} stroke={dim} strokeDasharray="5 4" />
       <line x1={X(x0) - 26} x2={X(x0) - 26} y1={Y(cNeg)} y2={Y(cPos)} stroke={brass} strokeWidth={1.2} />
       <line x1={X(x0) - 31} x2={X(x0) - 21} y1={Y(cNeg)} y2={Y(cNeg)} stroke={brass} /><line x1={X(x0) - 31} x2={X(x0) - 21} y1={Y(cPos)} y2={Y(cPos)} stroke={brass} />
-      <text x={X(x0) - 34} y={midY} fill={txt} fontSize="12" fontFamily={FONT} textAnchor="middle" transform={`rotate(-90 ${X(x0) - 34} ${midY})`}>core {f(cPos - cNeg)} mm</text>
+      <text x={X(x0) - 34} y={midY} fill={txt} fontSize="12" fontFamily={FONT} textAnchor="middle" transform={`rotate(-90 ${X(x0) - 34} ${midY})`}>core {say("mm", cPos - cNeg, f(cPos - cNeg) + " mm")}</text>
       {labs.map((q, i) => (<g key={"l" + i}>
         <line x1={X(x1) + 3} y1={Y((q.ya + q.yb) / 2)} x2={X(x1) + 14} y2={q.ly} stroke={dim} />
         <rect x={X(x1) + 17} y={q.ly - 6} width={11} height={11} fill={coreWoodColor(q.mat)} />
-        <text x={X(x1) + 33} y={q.ly + 4} fill={txt} fontSize="12.5" fontFamily={FONT}>{q.n ? `${q.n}  ${nm(q.mat)}  ${f(q.w)} mm` + (q.atWaist < q.w - 0.1 ? `, ${f(q.atWaist)} at the waist` : "") : `${nm(q.mat)} (one piece)`}</text>
+        <text x={X(x1) + 33} y={q.ly + 4} fill={txt} fontSize="12.5" fontFamily={FONT}>{q.n ? `${q.n}  ${nm(q.mat)}  ${say("mm", q.w, f(q.w) + " mm")}` + (q.atWaist < q.w - 0.1 ? `, ${say("mm", q.atWaist, f(q.atWaist))} at the waist` : "") : `${nm(q.mat)} (one piece)`}</text>
       </g>))}
       <rect x={16} y={height - 26} width={11} height={11} fill={edgeCol} /><text x={32} y={height - 16} fill={dim} fontSize="11" fontFamily={FONT}>steel edge</text>
       <rect x={130} y={height - 26} width={11} height={11} fill={swCol} stroke={dim} strokeWidth={0.5} /><text x={146} y={height - 16} fill={dim} fontSize="11" fontFamily={FONT}>{sw ? "sidewall" : "space outside the core (no sidewall set)"}</text>
@@ -10600,7 +10445,7 @@ const CAM_LEN_KEYS = [
   "outlineFeed", "alignFeed", "alignPlunge", "baseFeed", "baseBitFeed", "taperFeed", "moldFeed", "slatFeed", "boreFeed", "pocketFeed",
   "outlinePlunge", "basePlunge", "baseBitPlunge", "baseBitDia", "taperPlunge", "moldPlunge", "slatPlunge", "borePlunge", "pocketPlunge",
   "moldMargin", "slatBase", "slatOverlap", "slatSheetW",
-  "slatHoleDia", "slatHoleH", "slatHoleSpacing", "slatHoleEndZone", "slatTopGap", "slatHoleEndIn", "pressL", "pressW", "pressH",
+  "slatHoleDia", "slatHoleH", "slatHoleSpacing", "slatHoleEndZone", "slatTopGap", "slatHoleEndIn", "slatExtra", "slatMarkDepth", "slatMarkSize", "pressL", "pressW", "pressH",
   "boreDia", "boreDepth", "boreSpaceX", "boreSpaceY", "insBarrelDia", "insFlangeDia", "insFlangeDepth", "insConeBotDia", "insConeStep", "insStepover", "insBarrelDepth",
   "pocketL", "pocketW", "pocketDepth", "pocketCenterY",
   "roughStepover", "roughStepdown", "finishAllowance",
@@ -10808,6 +10653,7 @@ function classBuildSki(model, lengthIdx, lay) {
   const len = model.lengths[Math.min(lengthIdx, model.lengths.length - 1)];
   const base = PRESETS.find(p => p.name === len.preset) || PRESETS[0];
   const ski = JSON.parse(JSON.stringify(base));
+  ski.bendAllowance = false;   // the class page keeps making the same files it always has
   if (len.mm && len.mm !== ski.length) {
     const f = len.mm / ski.length;
     for (const k of ["length", "tipLength", "tailLength", "tipRockerLen", "tailRockerLen"]) if (typeof ski[k] === "number") ski[k] = Math.round(ski[k] * f);
@@ -10978,7 +10824,7 @@ function ClassDesigner() {
         {items.map(([k, name, about]) => <button key={k} onClick={() => set(k)} style={chip(val === k)}><div>{name}</div>{about && <div style={{ fontSize: 11, opacity: 0.85, marginTop: 3, lineHeight: 1.4 }}>{about}</div>}<div style={{ fontSize: 11, opacity: 0.8, marginTop: 3 }}>{priceTag(group, k, stdVal)}</div></button>)}
       </div>
     </div>);
-  const designLink = () => { const enc = encodeDesign(ski); return enc ? `${window.location.origin}${window.location.pathname}#d=${enc}` : ""; };
+  const designLink = () => { const enc = encodeDesign(ski); return enc ? `${OFFLINE ? "https://designer.blackchapelstudios.com/" : window.location.origin + window.location.pathname}#d=${enc}` : ""; };
   const layupText = path === "full" ? `${glassName(lay.glassTop)} above, ${glassName(lay.glassBot)} below${cfg.stringers.length > 1 ? ", stringers: " + strName(lay.stringer) : ""}` : (suggestion ? `Suggested: ${glassName(useLay.glassTop)} above, ${glassName(useLay.glassBot)} below${cfg.stringers.length > 1 ? ", stringers: " + strName(useLay.stringer) : ""}` : "Builders to choose at the consultation");
   const submit = async () => {
     if (!you.email) { setSend({ busy: false, done: false, error: "Add your email on the About you step so we can reach you." }); return; }
@@ -11208,6 +11054,8 @@ export default function App({ handoff, bridge, onPrevious }) {
   const derived = useMemo(() => computeDerived(ski), [ski]);
   const [constV, setConstV] = useState(0);   // bumps when a material constant is edited, to recompute flex
   const [constResetKey, setConstResetKey] = useState(0);   // re-mounts the constant inputs after a reset
+  const [units, setUnitsRaw] = useState(unitSystem);   // metric or imperial, in the layup and materials only
+  const setUnits = u => { setUnitSystem(u); setUnitsRaw(u); };
   const [langV, setLangV] = useState(0);   // bumps on language change to re-render translated strings
   // Light / dark mode. C is the live palette: copy the chosen theme into it, remember the choice, re-render.
   const [themeName, setThemeName] = useState(_THEME);
@@ -11297,6 +11145,7 @@ export default function App({ handoff, bridge, onPrevious }) {
   const [baseArtDims, setBaseArtDims] = useState(null);   // the image's pixel size, for placing it on the template preview
   useEffect(() => { if (!baseArt.src) { setBaseArtDims(null); return; } const im = new Image(); im.onload = () => setBaseArtDims({ w: im.naturalWidth, h: im.naturalHeight }); im.src = baseArt.src; }, [baseArt.src]);
   const [show3D, setShow3D] = useState(false);
+  const close3D = useCallback(() => setShow3D(false), []);
   const [pairView, setPairView] = useState(false);
   // Ski reference database (browse industry shapes → load dimensions).
   const [showDb, setShowDb] = useState(false);
@@ -11511,7 +11360,7 @@ export default function App({ handoff, bridge, onPrevious }) {
 
   // ── Build packet: one printable bench document (spec sheet + layup order + numbers + a cut/press/cure
   // checklist), so a builder has everything in front of them without re-exporting each piece. ──
-  const openBuildPacket = useCallback(() => {
+  const openBuildPacket = useCallback(asText => {
     let svg = ""; try { svg = buildSpecSheetSVG(ski, derived, flex, bom, { name: builderBrand.name, logoSrc: builderBrand.logoSrc, logoDims: bcLogoDims }, { artwork: studyArtwork, topsheet }); } catch (e) {}
     const esc = s => String(s == null ? "" : s).replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
     const name = esc(ski.designName || "Untitled");
@@ -11525,7 +11374,7 @@ export default function App({ handoff, bridge, onPrevious }) {
       if (L.kind === "veneer") return ((VENEERS[L.mat] || {}).name || "Veneer") + " veneer";
       if (L.kind === "vds") return "VDS rubber damping" + (L.thick ? ` (${L.thick} mm)` : "");
       if (L.kind === "uni") return ((FIBERS[L.mat] || {}).name || "Stringer") + " UD stringer";
-      return ((FIBERS[L.mat] || {}).name || L.mat) + (L.gsm ? ` (${L.gsm} g/m\u00B2)` : "");
+      return ((FIBERS[L.mat] || {}).name || L.mat) + (L.gsm ? ` (${fabricWeight(L.gsm)})` : "");
     };
     const layupRows = stack.map((L, i) => `<tr><td class="n">${stack.length - i}</td><td>${esc(layerName(L))}</td></tr>`).reverse().join("");
     let fr = { label: "\u2014", color: "#888" }, tr = { label: "\u2014", color: "#888" };
@@ -11556,34 +11405,36 @@ export default function App({ handoff, bridge, onPrevious }) {
     const maxW = Math.max(ski.tipWidth, ski.waistWidth, ski.tailWidth);
     const mL = Math.ceil(ski.length + 50), mW = Math.ceil(maxW + 30);   // fabric/sheet blank incl. trim margin
     const areaEach = bom.areaM2 || 0;
+    const inYards = isImperial() ? ` (${rollYards(mL)} long)` : "";   // cloth is sold by the yard in the USA
     const agg = {};
     for (const L of stack) {
       let nm, cut, area;
-      if (L.kind === "fabric") { nm = ((FIBERS[L.mat] || {}).name || L.mat) + (L.gsm ? ` ${L.gsm}g` : ""); cut = `${mL} \u00d7 ${mW} mm`; area = areaEach; }
-      else if (L.kind === "uni") { const uw = L.width > 0 ? L.width : 20; nm = ((FIBERS[L.mat] || {}).name || L.mat) + " stringer"; cut = `${mL} \u00d7 ${Math.ceil(uw)} mm`; area = (ski.length * uw) / 1e6; }
-      else if (L.kind === "metal") { nm = (METALS[L.mat] || {}).name || "Metal sheet"; cut = `${mL} \u00d7 ${mW} mm`; area = areaEach; }
-      else if (L.kind === "veneer") { nm = ((VENEERS[L.mat] || {}).name || "Veneer") + " veneer"; cut = `${mL} \u00d7 ${mW} mm`; area = areaEach; }
-      else if (L.kind === "vds") { nm = "VDS rubber"; cut = `${mL} \u00d7 ${mW} mm`; area = areaEach; }
+      if (L.kind === "fabric") { nm = ((FIBERS[L.mat] || {}).name || L.mat) + (L.gsm ? " " + fabricWeight(L.gsm, true) : ""); cut = cutSize(mL, mW) + inYards; area = areaEach; }
+      else if (L.kind === "uni") { const uw = L.width > 0 ? L.width : 20; nm = ((FIBERS[L.mat] || {}).name || L.mat) + " stringer"; cut = (isImperial() ? cutSize(mL, uw) : cutSize(mL, Math.ceil(uw))) + inYards; area = (ski.length * uw) / 1e6; }
+      else if (L.kind === "metal") { nm = (METALS[L.mat] || {}).name || "Metal sheet"; cut = cutSize(mL, mW) + inYards; area = areaEach; }
+      else if (L.kind === "veneer") { nm = ((VENEERS[L.mat] || {}).name || "Veneer") + " veneer"; cut = cutSize(mL, mW) + inYards; area = areaEach; }
+      else if (L.kind === "vds") { nm = "VDS rubber"; cut = cutSize(mL, mW) + inYards; area = areaEach; }
       else continue;
       const key = nm + "|" + cut;
       if (!agg[key]) agg[key] = { nm, cut, count: 0, area: 0 };
       agg[key].count++; agg[key].area += area;
     }
     const matRow = (nm, qty, cut, total) => `<tr><td>${esc(nm)}</td><td class="c">${qty}</td><td class="c">${cut}</td><td class="v">${total}</td></tr>`;
-    let matRows = Object.values(agg).map(g => matRow(g.nm, `${g.count} \u00d7 layer`, g.cut, g.area.toFixed(2) + " m\u00b2")).join("");
-    if (bom.blank) matRows += matRow("Wood core blank", "1", `${bom.blank.L} \u00d7 ${bom.blank.W} \u00d7 ${bom.blank.T} mm`, (bom.coreVolL || 0).toFixed(2) + " L");
+    let matRows = Object.values(agg).map(g => matRow(g.nm, `${g.count} \u00d7 layer`, g.cut, sayFixed("m2", g.area, g.area.toFixed(2) + " m\u00b2"))).join("");
+    if (bom.blank) matRows += matRow("Wood core blank", "1", cutSize(bom.blank.L, bom.blank.W, bom.blank.T), sayFixed("woodL", bom.coreVolL || 0, (bom.coreVolL || 0).toFixed(2) + " L"));
     { const coreL = ((ski.layup && ski.layup.stack) || []).find(l => l.kind === "core"), stq = coreStrips(coreL);
-      if (stq && bom.blank) stq.forEach((s, i) => { matRows += matRow(`  Strip ${i + 1}: ${(CORE_MATERIALS[s.mat] || {}).name || s.mat}`, "1", `${bom.blank.L} \u00d7 ${Math.round((s.width || 0) * 10) / 10} \u00d7 ${bom.blank.T} mm`, "\u2014"); }); }
-    matRows += matRow("Base (P-Tex)", "1", `${mL} \u00d7 ${mW} mm`, areaEach.toFixed(2) + " m\u00b2");
-    matRows += matRow("Steel edge", `${(bom.edgeLenM || 0).toFixed(2)} m`, (bom.edgeWrap === "contact" ? "contact\u2013contact" : "full wrap"), "\u2014");
-    if (pourEst) matRows += matRow("Sidewall urethane (poured)", "\u2014", `~${pourAmount(pourEst.liters)}, ${pourEst.extraPct}% extra included`, `~${pourEst.kg.toFixed(2)} kg`);
-    else if (bom.sidewallMassKg > 0) { const runLen = Math.max(0, ski.length - ski.tipLength - ski.tailLength); matRows += matRow("Sidewall strips", "2", `${Math.round(runLen)} mm each`, "\u2014"); }
-    if (bom.epoxyKg) matRows += matRow("Epoxy (wet-out est)", `~${bom.epoxyKg.toFixed(2)} kg`, "\u2014", "\u2014");
+      if (stq && bom.blank) stq.forEach((s, i) => { matRows += matRow(`  Strip ${i + 1}: ${(CORE_MATERIALS[s.mat] || {}).name || s.mat}`, "1", isImperial() ? `${cutSize(bom.blank.L).replace(" in", "")} \u00d7 ${say("mm", s.width || 0).replace(" in", "")} \u00d7 ${cutSize(bom.blank.T)}` : cutSize(bom.blank.L, Math.round((s.width || 0) * 10) / 10, bom.blank.T), "\u2014"); }); }
+    matRows += matRow("Base (P-Tex)", "1", cutSize(mL, mW), sayFixed("m2", areaEach, areaEach.toFixed(2) + " m\u00b2"));
+    matRows += matRow("Steel edge", sayFixed("m", bom.edgeLenM || 0, `${(bom.edgeLenM || 0).toFixed(2)} m`), (bom.edgeWrap === "contact" ? "contact\u2013contact" : "full wrap"), "\u2014");
+    if (pourEst) matRows += matRow("Sidewall urethane (poured)", "\u2014", `~${pourAmount(pourEst.liters)}, ${pourEst.extraPct}% extra included`, "~" + sayFixed("kg", pourEst.kg, `${pourEst.kg.toFixed(2)} kg`));
+    else if (bom.sidewallMassKg > 0) { const runLen = Math.max(0, ski.length - ski.tipLength - ski.tailLength); matRows += matRow("Sidewall strips", "2", (isImperial() ? cutSize(runLen) : `${Math.round(runLen)} mm`) + " each", "\u2014"); }
+    if (bom.epoxyKg) matRows += matRow("Epoxy (wet-out est)", "~" + sayFixed("kg", bom.epoxyKg, `${bom.epoxyKg.toFixed(2)} kg`), "\u2014", "\u2014");
     const checklist = [
       "Cut the outline (DXF/SVG from CNC Export, or the 1:1 tiled print). Cut the base + steel edges to match; bend/weld the edge.",
       "Mill the core to the variable-thickness profile (tip/waist/tail numbers above).",
       isB ? "Drill the insert pattern per the stance layout." : "",
       ski.swallowtail ? "Cut the swallowtail notch to the marked depth (length is to the prong tips)." : "",
+      tailShapeOf(ski) === "flat" ? (f => `Cut the tail end straight across, ${Math.round(f.w * 2)} mm wide, with ${Math.round(f.r * 10) / 10} mm corners.`)(flatTailSize(ski)) : "",
       "Prep the mold to the side profile (camber + tip/tail rise); offset for the material stack thickness.",
       "Lay up base \u2192 top in the order listed; wet out each fabric, place metal/inserts against the core.",
       "Press to the mold and hold pressure through the full resin cure.",
@@ -11622,9 +11473,33 @@ export default function App({ handoff, bridge, onPrevious }) {
   <div class="foot">Flex and torsion are model estimates; torsion is relative until calibrated. Generated by Black Chapel ski designer v${APP_VERSION}.</div>
   <div class="noprint" style="margin-top:16px;text-align:center"><button onclick="window.print()" style="padding:8px 18px;font-size:13px;cursor:pointer">Print / Save PDF</button></div>
 </body></html>`;
+    if (asText === true) return html;
     const w = window.open("", "_blank");
     if (w) { w.document.write(html); w.document.close(); }
   }, [ski, derived, flex, bom, builderBrand, bcLogoDims, studyArtwork, topsheet]);
+
+  // Everything for one build in one zip. Each file is made by the same code as its own button.
+  const [zipBusy, setZipBusy] = useState(false);
+  const downloadBuild = async () => {
+    if (zipBusy) return;
+    setZipBusy(true);
+    try {
+      const files = [], add = (folder, run) => files.push(...collectFiles(run).map(f => ({ ...f, name: folder + f.name })));
+      add("Cut files/", () => { exportPlanDXF(ski); exportPlanSVG(ski); exportCorePlanDXF(ski); exportCorePlanSVG(ski); exportCoreSideDXF(ski); exportCoreSideSVG(ski); exportCombinedDXF(ski); exportCombinedSVG(ski); if ((ski.inserts || []).length) exportInserts(ski, "dxf"); });
+      add("Core in 3D/", () => exportCoreSTL(ski));
+      add("Mold/", () => { exportRockerDXF(ski); exportRockerSVG(ski); exportMoldRibDXF(ski); if (ski.cassette) exportCassetteDXF(ski); });
+      const pair = pairView && ski.mode !== "snowboard";
+      const dims = src => new Promise(ok => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => ok(null); im.src = src; });
+      files.push({ name: "Artwork/topsheet-print-template.svg", data: buildTopsheetTemplateSVG(ski, topsheet, topsheet.src ? await dims(topsheet.src) : null, 8, pair) });
+      if (baseArt.src) files.push({ name: "Artwork/base-print-template.svg", data: buildTopsheetTemplateSVG(ski, baseArt, await dims(baseArt.src), 8, pair, { outline: baseCutOutline(ski), fromBelow: true, mirror: !!baseArt.mirror, title: "Base Print Template" }) });
+      files.push({ name: "Build sheets/build-packet.html", data: openBuildPacket(true) });
+      files.push({ name: "Build sheets/spec-sheet.svg", data: buildSpecSheetSVG(ski, derived, flex, bom, { name: builderBrand.name, logoSrc: builderBrand.logoSrc, logoDims: bcLogoDims }, { artwork: bcArtwork, topsheet }) });
+      const d = designFile(ski, { variants: studyVariants, notes: studyNotes, title: studyTitle }, topsheet, tsLayers, baseArt); files.push({ name: d.filename, data: d.json });
+      const stem = d.filename.replace(/\.[^.]+$/, "");
+      saveBlob(await makeZip(files), `${stem}-build.zip`);
+    } catch (e) { console.error(e); alert("The zip couldn't be made: " + ((e && e.message) || e) + "\n\nThe files can still be downloaded one at a time."); }
+    finally { setZipBusy(false); }
+  };
 
   // ── CAM (CNC G-code) settings + export ──
   const [camOpt, setCamOpt] = useState(() => {
@@ -11635,7 +11510,7 @@ export default function App({ handoff, bridge, onPrevious }) {
       zeroMarkGap: 25,   // centerline zero mark this far behind the tail end (Fred Klemetsen's suggestion: 2 to 3 cm)   // dowel-hole tool (defaults to a 1/4" endmill; helical-bores the dowel dia)
       moldToolNum: 3, moldToolDia: 12.7, moldFeed: 2500, moldPlunge: 800, moldMargin: 15,
       slatToolNum: 4, slatToolDia: 6.35, slatFeed: 2000, slatPlunge: 600, slatBase: 20, slatSections: "three", slatOverlap: 60, slatCopies: 6, slatSheetW: 1200,
-      slatHoles: true, slatHoleDia: 6.35, slatSide: "bottom", slatTopGap: null, slatHoleEndIn: null, slatHoleH: null, slatHoleSpacing: 10, slatHoleEndZone: 300, slatHoleToolNum: 5,
+      slatHoles: true, slatHoleDia: 6.35, slatSide: "bottom", slatTopSections: "whole", slatExtra: 0, slatMarks: false, slatMarkToolNum: 7, slatMarkDepth: 0.5, slatMarkSize: 4, slatTopGap: null, slatHoleEndIn: null, slatHoleH: null, slatHoleSpacing: 10, slatHoleEndZone: 300, slatHoleToolNum: 5,
       pressL: null, pressW: null, pressH: null,   // the press cavity, for the "In the press" view; no default, the builder enters it
       machineX: 1219.2, machineY: 2438.4, showMachine: true, camV: 9,
       boreToolNum: 6, boreToolDia: 6.35, boreFeed: 1500, borePlunge: 400, boreDia: 7, boreDepth: 9, boreHelix: true, boreRows: 2, boreCols: 4, boreSpaceX: 40, boreSpaceY: 40, boreCenter: 0.5, boreSrc: "design", insBarrelDia: null, insFlangeProfile: "flat", insFlangeDia: null, insFlangeDepth: null, insConeBotDia: null, insConeStep: null, insStepover: null, insBarrelMode: "through", insBarrelDepth: null, alignDrillOp: null, alignPinDepth: 1, pinOrigin: false, boreWithProfile: true, outlineSide: "top", postKey: "centroid", postOverride: null, partAxis: "y", roughing: false, roughToolNum: 2, roughToolDia: 12.7, roughStepover: 8, roughStepdown: 4, finishAllowance: 1, offsetX: 0, offsetY: 0, moldInvert: false, pocketToolNum: 1, pocketToolDia: 6.35, pocketFeed: 2000, pocketPlunge: 600, pocketCenterX: 0.5, pocketCenterY: 0, pocketL: 300, pocketW: 60, pocketDepth: 6,
@@ -11661,8 +11536,11 @@ export default function App({ handoff, bridge, onPrevious }) {
   // N copies of each section into columns that respect the sheet width, so a whole rack cuts in one program.
   const slatPolys = useMemo(() => {
     if (camOpt.op !== "slat") return null;
-    return moldRibPolys(ski, camOpt, sideProfileHeightAt);
-  }, [ski, camOpt.op, camOpt.slatBase, camOpt.slatOverlap, camOpt.slatSections, camOpt.slatCopies, camOpt.slatSheetW, camOpt.units, camOpt.slatSide, camOpt.slatTopGap, camOpt.slatHoles, camOpt.slatHoleDia, camOpt.slatHoleEndIn, camOpt.slatHoleH, camOpt.slatHoleSpacing, camOpt.slatHoleEndZone]);
+    return moldRibPolys(inPress(ski), camOpt, sideProfileHeightAt, {
+      glyphs: HERSHEY, name: /^Untitled/.test(ski.designName || "Untitled") ? "" : ski.designName,
+      board: ski.mode === "snowboard" ? "BOARD" : "SKI", length: ski.length, camberX: ski.camberHeight ? camberApexX(inPress(ski)) : null,
+    });
+  }, [ski, camOpt.slatTopSections, camOpt.slatExtra, camOpt.slatMarks, camOpt.slatMarkSize, camOpt.op, camOpt.slatBase, camOpt.slatOverlap, camOpt.slatSections, camOpt.slatCopies, camOpt.slatSheetW, camOpt.units, camOpt.slatSide, camOpt.slatTopGap, camOpt.slatHoles, camOpt.slatHoleDia, camOpt.slatHoleEndIn, camOpt.slatHoleH, camOpt.slatHoleSpacing, camOpt.slatHoleEndZone]);
   // Insert positions for the Bore op come from the DESIGN: the snowboard insert packs (stance, setback, pattern)
   // and any binding-mount inserts. {x: along the ski from the tail, y: lateral} in mm. "grid" keeps the older
   // manual grid for anything the design doesn't describe.
@@ -11694,7 +11572,7 @@ export default function App({ handoff, bridge, onPrevious }) {
     for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) pts.push({ x: cx + (i - (cols - 1) / 2) * spx, y: (j - (rows - 1) / 2) * spy });
     return pts;
   }, [ski.length, camOpt.op, camOpt.boreSrc, camOpt.boreCenter, camOpt.boreSpaceX, camOpt.boreSpaceY, camOpt.boreCols, camOpt.boreRows, camOpt.units, designInsertPts]);
-  const camResult = useMemo(() => {
+  const buildCamStep = useCallback(camOpt => {   // the G-code for one step, from the settings passed in
     try {
       // Poured sidewalls (two-sided job): every file after the pour runs on the planed blank, whose thickness is the
       // channel depth unless the builder enters what they actually ended up with.
@@ -11705,6 +11583,10 @@ export default function App({ handoff, bridge, onPrevious }) {
       const postThick = pour ? (camOpt.pourThick > 0 ? camOpt.pourThick : camOpt.chanProfiled ? camOpt.stockThick : +(camOpt.stockThick - (camOpt.chanSkin || 0)).toFixed(camOpt.units === "inch" ? 4 : 3)) : camOpt.stockThick;   // rounded so the file header doesn't print float noise
       if (camOpt.op === "slat" && slatPolys && slatPolys._error) throw new Error(slatPolys._error);
       if (camOpt.op === "slat" && !(camOpt.slatStockThick > 0)) throw new Error("Enter the thickness of the sheet you are cutting the ribs from, under Your material sizes.");
+      if (camOpt.op === "slat" && camOpt.slatMarks) {
+        if (!(camOpt.slatMarkDepth > 0) || camOpt.slatMarkDepth >= camOpt.slatStockThick) throw new Error("Enter how deep to engrave the marks: more than 0 and less than the rib sheet's thickness.");
+        if (camOpt.slatMarkToolNum == null || camOpt.slatMarkToolNum === camOpt.slatToolNum || (camOpt.slatHoles && camOpt.slatMarkToolNum === camOpt.slatHoleToolNum)) throw new Error("Give the V-bit its own tool number, different from the rib bit and the drill.");
+      }
       const coreJob = camOpt.job === "coreInserts" || camOpt.job === "core";
       // Kept on the table with no sidewalls: the core is cut on the ski outline, like poured walls, but the blank
       // keeps its thickness throughout.
@@ -11739,7 +11621,7 @@ export default function App({ handoff, bridge, onPrevious }) {
         : camOpt.op === "mold"
         ? { ...b, doProfile: true, doPerimeter: false, heightMode: "base", moldInvert: camOpt.moldInvert, moldMargin: camOpt.moldMargin, toolNum: camOpt.moldToolNum, toolDia: camOpt.moldToolDia, feed: camOpt.moldFeed, plunge: camOpt.moldPlunge, stepover: camOpt.stepover, profPattern: camOpt.profPattern, profDir: camOpt.profDir, sidewallEngage: "off", roughing: camOpt.roughing, roughToolNum: camOpt.roughToolNum, roughToolDia: camOpt.roughToolDia, roughStepover: camOpt.roughStepover, roughStepdown: camOpt.roughStepdown, finishAllowance: camOpt.finishAllowance }
         : camOpt.op === "slat"
-        ? { ...b, doProfile: false, doPerimeter: false, slatPolys, stockThick: camOpt.slatStockThick, stockL: camOpt.slatSheetL || 0, stockW: camOpt.slatSheetW || 0, toolNum: camOpt.slatToolNum, toolDia: camOpt.slatToolDia, feed: camOpt.slatFeed, plunge: camOpt.slatPlunge, cutThrough: camOpt.cutThrough, tabN: camOpt.tabN, tabLen: camOpt.tabLen, tabHeight: camOpt.tabHeight, slatHoleDia: camOpt.slatHoleDia, slatHoleToolNum: camOpt.slatHoleToolNum }
+        ? { ...b, doProfile: false, doPerimeter: false, slatPolys, stockThick: camOpt.slatStockThick, stockL: camOpt.slatSheetL || 0, stockW: camOpt.slatSheetW || 0, toolNum: camOpt.slatToolNum, toolDia: camOpt.slatToolDia, feed: camOpt.slatFeed, plunge: camOpt.slatPlunge, cutThrough: camOpt.cutThrough, tabN: camOpt.tabN, tabLen: camOpt.tabLen, tabHeight: camOpt.tabHeight, slatHoleDia: camOpt.slatHoleDia, slatHoleToolNum: camOpt.slatHoleToolNum, slatMarkToolNum: camOpt.slatMarkToolNum, slatMarkDepth: camOpt.slatMarkDepth }
         : camOpt.op === "bore"
         ? { ...b, bottomSide: true, doProfile: false, doPerimeter: !!camOpt.boreWithProfile && !camAlignOutside(camOpt, ski), borePts, ...(camOpt.boreWithProfile && !camAlignOutside(camOpt, ski) ? { toolNum: camOpt.outlineToolNum, toolDia: camOpt.outlineToolDia, feed: camOpt.outlineFeed, plunge: camOpt.outlinePlunge, perimeterSide: camOpt.perimeterSide, cutThrough: camOpt.cutThrough, tabN: camOpt.tabN, tabPerSide: camOpt.tabPerSide, tabLen: camOpt.tabLen, tabHeight: camOpt.tabHeight, perimDir: camOpt.perimDir, rampEntry: camOpt.rampEntry, rampLen: camOpt.rampLen } : { toolNum: camOpt.boreToolNum, toolDia: camOpt.boreToolDia, feed: camOpt.boreFeed, plunge: camOpt.borePlunge }), insToolNum: camOpt.boreToolNum, insToolDia: camOpt.boreToolDia, insFeed: camOpt.boreFeed, insPlunge: camOpt.borePlunge, insBarrelDia: camOpt.insBarrelDia, insFlangeProfile: camOpt.insFlangeProfile, insFlangeDia: camOpt.insFlangeDia, insFlangeDepth: camOpt.insFlangeDepth, insConeBotDia: camOpt.insConeBotDia, insConeStep: camOpt.insConeStep, insStepover: camOpt.insStepover, insBarrelMode: camOpt.insBarrelMode, insBarrelDepth: camOpt.insBarrelDepth, drillAlign: !!ski.alignMarks && alignDrillOp === "bore", alignToolNum: camOpt.alignToolNum, alignToolDia: camOpt.alignToolDia }
         : camOpt.op === "base"
@@ -11764,7 +11646,20 @@ export default function App({ handoff, bridge, onPrevious }) {
       }
       return buildCoreCAM(ski, opt);
     } catch (e) { return { gcode: "; error\n" + e, stats: null }; }
-  }, [ski, camOpt, slatPolys, borePts, alignDrillOp]);
+  }, [ski, slatPolys, borePts, alignDrillOp]);
+  const camResult = useMemo(() => buildCamStep(camOpt), [buildCamStep, camOpt]);
+  const camFileName = (op, res) => `bcs-${CAM_FILE_SLUGS[op] || op}-${ski.length}mm-${camOpt.units}.${(res.stats && res.stats.ext) || "nc"}`;
+  // Every file of a job with more than one step, numbered in the order they run. All or nothing: a set with a file missing is worse than none.
+  const downloadCamJob = async () => {
+    const files = [], ops = camJobOps(camOpt.job, camOpt, ski);
+    for (const op of ops) {
+      const res = buildCamStep({ ...camOpt, op });
+      if (res.byHand) continue;
+      if (!res.stats) { alert(`"${CAM_STEP_NAMES[op] || op}" can't be made yet, so nothing was downloaded.\n\n` + String(res.gcode || "").split("\n").slice(1).join(" ").replace(/^\s*Error:\s*/, "")); return; }
+      files.push({ name: `${files.length + 1}-${camFileName(op, res)}`, data: res.gcode });
+    }
+    saveBlob(await makeZip(files), `bcs-gcode-${ski.length}mm-${camOpt.units}.zip`);
+  };
   const downloadCAM = useCallback(() => {
     downloadFile(camResult.gcode, `bcs-${CAM_FILE_SLUGS[camOpt.op] || camOpt.op}-${ski.length}mm-${camOpt.units}.${(camResult.stats && camResult.stats.ext) || "nc"}`, "text/plain");
   }, [camResult, ski.length, camOpt.op, camOpt.units]);
@@ -11819,6 +11714,8 @@ export default function App({ handoff, bridge, onPrevious }) {
     const rows = [["Operation", opName], ["Controller / post", post], ["Units", uu], ["Stock needed", `${s.stockX} × ${s.stockY} × ${s.setThick} ${uu} (${s.stockLbl})`], ["Primary tool", tool]];
     if (camOpt.roughing && (camOpt.op === "mold" || camOpt.op === "taper")) rows.push(["Rough tool", `T${camOpt.roughToolNum} · ${camOpt.roughToolDia} ${uu} dia — leaves ${camOpt.finishAllowance} ${uu}`]);
     if (camOpt.op === "slat" && camOpt.slatHoles) rows.push(["Drill tool", `T${camOpt.slatHoleToolNum} · ${camOpt.slatHoleDia} ${uu} dia — rod holes`]);
+    if (camOpt.op === "slat" && camOpt.slatMarks) rows.push(["V-bit", `T${camOpt.slatMarkToolNum} engraves the marks first, ${camOpt.slatMarkDepth} ${uu} deep`]);
+    if (camOpt.op !== "pocket") rows.push(["Tip and tail", `Tip end toward ${camOpt.partAxis === "x" ? "X" : "Y"}+, tail end toward ${camOpt.partAxis === "x" ? "X" : "Y"}-`]);
     rows.push(["Spindle", knife ? "Off (the blade is dragged, not spun)" : `${camOpt.spindle} rpm ${camOpt.spindleCW ? "CW" : "CCW"}`], ["Feed / plunge", alOp ? `${camOpt.alignFeed != null ? camOpt.alignFeed : camOpt.outlineFeed} / ${camOpt.alignPlunge != null ? camOpt.alignPlunge : camOpt.outlinePlunge} ${uf}` : bRouter ? `${bb("Feed", "outlineFeed")} / ${bb("Plunge", "outlinePlunge")} ${uf}` : `${camOpt[tK("Feed")]} / ${camOpt[tK("Plunge")]} ${uf}`]);
     const so = camOpt.op === "outline" || camOpt.op === "slat" || camOpt.op === "bore" || alOp;
     if (knife) rows.push(["Blade", `offset ${camOpt.bladeOffset} ${uu} · one pass, ${camOpt.baseCutThrough} ${uu} past the bottom of the sheet`]);
@@ -12075,7 +11972,7 @@ export default function App({ handoff, bridge, onPrevious }) {
   const handleCopyShareLink = useCallback(() => {
     const enc = encodeDesign(ski);
     if (!enc) { setShareMsg({ type: "error", text: "Could not build link." }); return; }
-    const url = `${window.location.origin}${window.location.pathname}#d=${enc}`;
+    const url = `${OFFLINE ? "https://designer.blackchapelstudios.com/" : window.location.origin + window.location.pathname}#d=${enc}`;
     const done = (ok) => {
       setShareMsg(ok
         ? { type: "ok", text: `Link copied (${(url.length / 1024).toFixed(1)} KB)` }
@@ -12111,7 +12008,7 @@ export default function App({ handoff, bridge, onPrevious }) {
     snowboard: true, bindingMount: true,
     flex: true,
     topsheet: true, baseArt: true,
-    printExport: true, cam: true,
+    buildZip: true, printExport: true, cam: true,
   };
   const [sectionsOpen, setSectionsOpen] = useState(() => {
     try { const raw = localStorage.getItem(ACCORDION_KEY); if (raw) return { ...defaultSectionsOpen, ...JSON.parse(raw) }; } catch (e) { /* storage unavailable */ }
@@ -12251,14 +12148,7 @@ export default function App({ handoff, bridge, onPrevious }) {
       setSki(s => ({ ...s, ...u }));
     }} />
   );
-  const setSwallow = val => setSki(s => {
-    if (!val) return { ...s, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() };
-    const patch = { ...s, swallowtail: true, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: makeSwallowtail(), tailNodesL: makeSwallowtail() };
-    // A swallowtail is centerline-symmetric — clear any advanced L/R asymmetry so you don't have to hunt for a toggle.
-    if (s.asymSidecut) { patch.asymSidecut = false; patch.waistWidth = Math.round(((s.waistOutside ?? s.waistWidth) + (s.waistInside ?? s.waistWidth)) / 2); }
-    if (s.asymContact) { patch.asymContact = false; patch.tipLength = Math.round(((s.tipLengthOutside ?? s.tipLength) + (s.tipLengthInside ?? s.tipLength)) / 2); patch.tailLength = Math.round(((s.tailLengthOutside ?? s.tailLength) + (s.tailLengthInside ?? s.tailLength)) / 2); }
-    return patch;
-  });
+  const setFlatTail = (key, v) => setSki(s => ({ ...s, flatTail: { ...(s.flatTail || defaultFlatTail(s)), [key]: v } }));
   const wMax = board ? 340 : 260;      // widths: boards run ~250-300mm; ski cap raised for monoskis
   const waistMin = board ? 60 : 50, waistMax = board ? 320 : 260;   // board floor lowered for narrow single-plank / SKWAL boards; ski cap raised for monoskis
   const lenMin = board ? 1000 : 1200;
@@ -12458,6 +12348,7 @@ export default function App({ handoff, bridge, onPrevious }) {
           <button type="button" onClick={() => setWnOpen(true)}>What's new</button>
           <button type="button" onClick={() => setHelp("links")}>Suppliers and resources</button>
           <a className="item" href="https://forum.buildskis.com/" target="_blank" rel="noopener noreferrer">Ski building forum</a>
+          {!OFFLINE && <a className="item" href="/ski-designer-offline.html" download="ski-designer-offline.html">Download the offline app<small>One file that opens in a browser without internet</small></a>}
           <button type="button" onClick={openFeedback}>Send feedback</button>
           {onPrevious && <button type="button" onClick={onPrevious}>Previous layout<small>Your open design comes with you</small></button>}
           <div className="mh">Version {APP_VERSION} ({APP_BUILD})</div>
@@ -12578,14 +12469,19 @@ export default function App({ handoff, bridge, onPrevious }) {
               <Group k="symmetry" title={t("sec.symmetry", "Tip and tail")}>
                 {board && (<>
                   <Choice label="Nose and tail" value={!!ski.tipTailSym} options={[[true, "Same"], [false, "Different"]]} onChange={symVal => setSki(s => symVal
-                    ? { ...s, tipTailSym: true, tipSymmetric: true, tailSymmetric: true, swallowtail: false, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() }
+                    ? { ...s, tipTailSym: true, tipSymmetric: true, tailSymmetric: true, swallowtail: false, flatTail: null, tailNodesR: makeRoundedTail(), tailNodesL: makeRoundedTail() }
                     : { ...s, tipTailSym: false, tipSymmetric: true, tailSymmetric: true, tailNodesR: JSON.parse(JSON.stringify(s.tipNodesR)), tailNodesL: JSON.parse(JSON.stringify(s.tipNodesL)) })} />
                   <Tip>Same makes a true twin: shape the nose and the tail follows. Different makes a directional board: drag the tail's own points. Left and right always mirror.</Tip>
                 </>)}
-                {(!board || !ski.tipTailSym) && <Choice label="Tail shape" value={!!ski.swallowtail} options={[[false, "Rounded"], [true, "Swallowtail"]]} onChange={setSwallow} />}
+                {(!board || !ski.tipTailSym) && <Choice label="Tail shape" value={tailShapeOf(ski)} options={[["round", "Rounded"], ["flat", "Flat"], ["swallow", "Swallowtail"]]} onChange={v => setSki(s => withTailShape(s, v))} />}
+                {tailShapeOf(ski) === "flat" && (<>
+                  <Num label="End width" unit="mm" value={Math.round(flatTailSize(ski).w * 2)} min={FLAT_TAIL_LIMITS.widthMin} max={Math.round(ski.tailWidth)} step={1} onCommit={v => setFlatTail("width", v)} />
+                  <Num label="Corner radius" unit="mm" value={Math.round(flatTailSize(ski).r * 10) / 10} min={FLAT_TAIL_LIMITS.radiusMin} max={FLAT_TAIL_LIMITS.radiusMax} step={1} onCommit={v => setFlatTail("radius", v)} />
+                  <Tip>The end width is measured across the tail end as if the corners were square. You can also drag a corner point on the plan view. A short tail leaves less room for the corners, so the radius stops at what fits. Tail rise is under Profile.</Tip>
+                </>)}
                 {ski.swallowtail && <Tip>For a swallowtail, drag the two points for the tail width and the notch on the centerline for its depth. The overall length stays fixed.</Tip>}
                 {!board && toggleBtn("Mirror the tip left to right", "tipSymmetric")}
-                {!board && toggleBtn("Mirror the tail left to right", "tailSymmetric")}
+                {!board && tailShapeOf(ski) !== "flat" && toggleBtn("Mirror the tail left to right", "tailSymmetric")}
                 <Tip>Shape the curves in the tip and tail close-ups on the plan view: drag the round points and the diamond handles. Double-click a curve to add a point; Alt-click a point to switch it between smooth and corner.</Tip>
               </Group>
 
@@ -12621,6 +12517,11 @@ export default function App({ handoff, bridge, onPrevious }) {
                 {inputField("Tail rise", "tailHeight", 5, 60)}
                 <RockerProfileField ski={ski} setSki={setSki} />
                 <Tip>Your press mold follows this line. You can also drag the points in the side profile view.</Tip>
+                {(() => { const b = bendOf(ski, sideProfileHeightAt); return (<>
+                  <Switch label="Shorten the mold for the bend" checked={!!ski.bendAllowance} onChange={v => setSki(s => ({ ...s, bendAllowance: v }))} />
+                  <p className="note">{ski.length} mm flat, <b>{b.pressed.toFixed(1)} mm</b> once pressed.</p>
+                </>); })()}
+                <Tip>Flat parts lose a little length when they bend up into the tip and tail. With this on, the rocker line, mold ribs and carved mold come out at the pressed length, so the contacts and ends of your flat parts land where the mold has them. The flat parts don't change. Turn it off to match a mold you have already made.</Tip>
               </Group>
               <Group k="camber" title="Camber">
                 {inputField("Camber height", "camberHeight", -10, 10, 0.5)}
@@ -12787,6 +12688,8 @@ export default function App({ handoff, bridge, onPrevious }) {
 
             {stage === "layup" && (<>
               <Group k="layup" title={t("sec.layup", "Layup")}>
+                <Choice label="Units" value={units} options={[["metric", "Metric"], ["imperial", "Imperial"]]} onChange={setUnits} />
+                <Tip>Imperial shows fabric weight in ounces per square yard, widths in inches, and the materials list in yards, feet and pounds. Sheet thicknesses and the rest of the designer stay in mm. Your design is saved the same way in both.</Tip>
                 {(() => {
                   const recipes = board ? SNOWBOARD_LAYUP_RECIPES : LAYUP_RECIPES;
                   return (<Row wide label="Start from a recipe">
@@ -12819,7 +12722,7 @@ export default function App({ handoff, bridge, onPrevious }) {
             ];
             return (
               <div>
-                <Tip>The top of the list is the top of the {board ? "board" : "ski"}. Use the arrows to reorder: how stiff it is depends on where each layer sits. Set the fabric weight (g/m²) and stringer width on each layer.</Tip>
+                <Tip>The top of the list is the top of the {board ? "board" : "ski"}. Use the arrows to reorder: how stiff it is depends on where each layer sits. Set the fabric weight ({unitName("gsm")}) and stringer width on each layer.</Tip>
                 {stack.slice().reverse().map((L, ri) => {
                   const idx = stack.length - 1 - ri;
                   return (
@@ -12841,16 +12744,16 @@ export default function App({ handoff, bridge, onPrevious }) {
                           <div style={{ color: C.value, fontSize: 12.5, fontFamily: FONT, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nm(L)}</div>
                         )}
                         <div style={{ display: "flex", gap: 4, marginTop: 2, alignItems: "center", flexWrap: "wrap" }}>
-                          {L.kind === "uni" && <><input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>g/m²</span></>}
+                          {L.kind === "uni" && <><UnitInput kind="gsm" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} onChange={v => upd(idx, { gsm: v })} style={inp} label="Fabric weight"><input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /></UnitInput><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>{unitName("gsm")}</span></>}
                           {L.kind === "fabric" && (L.gsm0 != null ? (<>
-                            <input type="number" value={L.gsm0} step={25} min={0} onChange={e => upd(idx, { gsm0: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>0°</span>
-                            <input type="number" value={L.gsm45} step={25} min={0} onChange={e => upd(idx, { gsm45: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>±45 g/m² &nbsp;= {(L.gsm0 || 0) + (L.gsm45 || 0)} total</span>
+                            <UnitInput kind="gsm" value={L.gsm0} onChange={v => upd(idx, { gsm0: v })} min={0} style={{ ...inp, width: 50 }} label="0° weight"><input type="number" value={L.gsm0} step={25} min={0} onChange={e => upd(idx, { gsm0: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /></UnitInput><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>0°</span>
+                            <UnitInput kind="gsm" value={L.gsm45} onChange={v => upd(idx, { gsm45: v })} min={0} style={{ ...inp, width: 50 }} label="±45° weight"><input type="number" value={L.gsm45} step={25} min={0} onChange={e => upd(idx, { gsm45: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /></UnitInput><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>±45 {unitName("gsm")} &nbsp;= {say("gsm", (L.gsm0 || 0) + (L.gsm45 || 0), tidy((L.gsm0 || 0) + (L.gsm45 || 0)))} total</span>
                             <button onClick={() => upd(idx, { gsm0: undefined, gsm45: undefined })} title="back to a single total weight" style={{ background: C.inputBg, border: `1px solid ${C.inputBorder}`, color: C.labelDim, borderRadius: 7, fontSize: 12, padding: "3px 7px", cursor: "pointer", fontFamily: FONT }}>single</button>
                           </>) : (<>
-                            <input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>g/m²</span>
-                            <button onClick={() => { const tot = L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm; const m = String(L.mat); const g0 = m.includes("Triax") ? Math.round(tot / 2) : m.includes("Uni") ? tot : 0;   /* starting guess only — real triaxes vary; enter your datasheet split */ upd(idx, { gsm0: g0, gsm45: tot - g0 }); }} title="Split into 0° and ±45° gram weights. Starts at a 50/50 guess — replace it with the split from your fabric's datasheet, since triaxes vary a lot." className="btn soft small">0° / ±45°</button>
+                            <UnitInput kind="gsm" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} onChange={v => upd(idx, { gsm: v })} style={inp} label="Fabric weight"><input type="number" value={L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm} step={25} min={50} onChange={e => upd(idx, { gsm: parseFloat(e.target.value) || 0 })} style={inp} /></UnitInput><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>{unitName("gsm")}</span>
+                            <button onClick={() => { const tot = L.gsm != null ? L.gsm : (FIBERS[L.mat] || FIBERS.glassBiax).gsm; const m = String(L.mat); const g0 = m.includes("Triax") ? Math.round(tot / 2) : m.includes("Uni") ? tot : 0;   /* starting guess only — real triaxes vary; enter your datasheet split */ upd(idx, { gsm0: g0, gsm45: tidy(tot - g0) }); }} title="Split into 0° and ±45° gram weights. Starts at a 50/50 guess — replace it with the split from your fabric's datasheet, since triaxes vary a lot." className="btn soft small">0° / ±45°</button>
                           </>))}
-                          {L.kind === "uni" && <><input type="number" value={L.width || 0} step={5} min={0} onChange={e => upd(idx, { width: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>mm wide</span></>}
+                          {L.kind === "uni" && <><UnitInput kind="mm" value={L.width || 0} onChange={v => upd(idx, { width: v })} min={0} style={{ ...inp, width: 50 }} label="Stringer width"><input type="number" value={L.width || 0} step={5} min={0} onChange={e => upd(idx, { width: parseFloat(e.target.value) || 0 })} style={{ ...inp, width: 44 }} /></UnitInput><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>{unitName("mm")} wide</span></>}
                           {L.kind === "metal" && <><input type="number" value={L.thick != null ? L.thick : (METALS[L.mat] || METALS.titanal).thick} step={0.1} min={0.1} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.4 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>mm</span></>}
                           {L.kind === "veneer" && <><select value={L.mat || "walnut"} onChange={e => upd(idx, { mat: e.target.value })} style={{ ...inp, width: "auto" }}>{Object.keys(VENEERS).map(k => <option key={k} value={k}>{VENEERS[k].name}</option>)}</select><input type="number" value={L.thick != null ? L.thick : 0.6} step={0.1} min={0.2} max={3} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.6 })} style={{ ...inp, width: 52 }} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>mm veneer</span></>}
                           {L.kind === "vds" && <><input type="number" value={L.thick != null ? L.thick : 0.2} step={0.1} min={0.1} max={2} onChange={e => upd(idx, { thick: parseFloat(e.target.value) || 0.2 })} style={inp} /><span style={{ color: C.labelDim, fontSize: 12, fontFamily: FONT }}>mm</span></>}
@@ -12900,7 +12803,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                                 {legacyBlend && <div style={{ ...gLab, color: C.heading, marginBottom: 6, lineHeight: 1.45 }}>This design uses an older percentage mix ({ws.map(w => woodName(w.mat) + " " + (w.pct || 0) + "%").join(", ")}). Mixed-wood cores are now set up as strips. <button onClick={() => regen({ a: ws[0].mat, b: ws[1].mat, n: 3, w: needW })} className="btn small" style={{ marginLeft: 4 }}>Convert to strips</button></div>}
                                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
                                   <span style={hLab}>Wood</span>{woodSel(ws[0].mat, v => oneWood(v))}
-                                  <span style={gLab}>density</span><input type="number" value={ws[0].density != null ? ws[0].density : m.density} min={0} step={10} onChange={e => upd(idx, { woods: [{ ...ws[0], pct: 100, density: e.target.value === "" ? undefined : (parseFloat(e.target.value) || 0) }] })} style={{ ...inp, width: 56 }} /><span style={gLab}>kg/m{"\u00b3"}</span>
+                                  <span style={gLab}>density</span><UnitInput kind="density" value={ws[0].density != null ? ws[0].density : m.density} onChange={v => upd(idx, { woods: [{ ...ws[0], pct: 100, density: v }] })} min={0} style={{ ...inp, width: 56 }} label="Wood density"><input type="number" value={ws[0].density != null ? ws[0].density : m.density} min={0} step={10} onChange={e => upd(idx, { woods: [{ ...ws[0], pct: 100, density: e.target.value === "" ? undefined : (parseFloat(e.target.value) || 0) }] })} style={{ ...inp, width: 56 }} /></UnitInput><span style={gLab}>{unitName("density")}</span>
                                 </div>
                                 <button onClick={() => regen({ a: ws[0].mat, b: ws[1] ? ws[1].mat : (woodKeys.find(k => k !== ws[0].mat) || ws[0].mat), n: 3, w: needW })} type="button" className="btn soft small">Mix in a second wood</button>
                               </div>);
@@ -12919,7 +12822,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                                 <span style={hLab}>Wood 1</span><div>{woodSel(woodA, v => regen({ a: v }))}</div>
                                 <span style={hLab}>Wood 2</span><div>{woodSel(woodB, v => regen({ b: v }))}</div>
                                 <span style={hLab}>Number of strips</span><div><NumberInput value={strips.length} min={1} max={41} step={1} onCommit={v => regen({ n: v })} style={{ ...inp, width: 60, fontSize: 13 }} /></div>
-                                <span style={hLab}>Core width</span><div style={{ display: "flex", alignItems: "center", gap: 6 }}><NumberInput value={coreW} min={10} max={600} step={1} onCommit={v => regen({ w: v })} style={{ ...inp, width: 70, fontSize: 13 }} /><span style={gLab}>mm (widest point of this core: {needW} mm)</span></div>
+                                <span style={hLab}>Core width</span><div style={{ display: "flex", alignItems: "center", gap: 6 }}><UnitInput kind="mm" value={coreW} onChange={v => regen({ w: v })} min={10} max={600} label="Core width" style={{ ...inp, width: 70, fontSize: 13 }}><NumberInput value={coreW} min={10} max={600} step={1} onCommit={v => regen({ w: v })} style={{ ...inp, width: 70, fontSize: 13 }} /></UnitInput><span style={gLab}>{unitName("mm")} (widest point of this core: {say("mm", needW, needW + " mm")})</span></div>
                               </div>
                               
                               {strips.map((s, si) => (
@@ -12927,14 +12830,14 @@ export default function App({ handoff, bridge, onPrevious }) {
                                   <span style={{ width: 12, height: 12, borderRadius: 2, background: coreWoodColor(s.mat), display: "inline-block", flex: "none" }} />
                                   <span style={{ ...hLab, width: 22 }}>{si + 1}</span>
                                   {woodSel(s.mat, v => setStrip(si, { mat: v, density: undefined }))}
-                                  <NumberInput value={s.width} min={0.5} max={600} step={0.5} onCommit={v => setStrip(si, { width: v })} style={{ ...inp, width: 62, fontSize: 13 }} /><span style={gLab}>mm</span>
+                                  <UnitInput kind="mm" value={s.width} onChange={v => setStrip(si, { width: v })} min={0.5} max={600} label={"Strip " + (si + 1) + " width"} style={{ ...inp, width: 62, fontSize: 13 }}><NumberInput value={s.width} min={0.5} max={600} step={0.5} onCommit={v => setStrip(si, { width: v })} style={{ ...inp, width: 62, fontSize: 13 }} /></UnitInput><span style={gLab}>{unitName("mm")}</span>
                                   <button onClick={() => moveStrip(si, -1)} disabled={si === 0} title="Move toward the left edge" style={{ background: "transparent", border: "none", color: si === 0 ? C.inputBorder : C.label, cursor: si === 0 ? "default" : "pointer", fontSize: 13 }}>{"\u25B2"}</button>
                                   <button onClick={() => moveStrip(si, 1)} disabled={si === strips.length - 1} title="Move toward the right edge" style={{ background: "transparent", border: "none", color: si === strips.length - 1 ? C.inputBorder : C.label, cursor: si === strips.length - 1 ? "default" : "pointer", fontSize: 13 }}>{"\u25BC"}</button>
                                 </div>))}
                               <div style={{ ...hLab, marginTop: 6, color: Math.abs(totW - coreW) > 0.05 ? C.torch : C.labelDim }}>
-                                Strips add up to {Math.round(totW * 10) / 10} mm of the {coreW} mm core width.{Math.abs(totW - coreW) > 0.05 ? " Adjust a strip so they match." : ""}
+                                Strips add up to {say("mm", totW, Math.round(totW * 10) / 10 + " mm")} of the {say("mm", coreW, coreW + " mm")} core width.{Math.abs(totW - coreW) > 0.05 ? " Adjust a strip so they match." : ""}
                               </div>
-                              {coreW + 0.05 < needW && <p className="note warn">The core width is narrower than this core's widest point ({needW} mm), so the strips won't reach the edges there.</p>}
+                              {coreW + 0.05 < needW && <p className="note warn">The core width is narrower than this core's widest point ({say("mm", needW, needW + " mm")}), so the strips won't reach the edges there.</p>}
                               <Tip>A mixed core is glued up from strips. Changing the woods, the count or the width divides the width evenly and alternates the woods; then change any strip. Strip 1 is the left edge, looking down with the tip away. The Layup view shows them from above, and the flex and weight use the wood actually there.</Tip>
                             </div>);
                           })()}
@@ -12950,6 +12853,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                     </div>
                   );
                 })}
+                {isImperial() && <div className="facts">{stat("Cloth to cut, each layer", rollYards(Math.ceil(ski.length + 50)) + " long")}</div>}
                 <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
                   <select value="" onChange={e => { const o = ADD.find(a => a[0] === e.target.value); if (o) addLayer(o[1]); }} aria-label="Add a layer" style={{ flex: 1 }}>
                     <option value="">Add a layer…</option>
@@ -12976,19 +12880,20 @@ export default function App({ handoff, bridge, onPrevious }) {
                   const ip = insertProps(ins);
                   let g = 0; try { const pl = insertPolys(ski, ins); let a = Math.abs(_polyArea(pl.outer)); if (pl.inner) a -= Math.abs(_polyArea(pl.inner)); g = a * ip.thick * ip.density / 1e6; } catch (e) { g = 0; }
                   const num = (lab, key, min, max, step) => <label key={key}>{lab}<NumberInput value={ins[key]} min={min} max={max} step={step} onCommit={v => up({ [key]: v })} /></label>;
-                  const raw = (lab, value, step, set) => <label key={lab}>{lab}<input type="number" value={value} step={step} min={0} onChange={e => set(parseFloat(e.target.value) || 0)} /></label>;
+                  const wid = (lab, key, min, max) => <label key={key}>{isImperial() && !lab.includes(",") ? lab + ", in" : lab}<UnitInput kind="mm" value={ins[key]} min={min} max={max} onChange={v => up({ [key]: v })}><NumberInput value={ins[key]} min={min} max={max} step={1} onCommit={v => up({ [key]: v })} /></UnitInput></label>;
+                  const raw = (lab, value, step, set, kind) => { const box = <input type="number" value={value} step={step} min={0} onChange={e => set(parseFloat(e.target.value) || 0)} />; return <label key={lab}>{lab}{kind ? <UnitInput kind={kind} value={value} min={0} onChange={set}>{box}</UnitInput> : box}</label>; };
                   return (
                     <div key={ins.id} className="card">
-                      <div className="head"><span className="t">{ins.type === "frame" ? "Frame" : "Tapered strip"} {idx + 1}</span><span className="hint">{g.toFixed(0)} g</span><button type="button" className="x" aria-label="Remove this insert" onClick={() => setSki(s => ({ ...s, inserts: s.inserts.filter(i => i.id !== ins.id) }))}>×</button></div>
+                      <div className="head"><span className="t">{ins.type === "frame" ? "Frame" : "Tapered strip"} {idx + 1}</span><span className="hint">{say("g", g, g.toFixed(0) + " g")}</span><button type="button" className="x" aria-label="Remove this insert" onClick={() => setSki(s => ({ ...s, inserts: s.inserts.filter(i => i.id !== ins.id) }))}>×</button></div>
                       <Row label="Material"><select value={ins.material} onChange={e => { const m = INSERT_MATERIALS[e.target.value] || {}; up({ material: e.target.value, thick: m.thick, density: m.density, E: m.E }); }}>
                         {Object.keys(INSERT_MATERIALS).map(k => <option key={k} value={k}>{INSERT_MATERIALS[k].name}</option>)}
                       </select></Row>
                       <Seg wide label="Layer" value={ins.layer} options={[["above", "Above the core"], ["below", "Below the core"]]} onChange={v => up({ layer: v })} />
                       <div className="grid2">{num("Start (0 to 1)", "posStart", 0, 1, 0.01)}{num("End (0 to 1)", "posEnd", 0, 1, 0.01)}</div>
-                      <div className="grid3">{num("Tail width", "wTail", 0, 300, 1)}{num("Waist width", "wWaist", 0, 300, 1)}{num("Tip width", "wTip", 0, 300, 1)}</div>
-                      <div className="grid2">{ins.type === "frame" && num("Border, mm", "borderW", 2, 60, 1)}{raw("End taper, mm", ins.endTaper != null ? ins.endTaper : 0, 5, v => up({ endTaper: v }))}{raw("Thickness, mm", ip.thick, 0.1, v => up({ thick: v }))}</div>
+                      <div className="grid3">{wid("Tail width", "wTail", 0, 300)}{wid("Waist width", "wWaist", 0, 300)}{wid("Tip width", "wTip", 0, 300)}</div>
+                      <div className="grid2">{ins.type === "frame" && wid(`Border, ${unitName("mm")}`, "borderW", 2, 60)}{raw(`End taper, ${unitName("mm")}`, ins.endTaper != null ? ins.endTaper : 0, 5, v => up({ endTaper: v }), "mm")}{raw("Thickness, mm", ip.thick, 0.1, v => up({ thick: v }))}</div>
                       <details className="more"><summary>Material numbers</summary>
-                        <div className="grid3">{raw("Density, kg/m³", ip.density, 10, v => up({ density: v }))}{raw("Weight, g/m²", Math.round(ip.density * ip.thick), 10, v => up({ density: ip.thick > 0 ? v / ip.thick : ip.density }))}{raw("Stiffness, MPa", ip.E, 500, v => up({ E: v }))}</div>
+                        <div className="grid3">{raw(`Density, ${unitName("density")}`, ip.density, 10, v => up({ density: v }), "density")}{raw(`Weight, ${unitName("gsm")}`, Math.round(ip.density * ip.thick), 10, v => up({ density: ip.thick > 0 ? v / ip.thick : ip.density }), "gsm")}{raw("Stiffness, MPa", ip.E, 500, v => up({ E: v }))}</div>
                       </details>
                     </div>
                   );
@@ -13247,6 +13152,11 @@ export default function App({ handoff, bridge, onPrevious }) {
             </>)}
 
             {stage === "export" && (<>
+              <Group k="buildZip" title="Everything for this build">
+                <button type="button" className="btn primary block" onClick={downloadBuild} disabled={zipBusy}>{zipBusy ? "Making the zip\u2026" : "Download the build (zip)"}</button>
+                <Tip>One zip with the cut files, the core as an STL, the mold line and rib, the print templates, the build packet, the spec sheet and your design file. G-code isn't in it, because it depends on your machine: get that from the CAM workspace. The STEP file has its own button under Cut files.</Tip>
+              </Group>
+
               <Group k="printExport" title={t("sec.print", "Print at full size")}>
                 {[["Outline, contacts and centerline", null], ["Core outline", "core"], ["Side profile strip (core thickness)", "profile"], ["Rocker and mold strip", "rocker"], ["Alignment marks and edge ticks", "align"]].map(([lab, key]) => (
                   <Switch key={lab} label={lab} checked={key ? printOpts[key] !== false : true} disabled={!key} onChange={v => setPrintOpts(o => ({ ...o, [key]: v }))} />
@@ -13291,6 +13201,28 @@ export default function App({ handoff, bridge, onPrevious }) {
                 <Tip>A mold rib is the camber and rocker line closed into a flat-bottomed shape, to cut and stack across your mold. Mold skin is the thickness of the sheet you lay over the ribs.</Tip>
               </Group>
 
+              <Group k="cassette" title="Cassette plate" accent={ski.cassette ? <span className="hint">On</span> : null}>
+                <Switch label={`Plate with pins for the ${board ? "board" : "ski"}`} checked={!!ski.cassette} onChange={v => setSki(s => ({ ...s, cassette: v ? { ...CASSETTE_DEFAULTS } : null }))} />
+                <Tip>A flat sheet, often 2 mm aluminum, that carries the layup into the press. Loose pins drop into its holes and touch the steel edge all round, so nothing slides while you press. The DXF has the plate, the pin holes and your outline to check against.</Tip>
+                {ski.cassette && (() => {
+                  const c = cassettePlan(ski, computeOutline, ski.cassette), set = (k, v) => setSki(s => ({ ...s, cassette: { ...s.cassette, [k]: v } }));
+                  const path = l => l.map((p, i) => (i ? "L" : "M") + (p.y - c.plate.y0).toFixed(1) + " " + (c.plate.W / 2 + p.x).toFixed(1)).join("") + "Z";
+                  return (<>
+                    <svg viewBox={`-6 -6 ${c.plate.L + 12} ${c.plate.W + 12}`} style={{ width: "100%", display: "block", margin: "8px 0" }} role="img" aria-label="The plate from above, tail at the left">
+                      <path d={path(c.border)} fill={C.inputBg} stroke={C.labelDim} strokeWidth={3} />
+                      {c.outlines.map((l, i) => <path key={i} d={path(l)} fill={C.accentSoft} stroke={C.accent} strokeWidth={3} />)}
+                      {c.holes.map((h, i) => <circle key={i} cx={h.y - c.plate.y0} cy={c.plate.W / 2 + h.x} r={9} fill={C.heading} />)}
+                    </svg>
+                    <p className="note">Plate <b>{Math.round(c.plate.L)} × {Math.round(c.plate.W)} mm</b>, {c.holes.length} pins</p>
+                    {c.problems.map(p => <p key={p} className="note" style={{ color: C.torch }}>{p}</p>)}
+                    {!board && <Choice label="Skis on the plate" value={c.o.count} options={[[1, "One"], [2, "Both"]]} onChange={v => set("count", v)} />}
+                    {[["Past each end", "endMargin", 15, 400, 5], ["Past each side", "sideMargin", 12, 200, 5], ...(c.o.count === 2 && !board ? [["Between the skis", "between", 18, 200, 5]] : []), ["Pin hole", "hole", 1, 20, 0.5], ["Pin head", "head", 2, 40, 0.5], ["Gap at the tip and tail", "endGap", 0, 10, 0.5]].map(([lab, k, min, max, step]) => <Num key={k} label={lab} unit="mm" value={c.o[k]} min={min} max={max} step={step} onCommit={v => set(k, v)} />)}
+                    <button type="button" className="btn small block" disabled={c.problems.length > 0} onClick={() => exportWithFeedbackPrompt(exportCassetteDXF)}>Cassette plate DXF</button>
+                    <Tip>The head of each side pin touches the steel edge, so use the head's real width. The gap at the tip and tail leaves room for the plate growing more than the {board ? "board" : "ski"} in a hot press. Pin heads have to be lower than the base and edge together. This layout hasn't been tried in a press, so check it with a dry run first.</Tip>
+                  </>);
+                })()}
+              </Group>
+
               <Group k="cam" title="CNC toolpaths (CAM)">
                 <button type="button" className="btn primary block" onClick={() => setCamOpen(true)}>Open the CAM workspace</button>
                 <Tip>Makes the G-code for your own machine: the core, base, mold, slats and inserts, step by step, with a preview of every cut.</Tip>
@@ -13317,33 +13249,34 @@ export default function App({ handoff, bridge, onPrevious }) {
 
               {(() => {
                 const rows = [
-              { key: "wood", label: "Wood core", qty: bom.coreVolL, disp: `${bom.coreVolL.toFixed(2)} L`, unit: "$/L" },
-              { key: "glass", label: `Fabric, ${bom.glassLayers} each side`, qty: bom.glassM2, disp: `${bom.glassM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
-              ...(bom.metalM2 > 0 ? [{ key: "metal", label: "Metal laminate", qty: bom.metalM2, disp: `${bom.metalM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" }] : []),
-              ...(bom.carbonM2 > 0 ? [{ key: "carbon", label: `Stringers, ${bom.carbonLayers} each side`, qty: bom.carbonM2, disp: `${bom.carbonM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" }] : []),
-              { key: "edge", label: "Steel edge", qty: bom.edgeLenM, disp: `${bom.edgeLenM.toFixed(2)} m`, unit: "$/m" },
-              { key: "base", label: "Base (P-tex)", qty: bom.baseM2, disp: `${bom.baseM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
-              { key: "topsheet", label: "Topsheet", qty: bom.topsheetM2, disp: `${bom.topsheetM2.toFixed(2)} m\u00B2`, unit: "$/m\u00B2" },
-              { key: "epoxy", label: "Epoxy", qty: bom.epoxyKg, disp: `${bom.epoxyKg.toFixed(2)} kg`, unit: "$/kg" },
-              ...(pourEst ? [{ key: "urethane", label: "Sidewall urethane", qty: pourEst.liters, disp: `${pourAmount(pourEst.liters)}, ${pourEst.kg.toFixed(2)} kg`, unit: "$/L" }] : []),
+              { key: "wood", label: "Wood core", qty: bom.coreVolL, disp: sayFixed("woodL", bom.coreVolL, `${bom.coreVolL.toFixed(2)} L`), kind: "woodL" },
+              { key: "glass", label: `Fabric, ${bom.glassLayers} each side`, qty: bom.glassM2, disp: sayFixed("m2", bom.glassM2, `${bom.glassM2.toFixed(2)} m\u00B2`), kind: "m2" },
+              ...(bom.metalM2 > 0 ? [{ key: "metal", label: "Metal laminate", qty: bom.metalM2, disp: sayFixed("m2", bom.metalM2, `${bom.metalM2.toFixed(2)} m\u00B2`), kind: "m2" }] : []),
+              ...(bom.carbonM2 > 0 ? [{ key: "carbon", label: `Stringers, ${bom.carbonLayers} each side`, qty: bom.carbonM2, disp: sayFixed("m2", bom.carbonM2, `${bom.carbonM2.toFixed(2)} m\u00B2`), kind: "m2" }] : []),
+              { key: "edge", label: "Steel edge", qty: bom.edgeLenM, disp: sayFixed("m", bom.edgeLenM, `${bom.edgeLenM.toFixed(2)} m`), kind: "m" },
+              { key: "base", label: "Base (P-tex)", qty: bom.baseM2, disp: sayFixed("m2", bom.baseM2, `${bom.baseM2.toFixed(2)} m\u00B2`), kind: "m2" },
+              { key: "topsheet", label: "Topsheet", qty: bom.topsheetM2, disp: sayFixed("m2", bom.topsheetM2, `${bom.topsheetM2.toFixed(2)} m\u00B2`), kind: "m2" },
+              { key: "epoxy", label: "Epoxy", qty: bom.epoxyKg, disp: sayFixed("kg", bom.epoxyKg, `${bom.epoxyKg.toFixed(2)} kg`), kind: "kg" },
+              ...(pourEst ? [{ key: "urethane", label: "Sidewall urethane", qty: pourEst.liters, disp: `${pourAmount(pourEst.liters)}, ${sayFixed("kg", pourEst.kg, `${pourEst.kg.toFixed(2)} kg`)}`, kind: "L" }] : []),
               ...(bom.inserts > 0 ? [{ key: "insert", label: "Inserts", qty: bom.inserts, disp: `${bom.inserts} ea`, unit: "$/ea" }] : []),
             ];
             const total = rows.reduce((s, r) => s + r.qty * (bomPrices[r.key] || 0), 0);
                 return (
                   <Group k="materials" title={t("sec.bom", "Materials and cost")} accent={<b>${total.toFixed(0)}</b>}>
+                    <Choice label="Units" value={units} options={[["metric", "Metric"], ["imperial", "Imperial"]]} onChange={setUnits} />
                     {rows.map(r => (
                       <div key={r.key} className="row">
                         <span className="lb">{r.label}<span style={{ display: "block", color: C.labelDim, fontSize: 12 }}>{r.disp}</span></span>
-                        <span className="ctl"><span className="len priced"><input type="number" aria-label={r.label + " price"} value={bomPrices[r.key]} min={0} step={0.5} onChange={e => setBomPrices(p => ({ ...p, [r.key]: parseFloat(e.target.value) || 0 }))} style={{ paddingRight: 40 }} /><span className="unit">{r.unit}</span></span><span style={{ width: 40, textAlign: "right" }}>${(r.qty * (bomPrices[r.key] || 0)).toFixed(0)}</span></span>
+                        <span className="ctl"><span className={"len priced" + (isImperial() ? " imp" : "")}><UnitInput kind={r.kind || "m2"} value={bomPrices[r.key]} onChange={v => setBomPrices(p => ({ ...p, [r.key]: v }))} min={0} price label={r.label + " price"}><input type="number" aria-label={r.label + " price"} value={bomPrices[r.key]} min={0} step={0.5} onChange={e => setBomPrices(p => ({ ...p, [r.key]: parseFloat(e.target.value) || 0 }))} style={{ paddingRight: 40 }} /></UnitInput><span className="unit">{r.kind ? "$/" + unitName(r.kind) : r.unit}</span></span><span style={{ width: 40, textAlign: "right" }}>${(r.qty * (bomPrices[r.key] || 0)).toFixed(0)}</span></span>
                       </div>
                     ))}
                     <div className="row"><b>Estimated total</b><b>${total.toFixed(0)}</b></div>
                     <div className="facts">
-                      {stat("Core weight", `~${bom.coreMassKg.toFixed(2)} kg`)}
-                      {stat("Core blank", `${bom.blank.L} × ${bom.blank.W} × ${bom.blank.T} mm`)}
-                      {stat("Area from above", `${(bom.areaM2 * 1e4).toFixed(0)} cm²`)}
-                      {bom.insertMassKg > 0 && stat("Inserts", `~${bom.insertMassKg.toFixed(2)} kg`)}
-                      {bom.sidewallMassKg > 0 && stat("Sidewalls", `~${bom.sidewallMassKg.toFixed(2)} kg`)}
+                      {stat("Core weight", "~" + sayFixed("kg", bom.coreMassKg, `${bom.coreMassKg.toFixed(2)} kg`))}
+                      {stat("Core blank", cutSize(bom.blank.L, bom.blank.W, bom.blank.T))}
+                      {stat("Area from above", sayFixed("m2", bom.areaM2, `${(bom.areaM2 * 1e4).toFixed(0)} cm²`))}
+                      {bom.insertMassKg > 0 && stat("Inserts", "~" + sayFixed("kg", bom.insertMassKg, `${bom.insertMassKg.toFixed(2)} kg`))}
+                      {bom.sidewallMassKg > 0 && stat("Sidewalls", "~" + sayFixed("kg", bom.sidewallMassKg, `${bom.sidewallMassKg.toFixed(2)} kg`))}
                     </div>
                     {!pourEst && camOpt.sidewallMethod !== "pour" && ski.layup && ski.layup.sidewall && ski.layup.sidewall.mat === "pu" && <p className="note">Pouring the sidewalls? In the CAM workspace, set Sidewalls to In a channel, filled with Poured poly, and the urethane to mix is added here.</p>}
                     <Tip>Amounts come from your shape and layup. Type your own prices in US dollars; they are saved on this device. This is a rough guide, not a quote.</Tip>
@@ -13486,7 +13419,7 @@ export default function App({ handoff, bridge, onPrevious }) {
         onClose={() => setFeedbackOpen(false)}
         trigger={feedbackTrigger}
       />
-      {show3D && <Ski3DModal ski={ski} topsheet={tsShown} baseArt={baseShown} pairView={pairView && ski.mode !== "snowboard"} onClose={() => setShow3D(false)} />}
+      {show3D && <Ski3D ski={ski} topsheet={tsShown} baseArt={baseShown} pair={!!pairView && ski.mode !== "snowboard"} geo={GEO_3D} font={FONT} onClose={close3D} />}
       {studyOpen && studyVariants.length >= 1 && (
         <div onClick={() => setStudyOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div onClick={e => e.stopPropagation()} style={{ background: "#fff", color: "#111", borderRadius: 8, width: "min(880px, 96vw)", maxHeight: "92vh", overflow: "auto", padding: 24, fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
@@ -13764,7 +13697,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                     </Tip>
                   </Card>
                 ) : isSlat ? (() => {
-                  const top = (camOpt.slatSide || "bottom") === "top", whole = top || camOpt.slatSections === "whole";
+                  const top = (camOpt.slatSide || "bottom") === "top", secKey = top ? "slatTopSections" : "slatSections", whole = (top ? camOpt.slatTopSections !== "three" : camOpt.slatSections === "whole");
                   const numF = (lab, key, step) => (<div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key] == null ? "" : camOpt[key]} step={step} onChange={e => { const v = parseFloat(e.target.value); setCam(key, isFinite(v) ? v : null); }} style={camInput} /></div>);
                   const endIn = camOpt.slatHoleEndIn != null ? camOpt.slatHoleEndIn : (camOpt.units === "inch" ? 2 : 50.8);
                   const holeAuto = camOpt.slatHoleH == null, holeHv = holeAuto ? +(camOpt.slatBase / 2).toFixed(camOpt.units === "inch" ? 3 : 2) : camOpt.slatHoleH;
@@ -13772,9 +13705,9 @@ export default function App({ handoff, bridge, onPrevious }) {
                   return (
                   <Card style={{ border: `1px solid ${C.inputBorder}`, borderRadius: 7, padding: 8, marginBottom: 8 }}>
                     <div style={{ ...camLabel, color: C.heading }}>{top ? "Top mold ribs" : "Bottom mold ribs"}</div>
-                    {!top && <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
-                      {[["whole", "Full length"], ["three", "3-section adjustable"]].map(([v, l]) => (<button key={v} onClick={() => setCam("slatSections", v)} style={camSeg(camOpt.slatSections === v)}>{l}</button>))}
-                    </div>}
+                    <div style={{ display: "flex", gap: 4, marginBottom: 6 }}>
+                      {[["whole", "Full length"], ["three", "3-section adjustable"]].map(([v, l]) => (<button key={v} onClick={() => setCam(secKey, v)} style={camSeg((v === "whole") === whole)}>{l}</button>))}
+                    </div>
                     {top && (<>
                       <div style={{ maxWidth: 240 }}>{numF("Gap between bottom and top ribs " + uu, "slatTopGap", st)}</div>
                       <Tip>
@@ -13782,12 +13715,13 @@ export default function App({ handoff, bridge, onPrevious }) {
                       </Tip>
                     </>)}
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
-                      {[[top ? "Height above the curve " + uu : "Base height " + uu, "slatBase", st]].concat(!top && camOpt.slatSections === "three" ? [["Overlap " + uu, "slatOverlap", st]] : []).concat([["Copies", "slatCopies", 1], ["Cut into spoilboard " + uu, "cutThrough", st], ["Holding tabs", "tabN", 1], ["Tab length " + uu, "tabLen", st], ["Tab height " + uu, "tabHeight", st]]).map(([lab, key, step]) => (<div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>))}
+                      {[[top ? "Height above the curve " + uu : "Base height " + uu, "slatBase", st]].concat(!whole ? [["Overlap " + uu, "slatOverlap", st]] : []).concat([["Extra past each end " + uu, "slatExtra", st], ["Copies", "slatCopies", 1], ["Cut into spoilboard " + uu, "cutThrough", st], ["Holding tabs", "tabN", 1], ["Tab length " + uu, "tabLen", st], ["Tab height " + uu, "tabHeight", st]]).map(([lab, key, step]) => (<div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>))}
                     </div>
                     <Tip>
                       {top
-                        ? `Cuts ${camOpt.slatCopies} full-length top ribs, nested into columns that fit across your sheet (sheet size is under Your material sizes). Flat on top; the flat edge sits ${camOpt.slatBase} ${uu} above the highest point of the curve.`
+                        ? `Cuts ${camOpt.slatCopies}${whole ? " full-length top ribs" : "\u00d7 each top rib"}, nested into columns that fit across your sheet (sheet size is under Your material sizes). Flat on top; the flat edge sits ${camOpt.slatBase} ${uu} above the highest point of the curve.${whole ? "" : " The tip and tail pieces slide like the bottom ones. Use the same Overlap and hole settings on both halves, and the same hole on both gives the same length, with nothing to cut and no gaps to fill."}`
                         : `Cuts ${camOpt.slatCopies}× each rib, nested into columns that fit across your sheet (sheet size is under Your material sizes). The top edge follows the camber and rocker curve; Base height is the material under its lowest point.${camOpt.slatSections === "three" ? " 3-section adds sliding tip and tail pieces (Overlap) so one set fits many lengths." : ""}`}
+                      {" Extra past each end makes the ribs longer than the ski, to carry the cassette: the curve carries straight on from the slope at the end."}
                     </Tip>
                     <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13, fontFamily: FONT, marginTop: 8 }}>
                       <input type="checkbox" checked={camOpt.slatHoles} onChange={e => setCam("slatHoles", e.target.checked)} /> {whole ? "Guide holes for a rod or dowel" : "Threaded-rod alignment holes"}
@@ -13806,7 +13740,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                           {[["Hole diameter " + uu, "slatHoleDia", st]].map(([lab, key, step]) => (
                             <div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                           ))}
-                          <div><div style={camSmall}>From bottom {uu}</div><input type="number" value={holeHv} step={st} onChange={e => { const v = parseFloat(e.target.value); setCam("slatHoleH", isFinite(v) ? v : null); }} style={camInput} /></div>
+                          <div><div style={camSmall}>{top ? "From the flat top " : "From bottom "}{uu}</div><input type="number" value={holeHv} step={st} onChange={e => { const v = parseFloat(e.target.value); setCam("slatHoleH", isFinite(v) ? v : null); }} style={camInput} /></div>
                           {[["Row spacing " + uu, "slatHoleSpacing", st], ["Tool number", "slatHoleToolNum", 1]].map(([lab, key, step]) => (
                             <div key={key}><div style={camSmall}>{lab}</div><input type="number" value={camOpt[key]} step={step} onChange={e => setCam(key, parseFloat(e.target.value) || 0)} style={camInput} /></div>
                           ))}
@@ -13817,15 +13751,27 @@ export default function App({ handoff, bridge, onPrevious }) {
                             <button onClick={() => setCam("slatHoleH", null)} style={camSeg(false)}>Center in base</button>
                           </>)}
                         </div>
-                        {holeBad && <div style={{ color: C.amber, fontSize: 12.5, marginTop: 4, fontFamily: FONT }}>The holes reach outside the base height ({camOpt.slatBase} {uu}). On the low spot of the curve they would break through the top of the rib.</div>}
+                        {holeBad && <div style={{ color: C.amber, fontSize: 12.5, marginTop: 4, fontFamily: FONT }}>The holes reach outside the base height ({camOpt.slatBase} {uu}). Where the rib is thinnest they would break through the curved edge.</div>}
                         <div style={{ marginTop: 6 }}>
                           <div style={camSmall}>End zone {uu} (holes only within this of each end; middle skipped)</div>
                           <input type="number" value={camOpt.slatHoleEndZone} step={st} onChange={e => setCam("slatHoleEndZone", parseFloat(e.target.value) || 0)} style={camInput} />
                         </div>
                         <Tip>
-                          A row of holes every {camOpt.slatHoleSpacing} {uu} within {camOpt.slatHoleEndZone} {uu} of each end of the center ribs (the middle is skipped, since the tip and tail pieces never slide there), plus one per end piece, all at {holeHv} {uu} off the flat bottom. Drilled with T{camOpt.slatHoleToolNum}.
+                          A row of holes every {camOpt.slatHoleSpacing} {uu} within {camOpt.slatHoleEndZone} {uu} of each end of the center ribs (the middle is skipped, since the tip and tail pieces never slide there), plus one per end piece, all at {holeHv} {uu} off the flat {top ? "top" : "bottom"}. The rows are laid out so one hole gives this design's own length, and each hole either way makes that end {camOpt.slatHoleSpacing} {uu} longer or shorter. Drilled with T{camOpt.slatHoleToolNum}.
                         </Tip>
                       </>))}
+                    <label data-wn="cam-rib-marks" style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", color: C.label, fontSize: 13, fontFamily: FONT, marginTop: 8 }}>
+                      <input type="checkbox" checked={!!camOpt.slatMarks} onChange={e => setCam("slatMarks", e.target.checked)} /> Engrave marks on the outermost rib
+                    </label>
+                    {camOpt.slatMarks && (<>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginTop: 6 }}>
+                        {numF("Letter height " + uu, "slatMarkSize", camOpt.units === "inch" ? 0.02 : 0.5)}{numF("Depth " + uu, "slatMarkDepth", camOpt.units === "inch" ? 0.005 : 0.1)}{numF("V-bit tool number", "slatMarkToolNum", 1)}
+                      </div>
+                      <Tip>
+                        Engraves the first copy with a V-bit, before the ribs are cut out: a ruler counting both ways from the center, the centers of the press, the {ski.mode === "snowboard" ? "board" : "ski"} and the camber, the tip and tail ends, and the design's name and length.{whole ? "" : " Each marked end piece gets a scale instead of a ruler: the number at the center rib's end is how much longer or shorter that end is than this design."} Put the marked {whole ? "rib" : "center rib"} on the outside of the stack{whole ? "" : " with the marked end pieces right behind it"}, tip end on your left as you read it. It runs at the rib feed and plunge rates.
+                      </Tip>
+                      {slatPolys && slatPolys._missed && <div style={{ color: C.amber, fontSize: 12.5, marginTop: 4, fontFamily: FONT }}>No room on the rib for: {slatPolys._missed.join(", ")}. Make the letters smaller or the base height bigger.</div>}
+                    </>)}
                   </Card>
                   );
                 })() : isBore ? (() => {
@@ -13986,6 +13932,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                   <button onClick={downloadCAM} disabled={!camResult || !camResult.stats} title={!camResult || !camResult.stats ? "Fix the problem shown above first" : undefined} style={{ ...primaryBtn, flex: 1, padding: "10px 8px", opacity: (!camResult || !camResult.stats) ? 0.45 : 1, cursor: (!camResult || !camResult.stats) ? "not-allowed" : "pointer" }}>Download file</button>
                   <button onClick={openSetupSheet} title="Printable setup sheet: tool, stock, zeroing, run time" style={{ ...secondaryBtn, color: C.label, padding: "10px 14px", whiteSpace: "nowrap" }}>Setup sheet</button>
                 </div>
+                {(camOpt.job === "core" || camOpt.job === "coreInserts") && <button onClick={downloadCamJob} style={{ ...secondaryBtn, width: "100%", marginTop: 6 }} title="One zip, with the files numbered in the order you run them">Download every file for this job</button>}
                 <button onClick={() => { setPressView(false); setSimReq(n => n + 1); }} disabled={!camResult || !camResult.stats} style={{ ...secondaryBtn, width: "100%", marginTop: 6, opacity: (!camResult || !camResult.stats) ? 0.45 : 1 }} title="Plays the bit along this file in the preview, showing what it has cut so far">Simulate the cut in the preview</button>
                 <div style={{ color: C.labelDim, fontSize: 12, marginTop: 8, lineHeight: 1.45, fontFamily: FONT }}>
                   Units in the file: {camOpt.units === "inch" ? "inches (G20)" : "millimeters (G21)"}. Tool changes follow the machine profile you picked. Always air-cut above the stock first and check your zero point before cutting.
@@ -14206,7 +14153,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                     { op: "taper", title: "Shape the top face", sub: (rabCnc ? "Take the core off the pins. " : "") + "Carves the thickness taper into the assembled core." },
                   ]) : job === "mold" ? [
                     { op: "slat", slat: "bottom", title: "Bottom mold ribs", sub: "Ribs cut from sheet stock and glued side by side. Their top edge is the ski's base curve (camber and rocker)." },
-                    { op: "slat", slat: "top", title: "Top mold ribs", sub: "Full-length ribs for the top half of the mold. Their bottom edge follows the bottom ribs' curve, raised by the gap you set." },
+                    { op: "slat", slat: "top", title: "Top mold ribs", sub: "Ribs for the top half of the mold. Their bottom edge follows the bottom ribs' curve, raised by the gap you set." },
                   ] : job === "base" ? [{ op: "base", title: "Cut the base material", sub: camOpt.baseCutter === "router" ? "Cuts the base sheet with a router bit, just outside the base line." : "Cuts the base sheet with a drag knife. The spindle stays off." }]
                     : [{ op: "pocket", title: "Clear a recess", sub: "Clears a flat pocket to a set depth." }];
                   const steps = (ownW && (job === "core" || job === "coreInserts") ? [alignStep, ...stepsBase] : stepsBase).map(st => ({ ...st, title: camFillWords(camOpt, st.title), sub: camFillWords(camOpt, st.sub) }));
@@ -14625,7 +14572,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                   {[[false, "Cut file"], [true, "In the press"]].map(([v, l]) => <button key={l} type="button" aria-pressed={pressView === v} onClick={() => setPressView(v)} style={{ ...camSeg(pressView === v), flex: "none", padding: "7px 14px" }}>{l}</button>)}
                 </div>
               )}
-              {camOpt.job === "mold" && pressView && <PressCavity ski={ski} o={camOpt} setCam={setCam} C={C} font={FONT} heightAt={sideProfileHeightAt} widthAt={getWidthAtPos} thickAt={skiThickAt}
+              {camOpt.job === "mold" && pressView && <PressCavity ski={inPress(ski)} o={camOpt} setCam={setCam} C={C} font={FONT} heightAt={sideProfileHeightAt} widthAt={getWidthAtPos} thickAt={skiThickAt}
                 info={(about, tip) => <InfoBubble about={about}>{tip}</InfoBubble>} />}
               <div style={{ display: camOpt.job === "mold" && pressView ? "none" : "contents" }}>
               <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
@@ -14737,7 +14684,7 @@ export default function App({ handoff, bridge, onPrevious }) {
                 </label>
               </div>
               )}
-              <ToolpathSimPane key={themeName} gcode={camResult.gcode} ok={!!camResult.stats} preview3D={preview3D} machine={camMachine} stock={camStock} toolDias={simToolDias} playReq={simReq} C={C} grid={camOpt.showGrid && !preview3D ? (() => { const gu = camOpt.gridUnit || "cm", stepG = camOpt.gridStep > 0 ? camOpt.gridStep : (gu === "in" ? 2 : 5), mmPerG = gu === "in" ? 25.4 : 10, mmPerF = camOpt.units === "inch" ? 25.4 : 1; return { step: stepG * mmPerG / mmPerF, toLabel: mmPerF / mmPerG, unit: gu }; })() : null} />
+              <ToolpathSimPane key={themeName} gcode={camResult.gcode} ok={!!camResult.stats} ends={camResult.stats ? camResult.stats.ends : null} preview3D={preview3D} machine={camMachine} stock={camStock} toolDias={simToolDias} playReq={simReq} C={C} grid={camOpt.showGrid && !preview3D ? (() => { const gu = camOpt.gridUnit || "cm", stepG = camOpt.gridStep > 0 ? camOpt.gridStep : (gu === "in" ? 2 : 5), mmPerG = gu === "in" ? 25.4 : 10, mmPerF = camOpt.units === "inch" ? 25.4 : 1; return { step: stepG * mmPerG / mmPerF, toLabel: mmPerF / mmPerG, unit: gu }; })() : null} />
               <div style={{ display: "flex", gap: 16, alignItems: "center", fontFamily: FONT, fontSize: 12.5, color: C.labelDim }}>
                 <span>Dashed lines are moves above the work. Cuts are colored by depth.</span>
                 {camResult.stats && <span style={{ marginLeft: "auto" }}>Z {camResult.stats.minZ}…{camResult.stats.maxZ} {camResult.stats.unit} · ~{(camResult.stats.cutDistMM / 1000).toFixed(1)} m · {camResult.stats.estMin} min · {camResult.stats.lines.toLocaleString()} lines</span>}
